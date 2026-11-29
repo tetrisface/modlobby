@@ -129,10 +129,21 @@ describe('whether a setting we change would be taken', () => {
 		expect(setRefusal(room({ seated: false, boss: 'alice, me' }))).toBeNull()
 	})
 
-	test('with a boss in the room, nobody else may', () => {
-		expect(setRefusal(room({ boss: 'alice' }))).toBe(
+	test('with a boss in the room, a player still calls the vote', () => {
+		// Boss mode drops everybody else to level 0, which `[bSet]` asks of a
+		// voter in every preset but custom.
+		expect(setRefusal(room({ boss: 'alice', preset: 'team' }))).toBeNull()
+		expect(setRefusal(room({ boss: 'alice' }))).toBeNull()
+		expect(setRefusal(room({ boss: 'alice', seated: false }))).toBe(
+			'Join as a player to change settings',
+		)
+	})
+
+	test('a custom room with a boss takes it from the boss only', () => {
+		expect(setRefusal(room({ boss: 'alice', preset: 'custom' }))).toBe(
 			'Only the room’s boss can change settings',
 		)
+		expect(setRefusal(room({ preset: 'custom' }))).toBeNull()
 	})
 
 	test('a moderator may, even watching, even with a boss', () => {

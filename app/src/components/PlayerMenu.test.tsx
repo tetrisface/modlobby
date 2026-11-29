@@ -73,6 +73,41 @@ const labels = (container: HTMLElement) =>
 		(b) => b.textContent,
 	)
 
+/** Presses Escape on the page; answers whether something claimed it. */
+function escapeClaimed(): boolean {
+	const event = new KeyboardEvent('keydown', {
+		key: 'Escape',
+		bubbles: true,
+		cancelable: true,
+	})
+	document.body.dispatchEvent(event)
+	return event.defaultPrevented
+}
+
+// The menu is mounted for the app's whole life, and the page's own Escape --
+// back to the game, back to the battle list -- skips a claimed one.
+describe('Escape and the row menu', () => {
+	test('a closed menu leaves Escape to the page', () => {
+		render(() => <PlayerMenu />)
+		expect(escapeClaimed()).toBe(false)
+	})
+
+	test('an open one claims the Escape that closes it, and only that one', async () => {
+		const { container } = render(() => <PlayerMenu />)
+		showBotMenu(BOT, () => Promise.resolve(), press(), {
+			moves: MOVES,
+			bonus: bonus([]),
+		})
+		await settle()
+		expect(container.querySelector('.player-menu')).toBeTruthy()
+
+		expect(escapeClaimed()).toBe(true)
+		await settle()
+		expect(container.querySelector('.player-menu')).toBeNull()
+		expect(escapeClaimed()).toBe(false)
+	})
+})
+
 describe('the bonus, from the row menu', () => {
 	test('an AI of ours offers it, and the panel sets it', async () => {
 		const given: number[] = []

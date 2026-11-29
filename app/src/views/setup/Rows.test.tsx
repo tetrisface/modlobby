@@ -141,7 +141,7 @@ describe('going back to the default', () => {
 	test('is greyed for somebody the host would refuse, with the reason', () => {
 		const { reset } = draw([rowOf(MAX_UNITS, '10000')], {
 			editable: false,
-			room: { my: () => myBattle({ boss: 'Alice' }) },
+			room: { my: () => myBattle({ boss: 'Alice', preset: 'custom' }) },
 		})
 		expect(reset('maxunits').disabled).toBe(true)
 		expect(reset('maxunits').title).toBe(

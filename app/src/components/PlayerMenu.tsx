@@ -1,4 +1,4 @@
-import { For, Show, createSignal } from 'solid-js'
+import { For, Show, createEffect, createSignal } from 'solid-js'
 import type { BotView } from '../ipc/bindings/BotView'
 import { api, describeError } from '../ipc/client'
 import { ensureRoom, privateRoom, pushNotice } from '../store/chat'
@@ -171,8 +171,12 @@ export function PlayerMenu() {
 	let root: HTMLDivElement | undefined
 
 	// Any press elsewhere, or Escape, dismisses it — the usual bargain for
-	// something that floats above everything.
-	dismiss(() => root, close)
+	// something that floats above everything. Only while it is open: the menu
+	// is mounted for good, and the page's own Escape -- back to the game, back
+	// to the battle list -- skips one that is already claimed.
+	createEffect(() => {
+		if (openFor()) dismiss(() => root, close)
+	})
 
 	/** A SPADS command, sent the way anyone would type it into the room. */
 	const say = (command: string) => api.sayBattle(command)

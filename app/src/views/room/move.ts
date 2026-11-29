@@ -64,7 +64,8 @@ export function bossing(room: RoomModel): boolean {
  * room they could have changed:
  * - a boss is raised to level 100 by BarManager and sets directly, seated or
  *   not, game running or not; a moderator is 110 and does too;
- * - with a boss in the room everybody else is level 0;
+ * - with a boss in the room everybody else is level 0, which still calls the
+ *   vote everywhere but a custom room, where a voter needs level 10;
  * - an event room takes it from level 100 only;
  * - otherwise a player may, between games, and a spectator may not.
  * Somebody given a level by name in `users.conf` may do more than this says;
@@ -77,7 +78,7 @@ export function setRefusal(room: RoomModel): string | null {
 	const user = room.users()[me]
 	const boss = room.my()?.boss
 	if (isBoss(boss, me) || user?.status.moderator) return null
-	if (bossesOf(boss).length > 0)
+	if (bossesOf(boss).length > 0 && room.my()?.preset === 'custom')
 		return 'Only the room’s boss can change settings'
 	if (room.my()?.preset === 'event')
 		return 'Only a boss can change settings in an event'
