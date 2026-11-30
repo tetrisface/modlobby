@@ -1339,7 +1339,7 @@ pub async fn set_option(app: State<'_, App>, key: String, value: String) -> Resu
 	if command.len() > spring_protocol::policy::saybattle_max_len(&command) {
 		return Err(ApiError::new("tooLong", "the command is too long to send"));
 	}
-	app.client.say(command).await?;
+	app.client.set_option(key, value).await?;
 	Ok(())
 }
 

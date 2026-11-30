@@ -20,11 +20,34 @@ import {
 } from '../../lib/setup'
 import { isDocumentKey } from '../../lib/tweakspace'
 import { pushNotice } from '../../store/chat'
-import { useRoom } from '../room/model'
+import { useRoom, type RoomModel } from '../room/model'
 import { setRefusal } from '../room/move'
 import { TweakRow } from '../tweaks/TweakRow'
 
 type Put = (key: string, value: string) => Promise<void>
+
+/**
+ * The value our newest change to each of the lobby's settings asks for, by
+ * room and key, until the room shows it. Kept per room model, so it goes
+ * with the room.
+ */
+const onTheirWay = new WeakMap<RoomModel, Map<string, string>>()
+
+/**
+ * Whether `next` would change the lobby's setting, noting it as on its way if
+ * so. Switching back before the room answers is a change, though the room
+ * still shows that value: the change before it will move it.
+ */
+function changesLobby(room: RoomModel, row: Row, next: string): boolean {
+	const asked = onTheirWay.get(room) ?? new Map<string, string>()
+	onTheirWay.set(room, asked)
+	const id = `${room.battle()?.id}/${row.option.key}`
+	const shown = row.current ?? defaultText(row.option)
+	if (asked.get(id) === shown) asked.delete(id)
+	if (next === shown && !asked.has(id)) return false
+	asked.set(id, next)
+	return true
+}
 
 /**
  * Where every change to a setting goes, whichever control made it: never when
@@ -34,10 +57,13 @@ type Put = (key: string, value: string) => Promise<void>
 export function useCommit(set?: () => Put | undefined) {
 	const room = useRoom()
 	return async (row: Row, next: string) => {
-		if (next === (row.current ?? defaultText(row.option))) return
+		const put = set?.()
+		const changes = put
+			? next !== (row.current ?? defaultText(row.option))
+			: changesLobby(room, row, next)
+		if (!changes) return
 		try {
-			const put = set?.() ?? room.io.setOption
-			await put(row.option.key, next)
+			await (put ?? room.io.setOption)(row.option.key, next)
 		} catch (error) {
 			pushNotice('warning', `${row.option.key}: ${describeError(error)}`)
 		}
