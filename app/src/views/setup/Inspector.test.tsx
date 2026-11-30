@@ -169,6 +169,7 @@ describe('a list', () => {
 					row={row()}
 					fallback=''
 					refusal={null}
+					change={undefined}
 					vote={null}
 					lock={null}
 					links={[]}
