@@ -24,10 +24,7 @@
           # Tools needed for building and developing modlobby
           buildPackages = with pkgs; [
             pkg-config
-            rustc
-            cargo
-            rustfmt
-            clippy
+            rustup
             bun
             nodejs
             just
