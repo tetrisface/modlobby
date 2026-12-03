@@ -26,6 +26,8 @@ import {
 	matchLine,
 	miniature,
 	place,
+	confidenceHelp,
+	confidenceText,
 	matchText,
 	roster,
 	rows,
@@ -80,6 +82,7 @@ const SCORE: Score = {
 	percentile: 88,
 	winChance: 0.31,
 	evidenceGames: 4200,
+	confidence: null,
 	bestEffort: false,
 	dataUntil: '2026-06-20T22:46:17Z',
 	dataSince: '2025-01-02T03:04:05Z',
@@ -125,6 +128,32 @@ const SCORE: Score = {
 }
 
 describe('pve view logic', () => {
+	test('the Confidence figure reads the service rating and names its reasons in lobby terms', () => {
+		const rated: Score = {
+			...SCORE,
+			confidence: {
+				level: 'medium',
+				plusMinusPoints: 5.8,
+				reasons: [
+					{ kind: 'rare_option', detail: 'critters=2.00', games: 36 },
+					{ kind: 'borrowed_estimate', detail: 'SMRTBARb', games: null },
+				],
+			},
+		}
+		expect(confidenceText(rated)).toBe('Medium ±6')
+		expect(confidenceText(SCORE)).toBe('—')
+		const help = confidenceHelp(rated, 'Barbarian')
+		expect(help).toContain('good to about ±6 points')
+		expect(help).toContain('rare option critters=2.00 (seen in 36 games)')
+		expect(help).toContain(
+			"estimated from BARb, corrected on SMRTBARb's own games",
+		)
+		expect(help).toContain('trained on 4,200 eligible Barbarian games overall')
+		expect(confidenceHelp(SCORE, 'Raptors')).toContain(
+			'does not rate this chance yet',
+		)
+	})
+
 	test('the histogram scales both series to the tallest bar and marks the current bin', () => {
 		const drawn = bars(SCORE, SCORE.players[0])
 		// Played: 25% / 75%. Own: 25% / 75%. Tallest share is 0.75.

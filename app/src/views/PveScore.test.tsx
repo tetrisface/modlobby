@@ -185,6 +185,11 @@ const scored: Score = {
 	percentile: 88,
 	winChance: 0.31,
 	evidenceGames: 4200,
+	confidence: {
+		level: 'low',
+		plusMinusPoints: 14.4,
+		reasons: [{ kind: 'rare_option', detail: 'critters=2.00', games: 36 }],
+	},
 	bestEffort: false,
 	dataUntil: '2026-06-20T22:46:17Z',
 	dataSince: '2025-01-02T03:04:05Z',
@@ -834,7 +839,7 @@ describe('PveScore', () => {
 		await settle()
 
 		// The row's label is the way in; the panel is not drawn until asked for.
-		expect(container.textContent).not.toContain('Games modelled')
+		expect(container.textContent).not.toContain('Confidence')
 		const button = getByLabelText('Open PvE stats') as HTMLButtonElement
 		// Its icon is the histogram in little: the two bins merge into one bar,
 		// with the tick where the setup sits.
@@ -843,8 +848,8 @@ describe('PveScore', () => {
 		button.click()
 
 		const sheet = container.querySelector('.pve-stats')!
-		expect(sheet.textContent).toContain('Games modelled')
-		expect(sheet.textContent).toContain('4,200')
+		expect(sheet.textContent).toContain('Confidence')
+		expect(sheet.textContent).toContain('Low ±14')
 		expect(sheet.querySelectorAll('.pve-bar')).toHaveLength(2)
 		expect(sheet.querySelector('.pve-bar.current')).not.toBeNull()
 		expect(sheet.textContent).toContain('your best 24.8')
