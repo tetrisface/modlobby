@@ -6,7 +6,7 @@
 //! 24–27 side · 28–31 ally-team bits 5–8.
 
 use crate::paste;
-use crate::policy::{Area, Envelope, saybattle_max_len};
+use crate::policy::{Area, Envelope, Mode, saybattle_max_len};
 
 /// Whether a client has the engine, game and map the room needs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -248,6 +248,14 @@ pub fn say_battle(text: &str) -> Result<Envelope, TooLong> {
 	Ok(Envelope::queue(area, format!("SAYBATTLE {text}")))
 }
 
+/// `!bSet <key> <value>`, replacing a line for the same setting still queued:
+/// only its newest value is worth the host's time. SPADS reads keys in any case.
+pub fn set_option(key: &str, value: &str) -> Result<Envelope, TooLong> {
+	let mut envelope = say_battle(&format!("!bSet {key} {value}"))?;
+	envelope.mode = Mode::Coalesce(format!("bset {}", key.to_ascii_lowercase()));
+	Ok(envelope)
+}
+
 /// Everything pasted into the battle room, one `SAYBATTLE` per line, in the
 /// order it was written.
 ///
@@ -451,5 +459,27 @@ mod tests {
 		assert_eq!(join_battle(57, None, "1234"), "JOINBATTLE 57 empty 1234");
 		assert_eq!(join_battle(57, Some("pw"), "1234"), "JOINBATTLE 57 pw 1234");
 		assert_eq!(join_battle(57, None, "1234").split(' ').count(), 4);
+	}
+
+	#[test]
+	fn a_setting_still_queued_takes_its_newest_value() {
+		use crate::policy::{Scheduler, ThrottlePolicy};
+		use std::time::{Duration, Instant};
+
+		let now = Instant::now();
+		let mut s = Scheduler::new(ThrottlePolicy::default(), now);
+		s.trip(Area::BattleCommand, now + Duration::from_secs(1));
+		for value in ["1", "0", "1", "0", "1"] {
+			s.submit(set_option("faststart", value).unwrap());
+		}
+		s.submit(set_option("maxunits", "500").unwrap());
+		s.submit(set_option("FastStart", "0").unwrap());
+		assert_eq!(
+			s.drain(now + Duration::from_secs(1)),
+			[
+				"SAYBATTLE !bSet FastStart 0",
+				"SAYBATTLE !bSet maxunits 500"
+			]
+		);
 	}
 }

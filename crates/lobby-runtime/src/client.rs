@@ -481,6 +481,11 @@ enum Command {
 		text: String,
 		reply: Reply<()>,
 	},
+	SetOption {
+		key: String,
+		value: String,
+		reply: Reply<()>,
+	},
 	JoinChannel {
 		server: String,
 		room: String,
@@ -883,6 +888,12 @@ impl Client {
 
 	pub async fn say(&self, text: String) -> Result<(), ClientError> {
 		self.ask(|reply| Command::Say { text, reply }).await
+	}
+
+	/// `!bSet key value` in the room we are in.
+	pub async fn set_option(&self, key: String, value: String) -> Result<(), ClientError> {
+		self.ask(|reply| Command::SetOption { key, value, reply })
+			.await
 	}
 
 	pub async fn join_channel(
@@ -3405,6 +3416,13 @@ impl Runtime {
 						let _ = reply.send(Err(err.into()));
 					}
 				}
+			}
+			Command::SetOption { key, value, reply } => {
+				self.run_room(reply, |_| {
+					spring_protocol::battle::set_option(&key, &value)
+						.map(|envelope| vec![Effect::Send(envelope)])
+				})
+				.await;
 			}
 			Command::JoinChannel {
 				server,

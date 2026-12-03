@@ -22,8 +22,9 @@ pub enum Announcement {
 	},
 	/// `* Vote for command "<cmd>" passed.|failed.` (`spads.pl:3603-3653`).
 	VoteEnded { command: String, passed: bool },
-	/// `* Vote cancelled by <user>` (`:8700`), or the vote's command being run
-	/// directly (`:3244`), or the game starting.
+	/// `* Vote cancelled by <user>` (`:8934`), or the vote's command being run
+	/// directly (`:3273`), or the game starting (`Vote cancelled, launching
+	/// game...`, `:5874`).
 	VoteCancelled,
 	/// `* Battle setting changed by <user> (<key>=<value>)` (`spads.pl:8236`).
 	/// The only signal when a slot is cleared: SPADS suppresses the
@@ -352,7 +353,7 @@ pub fn parse(text: &str) -> Option<Announcement> {
 			value: value.into(),
 		});
 	}
-	if body.starts_with("Vote cancelled by ")
+	if body.starts_with("Vote cancelled")
 		|| body.starts_with("Cancelling ")
 		|| body.starts_with("Game starting, cancelling")
 	{
@@ -850,6 +851,8 @@ mod tests {
 			"* Vote cancelled by Bob",
 			"* Cancelling \"set map x\" vote (command executed directly by Bob)",
 			"* Game starting, cancelling \"set map x\" vote",
+			"* Vote cancelled, launching game...",
+			"* Vote cancelled, preparing to launch game... (waiting for exclusive access to archives cache)",
 		] {
 			assert_eq!(
 				parse(cancelled),

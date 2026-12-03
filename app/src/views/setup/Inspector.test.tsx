@@ -160,6 +160,39 @@ describe('a list', () => {
 		expect(calls).toEqual([])
 	})
 
+	test('pressed back before the room answers, sends that too', () => {
+		const calls: Calls = []
+		const [row, setRow] = createSignal(rowOf(MODE))
+		const { container } = render(() => (
+			<RoomProvider value={fakeRoom({ io: recordingIo(calls) })}>
+				<Inspector
+					row={row()}
+					fallback=''
+					refusal={null}
+					change={undefined}
+					vote={null}
+					lock={null}
+					links={[]}
+				/>
+			</RoomProvider>
+		))
+		const pill = (label: string) =>
+			[...container.querySelectorAll<HTMLButtonElement>('.choice button')].find(
+				(button) => button.textContent === label,
+			)!
+		fireEvent.click(pill('Kill everything'))
+		// The room still lights this one, but the change on its way will move it.
+		fireEvent.click(pill('Kill all Commanders'))
+		setRow(rowOf(MODE, 'killall'))
+		setRow(rowOf(MODE, 'com'))
+		// Both have landed: the lit pill is what the room has.
+		fireEvent.click(pill('Kill all Commanders'))
+		expect(calls).toEqual([
+			['setOption', ['deathmode', 'killall']],
+			['setOption', ['deathmode', 'com']],
+		])
+	})
+
 	test('pills are greyed for somebody the host would refuse, and say why', () => {
 		const refusal = 'Only the room’s boss can change settings'
 		const { calls, pill } = draw(rowOf(MODE), { refusal })
