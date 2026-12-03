@@ -782,6 +782,64 @@ export function matchText(score: Score): string {
 	}
 }
 
+/**
+ * The Confidence figure: how far the win chance can be trusted, as the service
+ * measured it on its own newest games — `Low ±14`. A dash from a service that
+ * does not measure it yet.
+ */
+export function confidenceText(score: Score): string {
+	const held = score.confidence
+	if (!held) return '—'
+	const level = held.level.charAt(0).toUpperCase() + held.level.slice(1)
+	return `${level} ±${Math.round(held.plusMinusPoints)}`
+}
+
+const GAMES = new Intl.NumberFormat('en')
+
+/** One reason in the lobby's own words. */
+function reasonText(reason: {
+	kind: string
+	detail: string | null
+	games: number | null
+}): string {
+	const games =
+		reason.games == null ? '' : ` (seen in ${GAMES.format(reason.games)} games)`
+	switch (reason.kind) {
+		case 'rare_option':
+		case 'rare_option_value':
+			return `rare option ${reason.detail ?? ''}${games}`.trim()
+		case 'rare_map':
+			return `rare map ${reason.detail ?? ''}${games}`.trim()
+		case 'rare_map_at_team_size':
+			return `rare map at this size: ${reason.detail ?? ''}${games}`.trim()
+		case 'rare_tweaks':
+			return `custom tweaks${games}`
+		case 'rare_team_size':
+			return `rare team size${games}`
+		case 'borrowed_estimate':
+			return `estimated from BARb, corrected on ${reason.detail ?? 'this AI'}'s own games`
+		default:
+			return `thin evidence${games}`
+	}
+}
+
+/**
+ * Help for the Confidence figure: what the number means, why it is what it is,
+ * and the model total the old Games modelled figure showed.
+ */
+export function confidenceHelp(score: Score, ai: string): string {
+	const total =
+		score.evidenceGames == null
+			? ''
+			: ` The model behind it was trained on ${GAMES.format(Math.round(score.evidenceGames))} eligible ${ai} games overall.`
+	const held = score.confidence
+	if (!held) return `The service does not rate this chance yet.${total}`
+	const reasons = held.reasons.length
+		? ` Why: ${held.reasons.map(reasonText).join('; ')}.`
+		: ''
+	return `The win chance is good to about ±${Math.round(held.plusMinusPoints)} points: the service measured how far chances like this one missed on its newest games.${reasons}${total}`
+}
+
 /** The family a mode means when the service names no other. */
 const USUAL_FAMILY: Record<string, string> = {
 	Barbarian: 'BARb',

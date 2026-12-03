@@ -18,6 +18,8 @@ import {
 	bestEffortText,
 	caption,
 	cascade,
+	confidenceHelp,
+	confidenceText,
 	cell,
 	columns,
 	dataWindow,
@@ -36,9 +38,6 @@ import {
 } from '../lib/pve'
 import { sticky } from '../lib/sticky'
 import { useRoom } from './room/model'
-
-/** Whole numbers with their thousands marked: `92,458`. */
-const COUNT = new Intl.NumberFormat('en')
 
 /**
  * A figure as seated, then with every seat taken, the way the room's row
@@ -379,13 +378,14 @@ export function PveStats(props: {
 									help={`Share of eligible played ${ai()} games whose setup had a lower Challenge than this one. A relative placement, not the Challenge score itself.${seats()}`}
 								/>
 								<Figure
-									label='Games modelled'
-									value={
-										score().evidenceGames == null
-											? '—'
-											: COUNT.format(Math.round(score().evidenceGames!))
+									label='Confidence'
+									value={confidenceText(score())}
+									help={confidenceHelp(score(), ai())}
+									class={
+										score().confidence
+											? `confidence-${score().confidence!.level}`
+											: ''
 									}
-									help={`Eligible ${ai()} games used to train this model after validity and grace-period filtering. Overall model data, not the number of exact or nearby matches and not a confidence score.`}
 								/>
 								<Figure
 									label='Match'

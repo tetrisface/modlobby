@@ -341,6 +341,65 @@ pub fn income_multiplier(handicap_percent: u8) -> f64 {
 	1.0 + f64::from(handicap_percent) / 100.0
 }
 
+/// How far the win chance can be trusted, as the service measured it on its
+/// own newest games: a level, roughly how many points the chance is good to,
+/// and what makes the evidence thin.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct Confidence {
+	/// `high`, `medium` or `low`.
+	pub level: String,
+	pub plus_minus_points: f64,
+	pub reasons: Vec<ConfidenceReason>,
+}
+
+/// One thing that makes the evidence thin, in lobby terms.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ConfidenceReason {
+	/// `rare_option`, `rare_option_value`, `rare_map`, `rare_map_at_team_size`,
+	/// `rare_tweaks`, `rare_team_size`, `thin_evidence` or `borrowed_estimate`.
+	pub kind: String,
+	/// The option (`key=value`), map or AI it is about, when there is one to name.
+	pub detail: Option<String>,
+	/// Games the service learned that part from.
+	pub games: Option<u32>,
+}
+
+/// The service's confidence, read field by field: its keys are snake_case and a
+/// missing or malformed one leaves the panel without a label, never an error.
+fn confidence(held: Option<&serde_json::Value>) -> Option<Confidence> {
+	let held = held?;
+	Some(Confidence {
+		level: held.get("level")?.as_str()?.to_owned(),
+		plus_minus_points: held.get("plus_minus_points")?.as_f64()?,
+		reasons: held
+			.get("reasons")
+			.and_then(serde_json::Value::as_array)
+			.map(|reasons| {
+				reasons
+					.iter()
+					.filter_map(|reason| {
+						Some(ConfidenceReason {
+							kind: reason.get("kind")?.as_str()?.to_owned(),
+							detail: reason
+								.get("detail")
+								.and_then(serde_json::Value::as_str)
+								.map(str::to_owned),
+							games: reason
+								.get("games")
+								.and_then(serde_json::Value::as_u64)
+								.and_then(|games| u32::try_from(games).ok()),
+						})
+					})
+					.collect()
+			})
+			.unwrap_or_default(),
+	})
+}
+
 /// What the room scores.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
@@ -372,6 +431,9 @@ pub struct Score {
 	/// Eligible games behind the model. Not a confidence score, and the widget
 	/// is at pains to say so.
 	pub evidence_games: Option<f64>,
+	/// How far `win_chance` can be trusted; `None` from a service that does
+	/// not measure it yet.
+	pub confidence: Option<Confidence>,
 	/// Set when the room uses settings the service has not catalogued, so the
 	/// numbers are best-effort rather than an exact match.
 	pub best_effort: bool,
@@ -804,6 +866,10 @@ pub fn read(body: &serde_json::Value) -> Score {
 		percentile: number("difficulty_histogram", "current_percentile"),
 		win_chance: number("difficulty_estimate", "player_win_probability"),
 		evidence_games: number("difficulty_estimate", "evidence_games"),
+		confidence: confidence(
+			body.get("difficulty_estimate")
+				.and_then(|held| held.get("confidence")),
+		),
 		best_effort: degradation
 			.as_ref()
 			.is_some_and(|held| held.reason == "unknown_modoptions"),
@@ -1219,6 +1285,35 @@ mod tests {
 		assert_eq!(kind(&["NullAI", "NullAI"]), None);
 		// An idle slot beside a real opponent leaves the opponent to judge.
 		assert_eq!(kind(&["NullAI", "Circuit"]), Some(AiType::Barbarian));
+	}
+
+	#[test]
+	fn the_confidence_is_read_when_the_service_measures_it() {
+		let body = serde_json::json!({
+			"difficulty_estimate": {
+				"player_win_probability": 0.31,
+				"confidence": {
+					"level": "low",
+					"plus_minus_points": 14.4,
+					"reasons": [
+						{"kind": "rare_option", "detail": "critters=2.00", "games": 36},
+						{"kind": "borrowed_estimate", "detail": "SMRTBARb"}
+					]
+				}
+			}
+		});
+		let held = read(&body).confidence.unwrap();
+		assert_eq!((held.level.as_str(), held.plus_minus_points), ("low", 14.4));
+		assert_eq!(held.reasons[0].games, Some(36));
+		assert_eq!(held.reasons[1].detail.as_deref(), Some("SMRTBARb"));
+		assert_eq!(held.reasons[1].games, None);
+		// An older service, or a malformed answer, leaves no label rather than an error.
+		assert_eq!(
+			read(&serde_json::json!({"difficulty_estimate": {}})).confidence,
+			None
+		);
+		let malformed = serde_json::json!({"difficulty_estimate": {"confidence": {"level": 3}}});
+		assert_eq!(read(&malformed).confidence, None);
 	}
 
 	#[test]
