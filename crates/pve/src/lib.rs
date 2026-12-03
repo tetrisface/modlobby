@@ -82,10 +82,10 @@ const SCENARIO_FAMILIES: &[(&str, AiType)] = &[
 	("ScavengersAI", AiType::Scavengers),
 ];
 
-/// Every family that plays a team: BARbarians, host-built builds of them, and
-/// BAR's own Lua practice bots. All are asked about as `Barbarian`, the mode
-/// the service keeps their records under; which of them it can score is the
-/// service's to say, and it says so in the answer.
+/// Every family the service named when this build was cut: BARbarians,
+/// host-built builds of them, and BAR's own Lua practice bots. Used only to
+/// label the panel; what a room *is* comes from the service, which names new
+/// families from its replays (its AI family registry) without a lobby release.
 const SKIRMISH_FAMILIES: &[&str] = &[
 	"BARb",
 	"SMRTBARb",
@@ -108,6 +108,10 @@ const SKIRMISH_FAMILIES: &[&str] = &[
 	"Apex",
 ];
 
+/// Slots that are not opponents, mirroring the service's registry: `NullAI` is
+/// an idle slot. A room whose only AIs are these is not a PvE room.
+const NOT_OPPONENTS: &[&str] = &["NullAI"];
+
 /// What a room is set up against, read from the exact AI names in it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Opponent {
@@ -125,12 +129,12 @@ pub struct Opponent {
 /// The opponent a room's AI names describe, if there is one to ask about.
 ///
 /// A scenario controller names its mode; two of them name none, because the
-/// service declines mixed scenarios and there is no one mode to ask under. A
-/// room with no scenario controller but some family that plays a team is a
-/// skirmish and is asked about as `Barbarian`. A room naming nothing this
-/// service knows is not a PvE room as far as a lobby can tell, so nothing is
-/// sent; a room that mixes a known family with a stranger is sent as it is,
-/// and the service answers with the stranger's name instead of a number.
+/// service declines mixed scenarios and there is no one mode to ask under.
+/// Any other room with an opponent AI in it is a skirmish and is asked about
+/// as `Barbarian`, strangers included: the service admits new families as
+/// their games accumulate, so a lobby that only asked about names it already
+/// knew would need a release for every new AI. Until the service knows one,
+/// it answers with the stranger's name instead of a number.
 pub fn opponent(ai_names: &[String]) -> Option<Opponent> {
 	let names: Vec<String> = ai_names
 		.iter()
@@ -142,7 +146,7 @@ pub fn opponent(ai_names: &[String]) -> Option<Opponent> {
 	let scavengers = scenario("ScavengersAI");
 	let skirmish = names
 		.iter()
-		.any(|name| SKIRMISH_FAMILIES.contains(&name.as_str()));
+		.any(|name| !NOT_OPPONENTS.contains(&name.as_str()));
 	let kind = match (raptors, scavengers) {
 		(true, false) => AiType::Raptors,
 		(false, true) => AiType::Scavengers,
@@ -1173,9 +1177,22 @@ mod tests {
 	#[test]
 	fn a_spelling_is_not_a_family() {
 		// The old substring rule took anything mentioning raptors for the
-		// raptor controller; a name the engine never uses names nothing.
-		assert_eq!(kind(&["raptor"]), None);
-		assert_eq!(kind(&["BARbarianAI"]), None);
+		// raptor controller; a name the engine never uses names no family. It is
+		// still an opponent, so the service is asked and names the stranger.
+		for spelling in ["raptor", "BARbarianAI"] {
+			let found = opponent(&names(&[spelling])).unwrap();
+			assert_eq!(found.kind, AiType::Barbarian, "{spelling}");
+			assert_eq!(found.family, None, "{spelling}");
+		}
+	}
+
+	#[test]
+	fn a_family_this_build_never_heard_of_is_asked_about_all_the_same() {
+		// Seen first in 2026-11, after this table was cut.
+		let newcomer = opponent(&names(&["TwTAi", "TwTAi"])).unwrap();
+		assert_eq!(newcomer.kind, AiType::Barbarian);
+		assert_eq!(newcomer.names, ["TwTAi", "TwTAi"]);
+		assert_eq!(newcomer.family, None);
 	}
 
 	#[test]
@@ -1199,7 +1216,9 @@ mod tests {
 	#[test]
 	fn a_room_with_no_pve_opponent_scores_nothing() {
 		assert_eq!(kind(&[]), None);
-		assert_eq!(kind(&["NullAI", "Circuit"]), None);
+		assert_eq!(kind(&["NullAI", "NullAI"]), None);
+		// An idle slot beside a real opponent leaves the opponent to judge.
+		assert_eq!(kind(&["NullAI", "Circuit"]), Some(AiType::Barbarian));
 	}
 
 	#[test]
