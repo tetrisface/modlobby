@@ -224,6 +224,9 @@ export const api = {
 	pveListedScores: () =>
 		invoke<Record<string, ListedScore>>('pve_listed_scores'),
 	widgetUsage: () => invoke<Usage | null>('widget_usage'),
+	/** When the held usage document was built; re-checked by Rust hourly. */
+	widgetUsageGeneratedAt: () =>
+		invoke<string | null>('widget_usage_generated_at'),
 	/** What modlobby installed, and what BAR's own config says about it. */
 	widgetInstalled: () => invoke<WidgetStatus>('widget_installed'),
 	widgetInstall: (key: string, name: string, install: Install) =>

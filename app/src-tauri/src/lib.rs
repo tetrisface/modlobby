@@ -607,6 +607,7 @@ pub fn run() {
 		.register_asynchronous_uri_scheme_protocol(thumbs::SCHEME, thumbs::serve)
 		.invoke_handler(tauri::generate_handler![
 			widgets::widget_usage,
+			widgets::widget_usage_generated_at,
 			widgets::widget_installed,
 			widgets::widget_install,
 			widgets::widget_update,

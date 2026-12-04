@@ -182,6 +182,22 @@ describe('NavTabs', () => {
 		expect(badge?.className).toContain('named')
 	})
 
+	test('widget updates count on the Widgets tab, and fold like any badge', async () => {
+		const wide = mount(10_000, { widgets: 2 })
+		await settle()
+		const tab = [...wide.container.querySelectorAll('.nav-tabs > a')].find(
+			(a) => a.textContent?.startsWith('Widgets'),
+		)
+		expect(tab?.querySelector('.badge')?.textContent).toBe('2')
+		wide.unmount()
+
+		const narrow = mount(130 + MENU + 2 * GAP, { widgets: 2, news: 1 })
+		await settle()
+		expect(more(narrow.container)?.querySelector('.badge')?.textContent).toBe(
+			'3',
+		)
+	})
+
 	test('a row that widens takes its pages back', async () => {
 		const { container, setRoom } = mount(ALL_SEVEN - 70 + MENU)
 		await settle()

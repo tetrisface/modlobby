@@ -38,6 +38,17 @@ pub async fn widget_usage(app: State<'_, App>) -> std::result::Result<Option<wid
 	Ok(app.widget_usage().await.map(|usage| usage.as_ref().clone()))
 }
 
+/// When the held usage document was built, or `None` without one.
+///
+/// What the page asks every hour: a few bytes, and the document itself only
+/// when this has moved on. See `App::widget_usage_generated_at`.
+#[tauri::command]
+pub async fn widget_usage_generated_at(
+	app: State<'_, App>,
+) -> std::result::Result<Option<String>, ()> {
+	Ok(app.widget_usage_generated_at().await)
+}
+
 /// How long to wait for the runtime to say whether a game is up.
 const ENGINE_ANSWER: Duration = Duration::from_millis(500);
 

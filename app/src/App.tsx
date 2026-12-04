@@ -61,6 +61,11 @@ import {
 	soonestRetry,
 } from './store/lobby'
 import { loadNews, unreadNews } from './store/news'
+import {
+	loadWidgetUpdates,
+	unseenUpdates,
+	watchWidgetUpdates,
+} from './store/widgets'
 import { watchLaunch } from './store/launch'
 import { over, setOver } from './store/overlay'
 import { autoLogin, loginHold, noticeLoginFailure } from './store/session'
@@ -453,10 +458,17 @@ function Layout(props: ParentProps) {
 			// from its own cache for the hour it trusts one, so most launches make
 			// no request at all, and nothing is scheduled.
 			void loadNews()
+			// The Widgets tab counts updates to what is installed, so the shell
+			// asks too. The ledger is local; the document is fetched only when
+			// something is installed, once per launch.
+			void loadWidgetUpdates()
 		} catch (error) {
 			pushNotice('error', describeError(error))
 		}
 	})
+	// Hourly, so a lobby left open across the weekly rebuild still counts the
+	// updates it brought. A few bytes an hour; see `recheckWidgetUsage`.
+	onMount(() => onCleanup(watchWidgetUpdates()))
 	onMount(() => {
 		// `listen` resolves after a round trip. Registering the cleanup on the
 		// promise keeps it inside this component's owner — awaiting first would
@@ -513,6 +525,7 @@ function Layout(props: ParentProps) {
 					unread={unread()}
 					named={named()}
 					news={unreadNews()}
+					widgets={unseenUpdates()}
 					drag={!fullscreen() && !over()}
 				/>
 				{/* Small and out of the way, level with the account: the

@@ -563,6 +563,94 @@ function onDisk(over: Partial<LocalWidget> = {}): LocalWidget {
 const cell = (container: HTMLElement, row: number, column: number) =>
 	rows(container)[row]?.querySelector(`td:nth-child(${column})`)?.textContent
 
+describe('updates', () => {
+	const entry = (over: Partial<InstalledWidget> = {}): InstalledWidget => ({
+		key: 'widget:gui_ping_wheel',
+		name: 'Ping Wheel',
+		files: ['LuaUI/Widgets/gui.lua'],
+		hashes: ['an older revision'],
+		source: 'https://raw.githubusercontent.com/o/r/0ld0ld0/gui.lua',
+		installed_at: 1n,
+		settings_before: [],
+		...over,
+	})
+
+	/** The page's rows, plus a recorder of what was asked of Rust. */
+	function serveWithInstalls(usage: Usage, installed: WidgetStatus) {
+		const calls: string[] = []
+		asked.mockImplementation(async (command: string) => {
+			calls.push(command)
+			if (command === 'widget_usage') return usage
+			if (command === 'widget_installed') return installed
+			if (command === 'widget_install') return installed.installed[0]
+			throw new Error(`unexpected ${command}`)
+		})
+		return calls
+	}
+
+	test('a widget with an update comes first whatever the sort, and says so', async () => {
+		serve(
+			published([
+				widget({
+					key: 'widget:top',
+					name: 'Most Used',
+					windows: combined({ '30d': stats({ rank: 1 }) }),
+				}),
+				widget({
+					install: fromGithub(),
+					windows: combined({ '30d': stats({ rank: 2 }) }),
+				}),
+			]),
+			installedStatus({ installed: [entry()] }),
+		)
+		const Widgets = await fresh()
+		const { container, getByText } = render(() => <Widgets />)
+
+		await drawn(container)
+		expect(names(container)).toEqual(['Ping Wheel', 'Most Used'])
+		expect(getByText('Update available')).toBeTruthy()
+	})
+
+	test('an update from the same repository downloads on the first press', async () => {
+		const calls = serveWithInstalls(
+			published([widget({ install: fromGithub() })]),
+			installedStatus({ installed: [entry()] }),
+		)
+		const Widgets = await fresh()
+		const { container, getByText } = render(() => <Widgets />)
+
+		await drawn(container)
+		fireEvent.click(getByText('Update'))
+		await waitFor(() => expect(calls).toContain('widget_install'))
+	})
+
+	test('an update from somewhere else asks first, naming both sources', async () => {
+		const calls = serveWithInstalls(
+			published([widget({ install: fromGithub() })]),
+			installedStatus({
+				installed: [
+					entry({
+						source:
+							'https://raw.githubusercontent.com/someone/else/abc/gui.lua',
+					}),
+				],
+			}),
+		)
+		const Widgets = await fresh()
+		const { container, getByText } = render(() => <Widgets />)
+
+		await drawn(container)
+		fireEvent.click(getByText('Update'))
+		await waitFor(() => expect(getByText('Confirm update')).toBeTruthy())
+		expect(calls).not.toContain('widget_install')
+		expect(container.textContent).toContain('github.com/o/r')
+		expect(container.textContent).toContain('github.com/someone/else')
+
+		fireEvent.click(getByText('Confirm update'))
+		await waitFor(() => expect(calls).toContain('widget_install'))
+	})
+})
+
 describe('sorting', () => {
 	const three = () =>
 		published([
