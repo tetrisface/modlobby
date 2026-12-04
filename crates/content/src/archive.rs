@@ -51,8 +51,29 @@ pub enum Error {
 ///
 /// The hash is hex, which is how the pool is keyed.
 fn index(sdp: &Path) -> Result<Vec<(String, String)>, Error> {
+	let records =
+		records(std::fs::File::open(sdp)?)?.ok_or_else(|| Error::Malformed(sdp.to_path_buf()))?;
+	Ok(records
+		.into_iter()
+		.map(|record| (record.name, record.md5))
+		.collect())
+}
+
+/// One file a package lists.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Record {
+	pub name: String,
+	/// Of the file's contents, in hex: made here from sixteen bytes, so it is
+	/// always a hash and never a path.
+	pub md5: String,
+	/// Unpacked.
+	pub size: u32,
+}
+
+/// The records of a gzipped `.sdp`; `None` for one that is not.
+pub(crate) fn records(packed: impl Read) -> Result<Option<Vec<Record>>, Error> {
 	let mut bytes = Vec::new();
-	GzDecoder::new(std::fs::File::open(sdp)?)
+	GzDecoder::new(packed)
 		.take(MOST_WE_WILL_READ)
 		.read_to_end(&mut bytes)?;
 
@@ -63,18 +84,23 @@ fn index(sdp: &Path) -> Result<Vec<(String, String)>, Error> {
 		at += 1;
 		let end = at + length + RECORD_TAIL;
 		if length == 0 || end > bytes.len() {
-			return Err(Error::Malformed(sdp.to_path_buf()));
+			return Ok(None);
 		}
 		let name = String::from_utf8_lossy(&bytes[at..at + length]).into_owned();
 		let md5 = &bytes[at + length..at + length + MD5_BYTES];
-		files.push((name, md5.iter().map(|byte| format!("{byte:02x}")).collect()));
+		let size = &bytes[end - 4..end];
+		files.push(Record {
+			name,
+			md5: md5.iter().map(|byte| format!("{byte:02x}")).collect(),
+			size: u32::from_be_bytes([size[0], size[1], size[2], size[3]]),
+		});
 		at = end;
 	}
-	Ok(files)
+	Ok(Some(files))
 }
 
 /// Where the pool keeps the contents of a file with this hash.
-fn pooled(data_dir: &Path, md5: &str) -> PathBuf {
+pub(crate) fn pooled(data_dir: &Path, md5: &str) -> PathBuf {
 	let (head, rest) = md5.split_at(2.min(md5.len()));
 	data_dir.join("pool").join(head).join(format!("{rest}.gz"))
 }

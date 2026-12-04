@@ -1152,6 +1152,19 @@ describe('PveScore', () => {
 		expect(container.querySelector('.pve-score')).toBeNull()
 	})
 
+	test('a one-team room still waiting on its AI is asked about on its title', () => {
+		asked.mockReturnValue(deferred<Score>().promise)
+		enter([], [], { title: '[Mod] NuttyB CE Raptors [Normal] | Coop' })
+		setLobby('servers', TEST_SERVER, 'battles', 7, 'layout', {
+			teams: 1,
+			teamSize: 12,
+		})
+		const { container } = render(panel)
+		expect(container.querySelector('.pve-score')).not.toBeNull()
+		vi.advanceTimersByTime(QUIET_FOR + STAGGER_STEP)
+		expect(asked).toHaveBeenCalledTimes(1)
+	})
+
 	test('once a room has said its piece the title says nothing', () => {
 		enter([], [], { title: 'Coop vs Raptors' })
 		const { container } = render(panel)

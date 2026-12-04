@@ -131,7 +131,10 @@ struct Connection {
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
-	let dotenv = dotenvy::dotenv();
+	// The repo's own `.env`, by where this crate sits in it, rather than the
+	// first one found walking up from wherever the command was run.
+	let env_file = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.env");
+	let dotenv = dotenvy::from_path(&env_file).map(|()| env_file);
 	tracing_subscriber::fmt()
 		.with_env_filter(EnvFilter::from_default_env())
 		.with_target(true)

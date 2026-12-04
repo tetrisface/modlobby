@@ -113,6 +113,13 @@ async fn fetch(
 	say: &impl Fn(EngineProgress),
 ) -> Result<(PathBuf, String)> {
 	let version = version.trim();
+	// A room names the version, and it becomes a directory name below.
+	if !version.is_empty() && !plain(version) {
+		return Err(ApiError::new(
+			"notFound",
+			format!("{version} is not an engine version"),
+		));
+	}
 	// Already there, ours or another lobby's: not an error, and not a reason
 	// to download it again.
 	let library = content::Library::new(dirs.clone());
@@ -167,6 +174,15 @@ async fn fetch(
 		(Some(version), release, target)
 	};
 
+	// The index's and GitHub's names become a file and a directory here.
+	let named = target.file_name().and_then(|name| name.to_str());
+	let one_below = target.parent() == Some(engine_dir.as_path()) && named.is_some_and(plain);
+	if !plain(&release.filename) || !one_below {
+		return Err(ApiError::new(
+			"archive",
+			format!("{} is not an engine archive's name", release.filename),
+		));
+	}
 	// Into a staging file, because the extractor wants a path and a
 	// half-written archive under `engine/` would look like an install. Dotted
 	// and suffixed so nothing scanning for engines mistakes it for one.
@@ -293,6 +309,11 @@ async fn text(http: &reqwest::Client, url: &str, doing: &str) -> Result<String> 
 		.map_err(|err| ApiError::new("network", format!("{doing}: reading the answer: {err}")))
 }
 
+/// Whether `name` is one file or directory name, and no path.
+fn plain(name: &str) -> bool {
+	!name.is_empty() && !name.starts_with('.') && !name.contains(['/', '\\', ':'])
+}
+
 /// Unpacks an engine archive into `target`, by what it is: BAR's index serves
 /// 7z, GitHub's release is a zip. `progress` hears the bytes unpacked so far
 /// and how many there are in all.
@@ -357,9 +378,33 @@ fn kept<R: std::io::Read>(member: &zip::read::ZipFile<'_, R>) -> Option<PathBuf>
 		.filter(|relative| !relative.starts_with("__MACOSX"))
 }
 
+/// Whether a link at `relative` under the target, pointing at `to`, points
+/// inside the target by its words.
+#[cfg(unix)]
+fn link_inside(relative: &Path, to: &str) -> bool {
+	use std::path::Component;
+	// The directories between the target and the link itself.
+	let mut depth = relative.components().count().saturating_sub(1);
+	for part in Path::new(to).components() {
+		match part {
+			Component::Normal(_) => depth += 1,
+			Component::CurDir => {}
+			Component::ParentDir => match depth.checked_sub(1) {
+				Some(up) => depth = up,
+				None => return false,
+			},
+			Component::RootDir | Component::Prefix(_) => return false,
+		}
+	}
+	true
+}
+
 /// Unpacks a zip into `target`, keeping the executable bits and symlinks the
 /// archive carries -- an app bundle is nothing without either -- and leaving
 /// out what [`kept`] does.
+///
+/// The links are made last, once every file is written, so no file is ever
+/// written through one; and one pointing out of `target` is refused.
 fn unzip(archive: &Path, target: &Path, progress: &mut dyn FnMut(u64, u64)) -> std::io::Result<()> {
 	let mut zip = zip::ZipArchive::new(std::fs::File::open(archive)?)?;
 	let mut total = 0;
@@ -374,12 +419,14 @@ fn unzip(archive: &Path, target: &Path, progress: &mut dyn FnMut(u64, u64)) -> s
 		done += read;
 		progress(done, total);
 	};
+	#[cfg(unix)]
+	let mut links = Vec::new();
 	for index in 0..zip.len() {
 		let mut member = zip.by_index(index)?;
 		let Some(relative) = kept(&member) else {
 			continue;
 		};
-		let path = target.join(relative);
+		let path = target.join(&relative);
 		if member.is_dir() {
 			std::fs::create_dir_all(&path)?;
 			continue;
@@ -391,7 +438,13 @@ fn unzip(archive: &Path, target: &Path, progress: &mut dyn FnMut(u64, u64)) -> s
 		if member.is_symlink() {
 			let mut to = String::new();
 			std::io::Read::read_to_string(&mut member, &mut to)?;
-			std::os::unix::fs::symlink(to, &path)?;
+			if !link_inside(&relative, &to) {
+				return Err(std::io::Error::other(format!(
+					"{} links out of the engine, to {to}",
+					relative.display()
+				)));
+			}
+			links.push((to, path));
 			continue;
 		}
 		let mut file = std::fs::File::create(&path)?;
@@ -405,6 +458,10 @@ fn unzip(archive: &Path, target: &Path, progress: &mut dyn FnMut(u64, u64)) -> s
 			use std::os::unix::fs::PermissionsExt;
 			std::fs::set_permissions(&path, std::fs::Permissions::from_mode(mode))?;
 		}
+	}
+	#[cfg(unix)]
+	for (to, path) in links {
+		std::os::unix::fs::symlink(to, &path)?;
 	}
 	Ok(())
 }
@@ -582,6 +639,51 @@ mod tests {
 			b"content"
 		);
 		assert_eq!(last, Some((13, 13)));
+	}
+
+	/// sevenz-rust2 refuses a member that climbs out of the target; this holds
+	/// it to that across upgrades.
+	#[test]
+	fn a_7z_member_climbing_out_of_the_engine_is_refused() {
+		use sevenz_rust2::{ArchiveEntry, ArchiveWriter};
+		let dir = tempfile::tempdir().unwrap();
+		let archive = dir.path().join(".x.7z.part");
+		let mut seven = ArchiveWriter::create(&archive).unwrap();
+		for name in ["spring.exe", "../escaped.exe", r"..\escaped.exe"] {
+			seven
+				.push_archive_entry(
+					ArchiveEntry::new_file(name),
+					Some(std::io::Cursor::new(b"x".to_vec())),
+				)
+				.unwrap();
+		}
+		seven.finish().unwrap();
+
+		let target = dir.path().join("2026.09.03");
+		assert!(unpack(&archive, &target, |_, _| {}).is_err());
+		assert!(!dir.path().join("escaped.exe").exists());
+	}
+
+	/// A link out of the engine would let a later member, or a later write,
+	/// land wherever it points.
+	#[cfg(unix)]
+	#[test]
+	fn a_link_is_kept_only_while_it_points_inside_the_engine() {
+		let link = Path::new("BAR Launcher.app/Contents/Frameworks/libx.dylib");
+		assert!(link_inside(link, "libx.1.dylib"));
+		assert!(link_inside(link, "../Resources/libx.dylib"));
+		assert!(link_inside(link, "../../../other"));
+		assert!(!link_inside(link, "../../../../outside"));
+		assert!(!link_inside(link, "/etc/passwd"));
+	}
+
+	#[test]
+	fn only_a_plain_name_becomes_a_file_or_directory() {
+		assert!(plain("2026.09.03"));
+		assert!(plain("recoil_2025.06.24_windows-64-minimal-portable.7z"));
+		for named in ["", ".hidden", "..", "../x", r"..\x", r"\\host\share", "C:x"] {
+			assert!(!plain(named), "{named}");
+		}
 	}
 
 	#[tokio::test]

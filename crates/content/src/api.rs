@@ -77,7 +77,7 @@ impl Api {
 		let kept = self.cache.as_deref().map(|dir| kept_at(dir, url));
 		let held = kept.as_deref().and_then(read);
 		let mut request = http.get(url);
-		if url.starts_with(&self.github) {
+		if self.is_github(url) {
 			request = request.header(reqwest::header::ACCEPT, "application/vnd.github+json");
 			if let Some(token) = &self.token {
 				request = request.bearer_auth(token);
@@ -120,6 +120,22 @@ impl Api {
 			);
 		}
 		Ok(body)
+	}
+
+	/// Whether `url` goes to GitHub's API: the same scheme, host and port,
+	/// and no user name. A prefix is not enough, since
+	/// `https://api.github.com.example` and `https://api.github.com@example`
+	/// both begin with GitHub's and go elsewhere.
+	fn is_github(&self, url: &str) -> bool {
+		let (Ok(root), Ok(url)) = (reqwest::Url::parse(&self.github), reqwest::Url::parse(url))
+		else {
+			return false;
+		};
+		url.scheme() == root.scheme()
+			&& url.host_str() == root.host_str()
+			&& url.port_or_known_default() == root.port_or_known_default()
+			&& url.username().is_empty()
+			&& url.password().is_none()
 	}
 
 	/// `url`'s answer read as `T`.
@@ -267,6 +283,17 @@ mod tests {
 
 		assert_eq!(api.text(&http, &url, "x").await.unwrap(), "with");
 		assert_eq!(elsewhere.text(&http, &url, "x").await.unwrap(), "without");
+	}
+
+	/// A forge address from a list is anyone's to write, and one written to
+	/// begin like GitHub's is somebody else's host.
+	#[test]
+	fn an_address_that_only_begins_like_githubs_is_not_githubs() {
+		let api = Api::github(None);
+		assert!(api.is_github("https://api.github.com/repos/a/b/releases"));
+		assert!(!api.is_github("https://api.github.com.example/repos/a/b/releases"));
+		assert!(!api.is_github("https://api.github.com@example.com/repos/a/b/releases"));
+		assert!(!api.is_github("http://api.github.com/repos/a/b/releases"));
 	}
 
 	#[tokio::test]

@@ -172,6 +172,25 @@ pub fn opponent(ai_names: &[String]) -> Option<Opponent> {
 	})
 }
 
+/// The scenario a room's title names, as [`opponent`] reads its controller:
+/// `NuttyB CE Raptors | Coop` is `RaptorsAI`. For a room shaped for one team
+/// against AI with none in it yet, where the title is all there is to go on.
+/// Naming both names neither, as two controllers do.
+pub fn titled(title: &str) -> Option<Opponent> {
+	let title = title.to_lowercase();
+	let named = |stem: &str| {
+		title
+			.split(|c: char| !c.is_alphanumeric())
+			.any(|word| word.starts_with(stem))
+	};
+	let controller = match (named("raptor"), named("scav")) {
+		(true, false) => "RaptorsAI",
+		(false, true) => "ScavengersAI",
+		_ => return None,
+	};
+	opponent(&[controller.to_owned()])
+}
+
 /// What the room is, as the service wants to hear it.
 #[derive(Debug, Clone, Serialize)]
 pub struct Ask {
@@ -1285,6 +1304,18 @@ mod tests {
 		assert_eq!(kind(&["NullAI", "NullAI"]), None);
 		// An idle slot beside a real opponent leaves the opponent to judge.
 		assert_eq!(kind(&["NullAI", "Circuit"]), Some(AiType::Barbarian));
+	}
+
+	#[test]
+	fn a_title_names_one_scenario_by_a_word_of_its_own() {
+		let kind = |title| titled(title).map(|found| found.kind);
+		assert_eq!(
+			kind("[Mod] NuttyB CE Raptors [Normal] [No Mex] | Coop"),
+			Some(AiType::Raptors)
+		);
+		assert_eq!(kind("Scavs | Coop"), Some(AiType::Scavengers));
+		assert_eq!(kind("Raptors then Scavengers"), None);
+		assert_eq!(kind("Velociraptor 8v8"), None);
 	}
 
 	#[test]

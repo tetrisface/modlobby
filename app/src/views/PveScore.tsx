@@ -174,8 +174,23 @@ function namesOpponent(bots: readonly BotView[]): boolean {
 }
 
 /**
- * Whether this room has a PvE opponent in it at all, or the game running in it
- * started with one: a leaver's AIs leave the room and play on.
+ * Whether a room shaped as one team, with no AI in it yet and no game
+ * running, names its scenario in a word of its title: `NuttyB CE Raptors |
+ * Coop`. Rust takes the same room at the same word (`pve::titled`).
+ */
+function titledOpponent(room: RoomModel): boolean {
+	const battle = room.battle()
+	if (!battle || battle.bots.length > 0 || room.my()?.gameRoster) return false
+	if (battle.layout?.teams !== 1) return false
+	const named = (stem: string) =>
+		new RegExp(`(?<![\\p{L}\\p{N}])${stem}`, 'iu').test(battle.title)
+	return named('raptor') !== named('scav')
+}
+
+/**
+ * Whether this room has a PvE opponent in it at all, the game running in it
+ * started with one (a leaver's AIs leave the room and play on), or its title
+ * names one for a room still waiting on its AI.
  *
  * Decided here as well as in Rust, which stays authoritative for what is
  * sent. This one only decides whether to ask — without it a room with no AI
@@ -186,7 +201,8 @@ function namesOpponent(bots: readonly BotView[]): boolean {
 function isPve(room: RoomModel): boolean {
 	return (
 		namesOpponent(room.battle()?.bots ?? []) ||
-		namesOpponent(room.my()?.gameRoster?.bots ?? [])
+		namesOpponent(room.my()?.gameRoster?.bots ?? []) ||
+		titledOpponent(room)
 	)
 }
 

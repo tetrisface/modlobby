@@ -19,9 +19,18 @@
 //! anybody's guess. So before a game is fetched from a rapid server that is
 //! not BAR's, everything that server publishes itself is compared with what
 //! BAR publishes, and a BAR name under a different hash refuses the server.
+//!
+//! # Who fetches
+//!
+//! Its games are fetched here ([`Vetter::fetch`]), from the same reading of
+//! its indexes that was checked, never by pr-downloader: that downloads the
+//! indexes again for itself, which a server could answer otherwise, and makes
+//! paths of what they say as it is written. Only BAR's own rapid is left to
+//! pr-downloader.
 
 use std::collections::HashMap;
 use std::io::Read;
+use std::path::Path;
 use std::sync::Mutex;
 
 use flate2::read::GzDecoder;
@@ -46,6 +55,8 @@ pub struct Version {
 	pub tag: String,
 	pub md5: String,
 	pub name: String,
+	/// What it is loaded on top of, by name or `rapid://` tag.
+	pub depends: Vec<String>,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -62,6 +73,12 @@ pub enum Error {
 		"this server's rapid publishes {0} under BAR's name with other contents; nothing is fetched from it"
 	)]
 	Shadows(String),
+	/// A repo's address and a package's md5 become paths on disk, and a
+	/// `..` or a `\\host\share` there is somewhere else.
+	#[error("{0} names a place for a file that is not one rapid uses; nothing is fetched from it")]
+	Unsafe(String),
+	#[error("{0}")]
+	Io(String),
 }
 
 /// What a master index turned out to list, for whoever typed its address.
@@ -144,7 +161,7 @@ pub fn parse_versions(unpacked: &str) -> Vec<Version> {
 		.lines()
 		.filter_map(|line| {
 			let mut fields = line.splitn(4, ',');
-			let (tag, md5, _depends, name) = (
+			let (tag, md5, depends, name) = (
 				fields.next()?,
 				fields.next()?,
 				fields.next()?,
@@ -154,14 +171,75 @@ pub fn parse_versions(unpacked: &str) -> Vec<Version> {
 				tag: tag.trim().to_owned(),
 				md5: md5.trim().to_owned(),
 				name: name.trim().to_owned(),
+				depends: depends
+					.split('|')
+					.map(str::trim)
+					.filter(|depend| !depend.is_empty())
+					.map(str::to_owned)
+					.collect(),
 			})
 		})
 		.filter(|version| !version.name.is_empty())
 		.collect()
 }
 
+/// Whether every line of a `versions.gz` names its package by an md5, which
+/// the package is kept under (`packages/<md5>.sdp`).
+fn hashed(unpacked: &str) -> bool {
+	unpacked
+		.lines()
+		.filter(|line| !line.trim().is_empty())
+		.all(|line| line.split(',').nth(1).is_some_and(crate::is_md5))
+}
+
+/// Whether a repo's address climbs nowhere: its index is kept under a path
+/// made of it.
+fn stays_put(url: &str) -> bool {
+	!url.split(['/', '\\']).any(|segment| segment == "..")
+}
+
 /// BAR's names and the hashes it publishes each under.
 type Names = HashMap<String, Vec<String>>;
+
+/// One of a server's own repos, as read: its index, and what that publishes.
+struct Theirs {
+	repo: Repo,
+	index: String,
+	versions: Vec<Version>,
+}
+
+/// The versions `wants` name in `theirs`, with what those depend on, each
+/// package once; and the names none of their repos publish, `rapid://` taken
+/// off, as pr-downloader takes a tag.
+///
+/// A name matches a version's tag or its name, as pr-downloader matches them.
+fn plan<'a>(
+	theirs: &'a [Theirs],
+	wants: &[String],
+) -> (Vec<(&'a Theirs, &'a Version)>, Vec<String>) {
+	let mut found: Vec<(&Theirs, &Version)> = Vec::new();
+	let mut left: Vec<String> = Vec::new();
+	let mut pending: Vec<String> = wants.iter().rev().cloned().collect();
+	while let Some(want) = pending.pop() {
+		let want = want.strip_prefix("rapid://").unwrap_or(&want).to_owned();
+		let hit = theirs.iter().find_map(|one| {
+			one.versions
+				.iter()
+				.find(|version| version.tag == want || version.name == want)
+				.map(|version| (one, version))
+		});
+		match hit {
+			Some((_, version)) if found.iter().any(|(_, held)| held.md5 == version.md5) => {}
+			Some((one, version)) => {
+				pending.extend(version.depends.iter().rev().cloned());
+				found.push((one, version));
+			}
+			None if !left.contains(&want) => left.push(want),
+			None => {}
+		}
+	}
+	(found, left)
+}
 
 /// What fetches each name `versions` publishes: its `git:` tag where it has
 /// one, since that never moves, else whichever tag it goes by.
@@ -233,26 +311,81 @@ impl Vetter {
 
 	/// Whether games may be fetched through `master`, and by what tag each
 	/// game it publishes goes. BAR's own needs no looking at; anyone else's
-	/// is read, and refused if it is not a rapid index over https or
-	/// publishes one of BAR's names as its own.
+	/// is read, and refused if it is not a rapid index over https, publishes
+	/// one of BAR's names as its own, or names a file by a path.
 	pub async fn vet(&self, master: &str) -> Result<recoil::Tags, Error> {
 		let mut tags = recoil::Tags::new();
 		if master == self.bars_master {
 			return Ok(tags);
 		}
-		// Theirs first: an address that is refused outright costs BAR's
-		// servers nothing.
-		let listed = self.repos(master).await?;
-		let (bars_repos, bars_names) = self.bars().await?;
-		for repo in self.own_repos(listed, &bars_repos)? {
-			let url = format!("{}/versions.gz", repo.url);
-			let theirs = parse_versions(&self.unpacked(&url).await?);
-			if let Some(name) = shadowed(&bars_names, &theirs) {
-				return Err(Error::Shadows(name.to_owned()));
-			}
-			tags.extend(tags_of(&theirs));
+		for one in self.theirs(master).await? {
+			tags.extend(tags_of(&one.versions));
 		}
 		Ok(tags)
+	}
+
+	/// Fetches `wants` -- names or tags, `rapid://` or not -- from `master`'s
+	/// own repos into `write`, with what they depend on, from the one reading
+	/// of their indexes that [`Self::vet`] would judge: no later answer of
+	/// theirs is acted on, and nothing they wrote reaches pr-downloader. Each
+	/// index a package came from is kept under `rapid/`, so its tags resolve.
+	///
+	/// What their repos do not publish comes back by name, for BAR's rapid: a
+	/// mod's BAR dependency, which their master lists from BAR's own repos.
+	pub async fn fetch(
+		&self,
+		master: &str,
+		wants: &[String],
+		write: &Path,
+		mut report: impl FnMut(u64, u64) + Send,
+	) -> Result<Vec<String>, Error> {
+		let theirs = self.theirs(master).await?;
+		let (packages, left) = plan(&theirs, wants);
+		for (one, version) in &packages {
+			crate::rapid_fetch::package(
+				&self.client,
+				&one.repo.url,
+				&version.md5,
+				write,
+				&mut report,
+			)
+			.await?;
+		}
+		for one in theirs
+			.iter()
+			.filter(|one| packages.iter().any(|(from, _)| from.repo == one.repo))
+		{
+			crate::rapid_fetch::keep_index(write, &one.repo.url, &one.index)?;
+		}
+		Ok(left)
+	}
+
+	/// `master`'s own repos as read once, refused as [`Self::vet`] says.
+	/// Theirs first: an address refused outright costs BAR's servers nothing.
+	async fn theirs(&self, master: &str) -> Result<Vec<Theirs>, Error> {
+		let listed = self.repos(master).await?;
+		if let Some(away) = listed.iter().find(|repo| !stays_put(&repo.url)) {
+			return Err(Error::Unsafe(away.url.clone()));
+		}
+		let (bars_repos, bars_names) = self.bars().await?;
+		let mut theirs = Vec::new();
+		for repo in self.own_repos(listed, &bars_repos)? {
+			let url = format!("{}/versions.gz", repo.url);
+			let index = self.unpacked(&url).await?;
+			if !hashed(&index) {
+				return Err(Error::Unsafe(url));
+			}
+			let versions = parse_versions(&index);
+			if let Some(name) = shadowed(&bars_names, &versions) {
+				return Err(Error::Shadows(name.to_owned()));
+			}
+			theirs.push(Theirs {
+				repo,
+				index,
+				versions,
+			});
+		}
+		Ok(theirs)
 	}
 
 	/// Everything `master`'s own repos publish, repo by repo: what a server
@@ -401,7 +534,8 @@ mod tests {
 			[Version {
 				tag: "mod:test".into(),
 				md5: "392134f8".into(),
-				name: "RandomGuy Hosting v1".into()
+				name: "RandomGuy Hosting v1".into(),
+				depends: vec!["Beyond All Reason test-31251-0ceadc7".into()],
 			}]
 		);
 	}
@@ -452,6 +586,7 @@ mod tests {
 			tag: String::new(),
 			name: name.into(),
 			md5: md5.into(),
+			depends: Vec::new(),
 		};
 		assert_eq!(
 			shadowed(&bars, &[version("Somebody's Mod v1", "bbbb")]),
@@ -498,7 +633,8 @@ mod tests {
 
 	#[tokio::test]
 	async fn plain_http_is_refused_before_anything_is_asked() {
-		let (server, _) = served("mods:test,bbbb,,Somebody's Mod v1\n").await;
+		let (server, _) =
+			served("mods:test,bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb,,Somebody's Mod v1\n").await;
 		let vetter = Vetter::new(crate::http::client("test"), recoil::RAPID_REPO_MASTER);
 		let refused = vetter
 			.vet(&format!("{}/theirs/repos.gz", server.uri()))
@@ -509,8 +645,10 @@ mod tests {
 
 	#[tokio::test]
 	async fn a_server_of_its_own_mods_beside_bars_games_passes() {
-		let (server, vetter) =
-			served("mods:test,bbbb,Beyond All Reason test-1,Somebody's Mod v1\n").await;
+		let (server, vetter) = served(
+			"mods:test,bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb,Beyond All Reason test-1,Somebody's Mod v1\n",
+		)
+		.await;
 		let master = format!("{}/theirs/repos.gz", server.uri());
 		let tags = vetter.vet(&master).await.unwrap();
 		assert_eq!(tags["Somebody's Mod v1"], "mods:test");
@@ -556,6 +694,7 @@ mod tests {
 			tag: String::new(),
 			md5: md5.to_owned(),
 			name: name.to_owned(),
+			depends: Vec::new(),
 		};
 		assert_eq!(shadowed(&bars, std::slice::from_ref(&stale)), None);
 		let other = Version {
@@ -567,7 +706,8 @@ mod tests {
 
 	#[tokio::test]
 	async fn a_server_publishing_bars_name_as_its_own_is_refused() {
-		let (server, vetter) = served("mods:test,bbbb,,Beyond All Reason test-1\n").await;
+		let (server, vetter) =
+			served("mods:test,bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb,,Beyond All Reason test-1\n").await;
 		let refused = vetter
 			.vet(&format!("{}/theirs/repos.gz", server.uri()))
 			.await;
@@ -575,6 +715,151 @@ mod tests {
 			matches!(&refused, Err(Error::Shadows(name)) if name == "Beyond All Reason test-1"),
 			"{refused:?}"
 		);
+	}
+
+	/// A package's `.sdp`: per file its name, the md5 of its contents, a crc
+	/// nobody reads here, and its size.
+	fn sdp(files: &[(&str, &[u8])]) -> Vec<u8> {
+		use md5::Digest as _;
+		let mut records = Vec::new();
+		for (name, contents) in files {
+			records.push(name.len() as u8);
+			records.extend_from_slice(name.as_bytes());
+			records.extend_from_slice(&md5::Md5::digest(contents));
+			records.extend_from_slice(&[0; 4]);
+			records.extend_from_slice(&(contents.len() as u32).to_be_bytes());
+		}
+		let mut packer = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+		packer.write_all(&records).unwrap();
+		packer.finish().unwrap()
+	}
+
+	/// Their mod, on top of BAR's game: the mod's files from their pool, and
+	/// BAR's game handed back for BAR's rapid, since only BAR's repo has it.
+	#[tokio::test]
+	async fn their_game_is_fetched_from_their_vetted_index_and_bars_is_left_to_bars() {
+		use md5::Digest as _;
+		let package = "cccccccccccccccccccccccccccccccc";
+		let (server, vetter) = served(&format!(
+			"mods:test,{package},Beyond All Reason test-1,Somebody's Mod v1\n"
+		))
+		.await;
+		let modinfo: &[u8] = b"return { name = 'Somebody''s Mod' }";
+		let script: &[u8] = b"-- gadget";
+		let mount = |at: String, body: Vec<u8>| {
+			Mock::given(method("GET"))
+				.and(path(at))
+				.respond_with(ResponseTemplate::new(200).set_body_bytes(body))
+		};
+		mount(
+			format!("/theirs/mods/packages/{package}.sdp"),
+			// The same contents twice is one pool file.
+			sdp(&[
+				("modinfo.lua", modinfo),
+				("copy.lua", modinfo),
+				("x.lua", script),
+			]),
+		)
+		.mount(&server)
+		.await;
+		let mut pooled = Vec::new();
+		for contents in [modinfo, script] {
+			let md5 = crate::fetch::hex(&md5::Md5::digest(contents));
+			mount(
+				format!("/theirs/mods/pool/{}/{}.gz", &md5[..2], &md5[2..]),
+				gz(std::str::from_utf8(contents).unwrap()),
+			)
+			.expect(1)
+			.mount(&server)
+			.await;
+			pooled.push(md5);
+		}
+		let write = tempfile::tempdir().unwrap();
+		let master = format!("{}/theirs/repos.gz", server.uri());
+
+		let left = vetter
+			.fetch(
+				&master,
+				&["Somebody's Mod v1".into()],
+				write.path(),
+				|_, _| {},
+			)
+			.await
+			.unwrap();
+		assert_eq!(left, ["Beyond All Reason test-1"]);
+		for md5 in &pooled {
+			assert!(crate::archive::pooled(write.path(), md5).is_file(), "{md5}");
+		}
+		let packages = write.path().join("packages");
+		assert!(packages.join(format!("{package}.sdp")).is_file());
+		// The index the package was vetted on, which names it.
+		let repo = format!("{}/theirs/mods", server.uri());
+		let index = crate::rapid_fetch::index_dir(write.path(), &repo).unwrap();
+		let mut kept = String::new();
+		GzDecoder::new(std::fs::File::open(index.join("versions.gz")).unwrap())
+			.read_to_string(&mut kept)
+			.unwrap();
+		assert!(kept.contains(package));
+	}
+
+	/// A pool file that is not what its package says is not kept, and
+	/// neither is the package: the engine never finds one with a hole in it.
+	#[tokio::test]
+	async fn a_pool_file_that_is_not_its_md5_fails_the_package() {
+		let package = "dddddddddddddddddddddddddddddddd";
+		let (server, vetter) = served(&format!("mods:test,{package},,Somebody's Mod v1\n")).await;
+		Mock::given(method("GET"))
+			.and(path(format!("/theirs/mods/packages/{package}.sdp")))
+			.respond_with(
+				ResponseTemplate::new(200).set_body_bytes(sdp(&[("modinfo.lua", b"real")])),
+			)
+			.mount(&server)
+			.await;
+		Mock::given(method("GET"))
+			.respond_with(ResponseTemplate::new(200).set_body_bytes(gz("something else")))
+			.mount(&server)
+			.await;
+		let write = tempfile::tempdir().unwrap();
+		let fetched = vetter
+			.fetch(
+				&format!("{}/theirs/repos.gz", server.uri()),
+				&["Somebody's Mod v1".into()],
+				write.path(),
+				|_, _| {},
+			)
+			.await;
+		assert!(matches!(fetched, Err(Error::Fetch { .. })), "{fetched:?}");
+		assert!(
+			!write
+				.path()
+				.join("packages")
+				.join(format!("{package}.sdp"))
+				.exists()
+		);
+		assert!(!write.path().join("pool").exists());
+	}
+
+	/// An md5 and a repo's address become paths on disk: a path in either is
+	/// refused before anything is fetched.
+	#[tokio::test]
+	async fn a_server_naming_files_by_paths_is_refused() {
+		let (server, vetter) = served(r"mods:test,\\evil.example\share\x,,Somebody's Mod v1").await;
+		let master = format!("{}/theirs/repos.gz", server.uri());
+		let refused = vetter.vet(&master).await;
+		assert!(matches!(refused, Err(Error::Unsafe(_))), "{refused:?}");
+
+		Mock::given(method("GET"))
+			.and(path("/climbing/repos.gz"))
+			.respond_with(ResponseTemplate::new(200).set_body_bytes(gz(&format!(
+				"mods,{}/theirs/../../../../Startup,,\n",
+				server.uri()
+			))))
+			.mount(&server)
+			.await;
+		let refused = vetter
+			.vet(&format!("{}/climbing/repos.gz", server.uri()))
+			.await;
+		assert!(matches!(refused, Err(Error::Unsafe(_))), "{refused:?}");
 	}
 
 	#[tokio::test]

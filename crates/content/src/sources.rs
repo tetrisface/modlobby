@@ -26,8 +26,9 @@ use settings::model::SPRINGRTS_RAPID;
 
 use crate::api::Api;
 
-/// coilbox's hub (`src/hub/config.ts` `DEFAULT_HUB_URL`).
-pub const HUB_URL: &str = "https://coilbox-hub.vercel.app/api/v1/games";
+/// coilbox's hub (`src/hub/config.ts` `DEFAULT_HUB_URL`). Its first address,
+/// `coilbox-hub.vercel.app`, answers 402 since the hub moved (2026-11-10).
+pub const HUB_URL: &str = "https://hub.coilbox.org/api/v1/games";
 
 /// How long a fetched hub list is trusted.
 pub const FRESH_FOR: Duration = Duration::from_secs(24 * 60 * 60);
@@ -136,6 +137,11 @@ impl Asset {
 	pub fn sha256(&self) -> Option<&str> {
 		self.digest.as_deref()?.strip_prefix("sha256:")
 	}
+
+	/// The MD5 a map search gave (`md5:<hex>`), in hex.
+	pub fn md5(&self) -> Option<&str> {
+		self.digest.as_deref()?.strip_prefix("md5:")
+	}
 }
 
 /// GitHub's release list for `repo` (`owner/repo`) under `api`
@@ -206,6 +212,12 @@ fn is_archive(name: &str) -> bool {
 	name.ends_with(".sdz") || name.ends_with(".sd7")
 }
 
+/// Whether `name` is one archive's file name, and no path: what a download
+/// may be written under.
+pub(crate) fn plain_archive(name: &str) -> bool {
+	!name.starts_with('.') && !name.contains(['/', '\\', ':']) && is_archive(name)
+}
+
 /// How long a half-downloaded game is kept for resuming.
 const STALE_PART_AFTER: Duration = Duration::from_secs(7 * 24 * 60 * 60);
 
@@ -213,13 +225,15 @@ const STALE_PART_AFTER: Duration = Duration::from_secs(7 * 24 * 60 * 60);
 pub enum InstallError {
 	/// A name that is a path, or not an archive the engine loads: never
 	/// written anywhere.
-	#[error("{0} is not a game archive's name")]
+	#[error("{0} is not the name of an archive the engine loads")]
 	NotAnArchive(String),
 	#[error(transparent)]
 	Fetch(#[from] crate::fetch::Error),
-	#[error("{name} arrived as {got} bytes, not the {want} its release gave; it was discarded")]
+	#[error("{name} arrived as {got} bytes, not the {want} it was listed with; it was discarded")]
 	Size { name: String, got: u64, want: u64 },
-	#[error("{name}'s SHA-256 ({got}) is not the one its release gave ({want}); it was discarded")]
+	#[error(
+		"{name}'s checksum ({got}) is not the one it was listed with ({want}); it was discarded"
+	)]
 	Digest {
 		name: String,
 		got: String,
@@ -229,10 +243,10 @@ pub enum InstallError {
 	Io { name: String, reason: String },
 }
 
-/// Fetches `asset` into `games`: staged as `.<name>.part`, resumed if an
-/// earlier attempt left one, checked against the size and SHA-256 its
-/// release gave, and only then moved into place, so the engine never finds half a
-/// game or the wrong one. The installed file's path.
+/// Fetches `asset` into `games` (or `maps`): staged as `.<name>.part`, resumed
+/// if an earlier attempt left one, checked against the size and checksum it
+/// was listed with, and only then moved into place, so the engine never finds
+/// half an archive or the wrong one. The installed file's path.
 pub async fn install(
 	http: &reqwest::Client,
 	asset: &Asset,
@@ -240,8 +254,7 @@ pub async fn install(
 	report: impl FnMut(u64, u64),
 ) -> Result<PathBuf, InstallError> {
 	let name = asset.name.as_str();
-	let plain = !name.starts_with('.') && !name.contains(['/', '\\', ':']) && is_archive(name);
-	if !plain {
+	if !plain_archive(name) {
 		return Err(InstallError::NotAnArchive(name.to_owned()));
 	}
 	let io = |err: std::io::Error| InstallError::Io {
@@ -265,16 +278,21 @@ pub async fn install(
 			want: asset.size,
 		});
 	}
-	if let Some(want) = asset.sha256() {
-		let path = staging.clone();
-		let got =
-			tokio::task::spawn_blocking(move || crate::fetch::hash_file::<sha2::Sha256>(&path))
-				.await
-				.map_err(|err| InstallError::Io {
-					name: name.to_owned(),
-					reason: err.to_string(),
-				})?
-				.map_err(io)?;
+	if let Some(want) = asset.sha256().or(asset.md5()) {
+		let (path, sha256) = (staging.clone(), asset.sha256().is_some());
+		let got = tokio::task::spawn_blocking(move || {
+			if sha256 {
+				crate::fetch::hash_file::<sha2::Sha256>(&path)
+			} else {
+				crate::fetch::hash_file::<md5::Md5>(&path)
+			}
+		})
+		.await
+		.map_err(|err| InstallError::Io {
+			name: name.to_owned(),
+			reason: err.to_string(),
+		})?
+		.map_err(io)?;
 		if !got.eq_ignore_ascii_case(want) {
 			return discard(InstallError::Digest {
 				name: name.to_owned(),
@@ -285,7 +303,7 @@ pub async fn install(
 	}
 	let installed = games.join(name);
 	std::fs::rename(&staging, &installed).map_err(io)?;
-	tracing::info!(path = %installed.display(), "game installed");
+	tracing::info!(path = %installed.display(), "archive installed");
 	Ok(installed)
 }
 

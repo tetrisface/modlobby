@@ -100,19 +100,34 @@ type ConnectFuture = Pin<Box<dyn Future<Output = Result<Connected, TransportErro
 /// How the runtime reaches a server; tests hand it an in-memory stream.
 pub type Connector = Arc<dyn Fn(Endpoint, ThrottlePolicy) -> ConnectFuture + Send + Sync>;
 
-/// Whether games may be fetched through a rapid master index, by its URL, and
-/// by what tag each game it publishes goes ([`recoil::Download::by_tag`]); the
-/// refusal is for a person to read. The reading of somebody else's rapid
-/// server is handed in (`content::rapid::Vetter`), so the runtime needs no
-/// HTTP client and a test needs no network.
-pub type Vet = Arc<
-	dyn Fn(String) -> Pin<Box<dyn Future<Output = Result<recoil::Tags, String>> + Send>>
+/// Games from a rapid server that is not BAR's: its indexes read once,
+/// vetted, and fetched from that one reading (`content::rapid::Vetter::fetch`)
+/// -- never by pr-downloader, which downloads an index again for itself and
+/// makes paths of what it says. Handed in, so the runtime needs no HTTP
+/// client and a test needs no network. What their repos do not publish comes
+/// back by name, for BAR's rapid; a refusal is for a person to read.
+pub type TheirRapid = Arc<
+	dyn Fn(
+			TheirAsk,
+			mpsc::Sender<recoil::Progress>,
+		) -> Pin<Box<dyn Future<Output = Result<Vec<String>, String>> + Send>>
 		+ Send
 		+ Sync,
 >;
 
+/// What [`TheirRapid`] is asked for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TheirAsk {
+	/// Their master index.
+	pub master: String,
+	/// Games and mutators, by name or tag.
+	pub wants: Vec<String>,
+	/// The data directory they go to.
+	pub write: PathBuf,
+}
+
 /// The last resort for a map: the room's own host, which is playing it and
-/// so has the file. Handed in for the same reason [`Vet`] is -- the runtime
+/// so has the file. Handed in for the same reason [`TheirRapid`] is -- the runtime
 /// has no business knowing what a LAN room is -- and `None` from a room that
 /// has no such host, which is every room on a server.
 ///
@@ -154,9 +169,42 @@ fn no_host() -> FromHost {
 	Arc::new(|_, _| Box::pin(async { Err("this room has no host to ask".to_owned()) }))
 }
 
+/// One map search asked for one map, and the file it names installed
+/// (`content::map_search`). Handed in for the same reason [`TheirRapid`] is. Never
+/// pr-downloader's to do: it takes a search's answer's word for where files go.
+pub type MapSearch = Arc<
+	dyn Fn(
+			MapAsk,
+			mpsc::Sender<recoil::Progress>,
+		) -> Pin<Box<dyn Future<Output = Result<(), content::map_search::Error>> + Send>>
+		+ Send
+		+ Sync,
+>;
+
+/// What [`MapSearch`] is asked for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MapAsk {
+	pub search: String,
+	/// The map, as the room names it.
+	pub map: String,
+	/// Where it goes: the write directory's `maps/`.
+	pub maps: PathBuf,
+}
+
+/// Nobody to ask, until a search is handed in.
+fn no_map_search() -> MapSearch {
+	Arc::new(|_, _| {
+		Box::pin(async {
+			Err(content::map_search::Error::Failed(
+				"nothing here can ask a map search".into(),
+			))
+		})
+	})
+}
+
 /// A game from somewhere other than the room's server's rapid: the player's
 /// override, modlobby's list, coilbox's hub (`content::sources`). Handed in
-/// for the same reason [`Vet`] is. `None` is nothing to try; `Some(Ok(from))`
+/// for the same reason [`TheirRapid`] is. `None` is nothing to try; `Some(Ok(from))`
 /// says where the game came from, for a person to read.
 pub type GameSources = Arc<
 	dyn Fn(
@@ -242,7 +290,7 @@ async fn pumped<T>(
 async fn fetch_game(
 	run: &recoil::Download,
 	room: &Room,
-	vet: &Vet,
+	theirs: &TheirRapid,
 	sources: &GameSources,
 	progress: &mpsc::Sender<DownloadEvent>,
 ) -> Option<String> {
@@ -268,15 +316,13 @@ async fn fetch_game(
 		pin: mutator.and_then(|mutator| mutator.source.clone()),
 		mutator: want == recoil::Want::Mutator,
 	};
-	let elsewhere = rapid_elsewhere(run, vet, progress);
+	let elsewhere = rapid_elsewhere(run, room, theirs, progress);
 	if let Some(got) = ask_sources(sources, ask(false), progress, elsewhere.clone()).await {
 		return got.err();
 	}
-	let rapid = match vet(run.rapid_master.clone()).await {
-		Ok(tags) => run_download(&run.clone().by_tag(&tags), progress).await,
-		Err(refused) => Err(refused),
-	};
-	let reason = rapid.err()?;
+	let reason = from_rapid(run, &room.bars_master, theirs, progress)
+		.await
+		.err()?;
 	match ask_sources(sources, ask(true), progress, elsewhere).await {
 		None => Some(reason),
 		Some(Ok(_)) => None,
@@ -291,7 +337,7 @@ async fn fetch_game(
 async fn fetch_games(
 	run: &recoil::Download,
 	room: &Room,
-	vet: &Vet,
+	theirs: &TheirRapid,
 	sources: &GameSources,
 	progress: &mpsc::Sender<DownloadEvent>,
 ) -> Option<String> {
@@ -305,7 +351,7 @@ async fn fetch_games(
 			wants: vec![wanted.clone()],
 			..run.clone()
 		};
-		failures.extend(fetch_game(&one, room, vet, sources, progress).await);
+		failures.extend(fetch_game(&one, room, theirs, sources, progress).await);
 	}
 	(!failures.is_empty()).then(|| failures.join("; "))
 }
@@ -319,23 +365,68 @@ struct Room {
 	hash: Option<u32>,
 	/// What the room announced for each mutator it loads.
 	mutators: Vec<lobby_core::Mutator>,
+	/// BAR's rapid master: the one pr-downloader is run against.
+	bars_master: String,
 }
 
-/// `run`'s game from another rapid master: vetted, and nothing else of the
-/// run's fetched with it.
+/// `run`'s games by rapid. BAR's by pr-downloader; anyone else's by
+/// [`TheirRapid`], and what that hands back -- what their master lists only
+/// from BAR's own repos -- by pr-downloader against BAR's.
+async fn from_rapid(
+	run: &recoil::Download,
+	bars_master: &str,
+	theirs: &TheirRapid,
+	progress: &mpsc::Sender<DownloadEvent>,
+) -> Result<(), String> {
+	if run.rapid_master == bars_master {
+		return run_download(run, progress).await;
+	}
+	let ask = TheirAsk {
+		master: run.rapid_master.clone(),
+		wants: run
+			.wants
+			.iter()
+			.filter(|(want, _)| *want != recoil::Want::Map)
+			.map(|(_, name)| name.clone())
+			.collect(),
+		write: run.data_dir.clone(),
+	};
+	let left = pumped(progress, |tx| theirs(ask, tx)).await?;
+	if left.is_empty() {
+		return Ok(());
+	}
+	let bars = recoil::Download {
+		wants: left
+			.into_iter()
+			.map(|name| (recoil::Want::Game, name))
+			.collect(),
+		rapid_master: bars_master.to_owned(),
+		..run.clone()
+	};
+	run_download(&bars, progress).await
+}
+
+/// `run`'s game from another rapid master, and nothing else of the run's
+/// fetched with it.
 fn rapid_elsewhere(
 	run: &recoil::Download,
-	vet: &Vet,
+	room: &Room,
+	theirs: &TheirRapid,
 	progress: &mpsc::Sender<DownloadEvent>,
 ) -> RapidRun {
-	let (run, vet, progress) = (run.clone(), vet.clone(), progress.clone());
+	let (run, bars, theirs, progress) = (
+		run.clone(),
+		room.bars_master.clone(),
+		theirs.clone(),
+		progress.clone(),
+	);
 	Arc::new(move |master: String| {
-		let (mut run, vet, progress) = (run.clone(), vet.clone(), progress.clone());
+		let (mut run, bars, theirs, progress) =
+			(run.clone(), bars.clone(), theirs.clone(), progress.clone());
 		Box::pin(async move {
-			let tags = vet(master.clone()).await?;
 			run.rapid_master = master;
 			run.wants.retain(|(want, _)| *want != recoil::Want::Map);
-			run_download(&run.by_tag(&tags), &progress).await
+			from_rapid(&run, &bars, &theirs, &progress).await
 		})
 	})
 }
@@ -375,14 +466,12 @@ impl Default for BarContent {
 }
 
 /// With nobody to read another rapid server, only BAR's is fetched from.
-fn vet_bars_only() -> Vet {
-	Arc::new(|master| {
+fn bars_rapid_only() -> TheirRapid {
+	Arc::new(|ask, _| {
 		Box::pin(async move {
-			if master == recoil::RAPID_REPO_MASTER {
-				return Ok(recoil::Tags::new());
-			}
 			Err(format!(
-				"nothing here can check the rapid server at {master}"
+				"nothing here can check the rapid server at {}",
+				ask.master
 			))
 		})
 	})
@@ -645,7 +734,8 @@ enum Command {
 	/// The spring names of BAR's maps; see [`map_searches_for`].
 	SetBarMaps(BTreeSet<String>),
 	SetBarContent(BarContent),
-	SetVet(Vet),
+	SetTheirRapid(TheirRapid),
+	SetMapSearch(MapSearch),
 	/// Where a map comes from when no search had it; see [`FromHost`].
 	SetFromHost(FromHost),
 	/// Where a game comes from when it is not the room's rapid's.
@@ -1302,10 +1392,16 @@ impl Client {
 		self.send(Command::SetBarContent(bar)).await
 	}
 
-	/// Who reads a rapid server that is not BAR's before games are fetched
-	/// from it. Until one is set, no such server is fetched from.
-	pub async fn set_vet(&self, vet: Vet) -> Result<(), ClientError> {
-		self.send(Command::SetVet(vet)).await
+	/// Who reads a rapid server that is not BAR's and fetches games from it;
+	/// see [`TheirRapid`]. Until one is set, no such server is fetched from.
+	pub async fn set_their_rapid(&self, theirs: TheirRapid) -> Result<(), ClientError> {
+		self.send(Command::SetTheirRapid(theirs)).await
+	}
+
+	/// Who asks a map search and fetches what it names. Until one is set, no
+	/// map is fetched from a search.
+	pub async fn set_map_search(&self, search: MapSearch) -> Result<(), ClientError> {
+		self.send(Command::SetMapSearch(search)).await
 	}
 
 	/// Who to ask for a map that no search had. See [`FromHost`].
@@ -1549,7 +1645,8 @@ struct Runtime {
 	bar: BarContent,
 	/// Maps a search said it does not have, kept beside the ways.
 	misses: Misses,
-	vet: Vet,
+	their_rapid: TheirRapid,
+	map_search: MapSearch,
 	from_host: FromHost,
 	on_adopt: Option<OnAdopt>,
 	game_sources: GameSources,
@@ -1962,13 +2059,33 @@ async fn run_download(
 			remember_tail(&mut tail, &line);
 		}
 	}
-	if let Some(map) = missed(run, &tail) {
-		let search = run.search_url.clone();
-		let reason = format!("{search} does not have {map}");
-		let _ = progress.send(DownloadEvent::Missed { search, map }).await;
-		return Err(reason);
-	}
 	Err(unpublished(run, &tail).unwrap_or_else(|| failure_reason(&tail)))
+}
+
+/// A map run: its map asked of its search by [`MapSearch`] and installed in
+/// `maps/`. A search that has no such map is remembered as a miss.
+async fn fetch_map(
+	run: &recoil::Download,
+	search: &MapSearch,
+	progress: &mpsc::Sender<DownloadEvent>,
+) -> Result<(), String> {
+	let Some((_, map)) = run.wants.first() else {
+		return Ok(());
+	};
+	let ask = MapAsk {
+		search: run.search_url.clone(),
+		map: map.clone(),
+		maps: run.data_dir.join("maps"),
+	};
+	match pumped(progress, |tx| search(ask, tx)).await {
+		Ok(()) => Ok(()),
+		Err(content::map_search::Error::NotFound { search, map }) => {
+			let reason = format!("{search} does not have {map}");
+			let _ = progress.send(DownloadEvent::Missed { search, map }).await;
+			Err(reason)
+		}
+		Err(failed) => Err(failed.to_string()),
+	}
 }
 
 /// Whether a stderr line is pr-downloader's own: its `[Error]` and `[Warn]`
@@ -1987,19 +2104,6 @@ fn fetched(game: Option<String>, map: Result<(), String>) -> Result<(), String> 
 		(Some(game), Ok(())) => Err(game),
 		(None, map) => map,
 	}
-}
-
-/// The map a map run's search answered "no such thing" for: a 404, or an
-/// empty list, which pr-downloader takes as nothing left to fetch and ends
-/// on with exit 1 and no other word. Either is an answer. Anything else — no
-/// network, a server down — is not, and is not remembered as one.
-fn missed(run: &recoil::Download, tail: &[String]) -> Option<String> {
-	let nothing = |line: &String| {
-		line.contains("error: 404") || line.contains("Error occurred while downloading: 1")
-	};
-	let not_found = !run.has_games() && tail.iter().any(nothing);
-	let (_, map) = run.wants.first()?;
-	not_found.then(|| map.clone())
 }
 
 /// Who a map is asked of, in the order they are asked, until one answers.
@@ -2023,9 +2127,9 @@ fn missed(run: &recoil::Download, tail: &[String]) -> Option<String> {
 /// custom map on a server naming no search was refused outright, which is
 /// every map in a room on the LAN.
 ///
-/// ponytail: a map is trusted as far as the search that named it -- pr-
-/// downloader checks the md5 that same search gave, and nothing checks one
-/// search's answer against another's. https at least.
+/// ponytail: a map is trusted as far as the search that named it -- the md5
+/// that same search gave is checked, and nothing checks one search's answer
+/// against another's. https at least.
 fn map_searches_for(
 	bar_maps: &BTreeSet<String>,
 	searches: &BTreeMap<String, String>,
@@ -2145,7 +2249,8 @@ impl Runtime {
 			bar_maps: BTreeSet::new(),
 			bar: BarContent::default(),
 			misses,
-			vet: vet_bars_only(),
+			their_rapid: bars_rapid_only(),
+			map_search: no_map_search(),
 			from_host: no_host(),
 			on_adopt: None,
 			game_sources: rapid_only(),
@@ -2597,7 +2702,8 @@ impl Runtime {
 			&map_searches,
 		)
 		.map_err(ClientError::Refused)?;
-		let vet = Arc::clone(&self.vet);
+		let their_rapid = Arc::clone(&self.their_rapid);
+		let map_search = Arc::clone(&self.map_search);
 		let from_host = Arc::clone(&self.from_host);
 		let sources = Arc::clone(&self.game_sources);
 		let room = Room {
@@ -2609,6 +2715,7 @@ impl Runtime {
 				.and_then(|conn| conn.session.state.my_battle.as_ref())
 				.and_then(|my| content::checksum::parse_room_hash(&my.game_hash)),
 			mutators,
+			bars_master: self.bar.rapid_master.clone(),
 		};
 
 		let (stop_tx, stop_rx) = oneshot::channel();
@@ -2653,13 +2760,13 @@ impl Runtime {
 				let mut no_game = None;
 				for run in runs {
 					if run.has_games() {
-						no_game = fetch_games(&run, &room, &vet, &sources, &progress).await;
+						no_game = fetch_games(&run, &room, &their_rapid, &sources, &progress).await;
 						continue;
 					}
 					if found_map {
 						continue;
 					}
-					match run_download(&run, &progress).await {
+					match fetch_map(&run, &map_search, &progress).await {
 						Ok(()) => found_map = true,
 						Err(reason) => no_map = Some(reason),
 					}
@@ -3738,7 +3845,8 @@ impl Runtime {
 			Command::SetMapSearches(searches) => self.map_searches = searches,
 			Command::SetBarMaps(names) => self.bar_maps = names,
 			Command::SetBarContent(bar) => self.bar = bar,
-			Command::SetVet(vet) => self.vet = vet,
+			Command::SetTheirRapid(theirs) => self.their_rapid = theirs,
+			Command::SetMapSearch(search) => self.map_search = search,
 			Command::SetFromHost(from_host) => self.from_host = from_host,
 			Command::SetGameSources(sources) => self.game_sources = sources,
 			Command::SetDataDir(data_dir) => {
@@ -5214,13 +5322,14 @@ mod tests {
 
 	/// What the 2026.09.01 engine's pr-downloader printed to stderr for a game
 	/// springrts' rapid does not publish, joining a SplinterFaction room on
-	/// lobby.recoilengine.org (2026-09-22).
+	/// lobby.recoilengine.org (2026-09-22); the search line as it reads since
+	/// the search went to a scheme curl refuses (2026-12-04).
 	#[test]
 	fn pr_downloaders_own_lines_are_kept_and_curls_tracing_is_not() {
 		let stderr = [
 			"*   Trying 127.0.0.1:1...",
 			"* connect to 127.0.0.1 port 1 failed: Connection refused",
-			"[Error] /build/src/tools/pr-downloader/src/Downloader/Http/HttpDownloader.cpp:220:search():Error downloading http://127.0.0.1:1/nobody-is-asked?category=game&springname=SplinterFaction%200.1.86",
+			"[Error] /build/src/tools/pr-downloader/src/Downloader/Http/HttpDownloader.cpp:220:search():Error downloading nobody://nobody-is-asked?category=game&springname=SplinterFaction%200.1.86",
 		];
 		let kept: Vec<&str> = stderr
 			.into_iter()
@@ -5461,6 +5570,7 @@ mod tests {
 			engine: "2026.09.01".into(),
 			hash: Some(1_521_219_441),
 			mutators: Vec::new(),
+			bars_master: recoil::RAPID_REPO_MASTER.into(),
 		}
 	}
 
@@ -5492,9 +5602,9 @@ mod tests {
 		})
 	}
 
-	/// A rapid server that is refused before pr-downloader would run.
-	fn refused_rapid(tried: Arc<std::sync::atomic::AtomicBool>) -> Vet {
-		Arc::new(move |_| {
+	/// A rapid server that is refused.
+	fn refused_rapid(tried: Arc<std::sync::atomic::AtomicBool>) -> TheirRapid {
+		Arc::new(move |_, _| {
 			tried.store(true, std::sync::atomic::Ordering::Relaxed);
 			Box::pin(async { Err("rapid said no".to_owned()) })
 		})
@@ -5504,10 +5614,10 @@ mod tests {
 	async fn a_lists_rapid_entry_is_run_against_its_master_and_vetted_as_the_rooms_is() {
 		let (tx, _events) = mpsc::channel(8);
 		let vetted = Arc::new(std::sync::Mutex::new(Vec::new()));
-		let vet: Vet = {
+		let vet: TheirRapid = {
 			let vetted = Arc::clone(&vetted);
-			Arc::new(move |master| {
-				vetted.lock().unwrap().push(master);
+			Arc::new(move |ask: TheirAsk, _| {
+				vetted.lock().unwrap().push(ask.master);
 				Box::pin(async { Err("not that one".to_owned()) })
 			})
 		};
@@ -5750,48 +5860,107 @@ mod tests {
 		);
 	}
 
-	#[test]
-	fn a_404_or_an_empty_list_from_a_map_search_is_a_miss() {
-		let runs = |want| {
-			recoil::Download::runs(
-				std::path::Path::new("prd"),
-				std::path::Path::new("data"),
-				vec![(want, "Nowhere v1".into())],
-				recoil::RAPID_REPO_MASTER,
-				&["https://mods.example/find".to_owned()],
-			)
+	/// A map is asked of its search into the write directory's `maps/`, and a
+	/// search without it is a miss to remember; a failure of any other kind
+	/// is not.
+	#[tokio::test]
+	async fn a_map_run_asks_its_search_and_only_not_found_is_a_miss() {
+		let run = recoil::Download::runs(
+			std::path::Path::new("prd"),
+			std::path::Path::new("data"),
+			vec![(recoil::Want::Map, "Nowhere v1".into())],
+			recoil::RAPID_REPO_MASTER,
+			&["https://mods.example/find".to_owned()],
+		)
+		.remove(0);
+		let answering = |answer: fn() -> Result<(), content::map_search::Error>| -> MapSearch {
+			Arc::new(move |ask, _| {
+				assert_eq!(
+					ask,
+					MapAsk {
+						search: "https://mods.example/find".into(),
+						map: "Nowhere v1".into(),
+						maps: std::path::Path::new("data").join("maps"),
+					}
+				);
+				Box::pin(async move { answer() })
+			})
 		};
-		let not_found =
-			["DownloadUrl():Error in curl (The requested URL returned error: 404)".to_owned()];
+		let (tx, mut rx) = mpsc::channel(8);
+
+		let none = answering(|| {
+			Err(content::map_search::Error::NotFound {
+				search: "https://mods.example/find".into(),
+				map: "Nowhere v1".into(),
+			})
+		});
+		assert!(fetch_map(&run, &none, &tx).await.is_err());
+		assert!(matches!(
+			rx.recv().await,
+			Some(DownloadEvent::Missed { map, .. }) if map == "Nowhere v1"
+		));
+
+		let down = answering(|| Err(content::map_search::Error::Failed("offline".into())));
+		assert_eq!(fetch_map(&run, &down, &tx).await, Err("offline".into()));
+		assert!(rx.try_recv().is_err());
+	}
+
+	/// pr-downloader only ever hears of BAR's rapid. Anyone else's is asked of
+	/// [`TheirRapid`], and only what that hands back goes to pr-downloader,
+	/// against BAR's master.
+	#[tokio::test]
+	async fn only_bars_rapid_reaches_pr_downloader() {
+		let (tx, _events) = mpsc::channel(8);
+		let asked = Arc::new(std::sync::Mutex::new(Vec::new()));
+		let theirs = |left: Vec<String>| -> TheirRapid {
+			let asked = Arc::clone(&asked);
+			Arc::new(move |ask: TheirAsk, _| {
+				asked.lock().unwrap().push(ask);
+				let left = left.clone();
+				Box::pin(async move { Ok(left) })
+			})
+		};
+		// The run's pr-downloader does not exist, so trying it says so.
+		let tried = |result: Result<(), String>| {
+			result.is_err_and(|why| why.starts_with("spawning pr-downloader"))
+		};
+		let bars = recoil::RAPID_REPO_MASTER;
+
+		let at_bars = recoil::Download {
+			rapid_master: bars.into(),
+			..game_run()
+		};
+		assert!(tried(
+			from_rapid(&at_bars, bars, &theirs(vec![]), &tx).await
+		));
+		assert!(asked.lock().unwrap().is_empty());
+
 		assert_eq!(
-			missed(&runs(recoil::Want::Map)[0], &not_found).as_deref(),
-			Some("Nowhere v1")
-		);
-		// springfiles answers `[]` for a name it lacks; pr-downloader finds
-		// nothing to fetch in that and exits 1, saying only so.
-		let empty = ["[Error] main.cpp:187:main():Error occurred while downloading: 1".to_owned()];
-		assert_eq!(
-			missed(&runs(recoil::Want::Map)[0], &empty).as_deref(),
-			Some("Nowhere v1")
+			from_rapid(&game_run(), bars, &theirs(vec![]), &tx).await,
+			Ok(())
 		);
 		assert_eq!(
-			missed(
-				&runs(recoil::Want::Map)[0],
-				&["Could not resolve host".into()]
-			),
-			None
+			*asked.lock().unwrap(),
+			[TheirAsk {
+				master: "https://repos.springrts.com/repos.gz".into(),
+				wants: vec!["SplinterFaction 0.1.86".into()],
+				write: "data".into(),
+			}]
 		);
-		assert_eq!(missed(&runs(recoil::Want::Game)[0], &not_found), None);
+
+		let left = theirs(vec!["byar:test".into()]);
+		assert!(tried(from_rapid(&game_run(), bars, &left, &tx).await));
 	}
 
 	#[tokio::test]
-	async fn with_nobody_to_read_another_rapid_server_only_bars_is_used() {
-		let vet = vet_bars_only();
-		assert_eq!(
-			vet(recoil::RAPID_REPO_MASTER.into()).await,
-			Ok(recoil::Tags::new())
-		);
-		assert!(vet("https://mods.example/repos.gz".into()).await.is_err());
+	async fn with_nobody_to_read_another_rapid_server_none_is_fetched_from() {
+		let ask = TheirAsk {
+			master: "https://mods.example/repos.gz".into(),
+			wants: Vec::new(),
+			write: "data".into(),
+		};
+		let (tx, _) = mpsc::channel(1);
+		assert!(bars_rapid_only()(ask, tx).await.is_err());
 	}
 
 	#[test]

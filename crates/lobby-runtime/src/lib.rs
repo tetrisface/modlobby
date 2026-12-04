@@ -18,8 +18,8 @@ pub mod trust;
 mod ways;
 
 pub use client::{
-	Ask, BarContent, Client, ClientError, Connector, FromHost, GameAsk, GameSources, RapidRun,
-	TrackCheck,
+	Ask, BarContent, Client, ClientError, Connector, FromHost, GameAsk, GameSources, MapAsk,
+	MapSearch, RapidRun, TheirAsk, TheirRapid, TrackCheck,
 };
 /// Re-exported so callers do not need `content` just to confine a runtime.
 pub use content::DataDirs;

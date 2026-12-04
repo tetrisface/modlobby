@@ -255,13 +255,24 @@ fn report_panics() {
 	}));
 }
 
+/// The repo's own `.env`, by where this crate sits in it. Never searched for:
+/// `dotenvy::dotenv()` walks up from the working directory, which for an app
+/// is wherever it was started, and loads the first `.env` it meets.
+#[cfg(debug_assertions)]
+fn repo_dotenv() -> dotenvy::Result<std::path::PathBuf> {
+	let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.env");
+	dotenvy::from_path(&path).map(|()| path)
+}
+
 pub fn run() {
 	STARTED.get_or_init(std::time::Instant::now);
 	report_panics();
 	// Before anything reads the environment: the config dir and the update
-	// switch both come from it. A dev run finds the repo's `.env` by walking
-	// up from the working directory; an installed app has none and skips it.
-	let dotenv = dotenvy::dotenv();
+	// switch both come from it. A release build reads no `.env` at all.
+	#[cfg(debug_assertions)]
+	let dotenv = Some(repo_dotenv());
+	#[cfg(not(debug_assertions))]
+	let dotenv: Option<dotenvy::Result<std::path::PathBuf>> = None;
 	let config_dir = settings::config_dir();
 	// Before the settings, so that reading them is logged; their filter is
 	// applied once they are. Held for the life of the process: dropping it
@@ -278,9 +289,10 @@ pub fn run() {
 	let app = state::App::open(settings);
 	tracing::debug!(ms = since_start(), "startup: app opened");
 	match dotenv {
-		Ok(path) => tracing::info!(path = %path.display(), "loaded .env"),
-		Err(err) if err.not_found() => {}
-		Err(err) => tracing::warn!(%err, "ignoring .env"),
+		Some(Ok(path)) => tracing::info!(path = %path.display(), "loaded .env"),
+		Some(Err(err)) if err.not_found() => {}
+		Some(Err(err)) => tracing::warn!(%err, "ignoring .env"),
+		None => {}
 	}
 
 	// Picks up a download an earlier run left waiting.
@@ -457,6 +469,7 @@ pub fn run() {
 			// Beside the settings and the preset book, because it is the same
 			// kind of thing: what this person has set up, kept for next time.
 			let skirmish_path = commands::skirmish_path(&app);
+			let map_search_handle = handle.clone();
 			let from_host_handle = handle.clone();
 			let sources_handle = handle.clone();
 			let track_handle = handle.clone();
@@ -471,14 +484,47 @@ pub fn run() {
 						taking_over.taken_over(pid)
 					}))
 					.await;
-				// Whoever reads another server's rapid before games come
-				// from it; without one the runtime fetches from BAR's only.
+				// Whoever reads another server's rapid and fetches its games;
+				// without one the runtime fetches from BAR's only.
 				let _ = client
-					.set_vet(std::sync::Arc::new(move |master: String| {
-						let vetter = std::sync::Arc::clone(&vetter);
-						Box::pin(
-							async move { vetter.vet(&master).await.map_err(|err| err.to_string()) },
-						)
+					.set_their_rapid(std::sync::Arc::new(
+						move |ask: lobby_runtime::TheirAsk, progress| {
+							let vetter = std::sync::Arc::clone(&vetter);
+							Box::pin(async move {
+								let report = |current, total| {
+									let _ = progress.try_send(recoil::Progress { current, total });
+								};
+								vetter
+									.fetch(&ask.master, &ask.wants, &ask.write, report)
+									.await
+									.map_err(|err| err.to_string())
+							})
+						},
+					))
+					.await;
+				// Who asks a map search and fetches the map it names.
+				let _ = client
+					.set_map_search(std::sync::Arc::new(move |ask, progress| {
+						let handle = map_search_handle.clone();
+						Box::pin(async move {
+							let Some(app) = handle.try_state::<state::App>() else {
+								return Err(content::map_search::Error::Failed(
+									"the app is not up".into(),
+								));
+							};
+							let report = |current, total| {
+								let _ = progress.try_send(recoil::Progress { current, total });
+							};
+							content::map_search::fetch(
+								&app.http,
+								&ask.search,
+								&ask.map,
+								&ask.maps,
+								report,
+							)
+							.await
+							.map(|_| ())
+						})
 					}))
 					.await;
 				// And the last resort for a map: the room's own host, which

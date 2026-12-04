@@ -381,8 +381,9 @@ pub async fn pve_listed_scores(
 /// for its next game is scored as set up, game running or not; its seats are
 /// the room's ([`pve::human_team_capacity`]). Failing that, whoever the
 /// running game started with: a leaver's AIs leave the room and play on, and
-/// a game in progress seats no one new, so it has no seat count. A room with
-/// no opponent or no seats gets no score at all.
+/// a game in progress seats no one new, so it has no seat count. Failing both,
+/// a room shaped as one team with no AI in it yet is taken at its title's word
+/// ([`pve::titled`]). A room with no opponent or no seats gets no score at all.
 fn pve_roster(
 	my: &lobby_ui::MyBattleView,
 	room: &lobby_ui::BattleView,
@@ -392,7 +393,7 @@ fn pve_roster(
 		let names: Vec<String> = bots.iter().map(|bot| bot.ai.clone()).collect();
 		pve::opponent(&names)
 	};
-	if let Some(found) = opponent(&room.bots) {
+	let here = |found: pve::Opponent, guessed: bool| {
 		let seat_handicaps: Vec<u8> = room
 			.members
 			.iter()
@@ -405,21 +406,30 @@ fn pve_roster(
 		// on the host's spectator count: SPADS counts the same seats
 		// (`getNbNonPlayer`), one round trip later.
 		let seated = seat_handicaps.len() as u32;
-		let here = lobby_ui::GameRosterView {
+		let roster = lobby_ui::GameRosterView {
 			bots: room.bots.clone(),
 			player_count: seated,
 			seat_handicaps,
-			guessed: false,
+			guessed,
 		};
 		let seats = pve::human_team_capacity(
 			room.layout.map(|layout| layout.team_size),
 			room.max_players,
 			seated,
 		);
-		return Some((found, here, Some(seats)));
+		Some((found, roster, Some(seats)))
+	};
+	if let Some(found) = opponent(&room.bots) {
+		return here(found, false);
 	}
-	let started = my.game_roster.as_ref()?;
-	Some((opponent(&started.bots)?, started.clone(), None))
+	if let Some(started) = my.game_roster.as_ref() {
+		return Some((opponent(&started.bots)?, started.clone(), None));
+	}
+	let one_team = room.layout.is_some_and(|layout| layout.teams == 1);
+	if !room.bots.is_empty() || !one_team {
+		return None;
+	}
+	here(pve::titled(&room.title)?, true)
 }
 
 /// The room's ally teams as its start script will number them, read off the
@@ -459,8 +469,9 @@ fn pve_ask(
 	let (opponent, roster, seats) = pve_roster(my, room, users)?;
 	let kind = opponent.kind;
 	// Seats are known only for the room itself; a game in progress keeps a
-	// head count and no seating, so its boxes are left out of the score.
-	let ally_teams = if seats.is_some() {
+	// head count and no seating, and an opponent read off the title sits
+	// nowhere, so their boxes are left out of the score.
+	let ally_teams = if seats.is_some() && !roster.guessed {
 		room_ally_teams(room, users)
 	} else {
 		Vec::new()
@@ -554,12 +565,11 @@ async fn ask_pve(app: &State<'_, App>, ask: pve::Ask) -> Result<Option<pve::Scor
 	}
 }
 
-/// Brings in everything from Chobby's file.
+/// Brings in everything from Chobby's file. Always that file: a path from the
+/// webview would let whatever runs in it read any file as presets.
 #[tauri::command]
-pub fn import_presets(app: State<'_, App>, path: Option<String>) -> Result<Imported> {
-	let path = path
-		.map(PathBuf::from)
-		.or_else(|| chobby_file(&app))
+pub fn import_presets(app: State<'_, App>) -> Result<Imported> {
+	let path = chobby_file(&app)
 		.ok_or_else(|| ApiError::new("no path", "no BAR data directory to look in"))?;
 	let (book, skipped) = app.presets.import_chobby(&path, now())?;
 	Ok(Imported { book, skipped })
@@ -575,15 +585,10 @@ pub struct Imported {
 }
 
 /// Writes presets back into Chobby's file, leaving its other entries alone.
+/// Always that file, for the reason [`import_presets`] reads only it.
 #[tauri::command]
-pub fn export_presets(
-	app: State<'_, App>,
-	path: Option<String>,
-	names: Vec<String>,
-) -> Result<usize> {
-	let path = path
-		.map(PathBuf::from)
-		.or_else(|| chobby_file(&app))
+pub fn export_presets(app: State<'_, App>, names: Vec<String>) -> Result<usize> {
+	let path = chobby_file(&app)
 		.ok_or_else(|| ApiError::new("no path", "no BAR data directory to write to"))?;
 	Ok(app.presets.export_chobby(&path, &names)?)
 }
@@ -875,9 +880,39 @@ mod tests {
 		assert_eq!(ask.game_id, None);
 	}
 
+	/// A room of `teams` teams of four, with no AI in it yet.
+	fn titled(title: &str, teams: u32) -> BattleView {
+		let mut here = room(vec![]);
+		here.title = title.into();
+		here.layout = Some(lobby_ui::LayoutView {
+			teams,
+			team_size: 4,
+		});
+		here
+	}
+
+	#[test]
+	fn a_one_team_room_without_its_ai_yet_is_taken_at_its_title() {
+		let here = titled("[Mod] NuttyB CE Raptors [Normal] [No Mex] | Coop", 1);
+		let listed = Some("id".to_string());
+		let ask = pve_ask(&my(None), &here, &users(), listed).unwrap();
+		assert_eq!(ask.ai_type, "Raptors");
+		assert_eq!(ask.encounter_context.enemy_ai_names, ["RaptorsAI"]);
+		assert_eq!(ask.encounter_context.human_team_capacity, Some(4));
+		// Still a guess: never listed, and no seat to draw its box from.
+		assert_eq!(ask.game_id, None);
+		assert!(ask.encounter_context.ally_teams.is_empty());
+	}
+
+	#[test]
+	fn a_title_names_no_opponent_for_a_room_of_two_teams() {
+		let here = titled("Raptors clan 4v4", 2);
+		assert!(pve_ask(&my(None), &here, &users(), None).is_none());
+	}
+
 	#[test]
 	fn a_game_started_without_a_pve_opponent_has_nothing_to_fall_back_on() {
-		let roster = started_with(vec![bot("Circuit", 0)]);
+		let roster = started_with(vec![bot("NullAI", 0)]);
 		assert!(pve_ask(&my(roster), &room(vec![]), &users(), None).is_none());
 	}
 

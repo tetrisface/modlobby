@@ -158,7 +158,7 @@ export function Presets() {
 
 	const importFromChobby = () =>
 		act('import', async () => {
-			const { book: next, skipped } = await api.importPresets(null)
+			const { book: next, skipped } = await api.importPresets()
 			mutate(next)
 			pushNotice(
 				'info',
@@ -170,7 +170,7 @@ export function Presets() {
 
 	const exportToChobby = (preset: Preset) =>
 		act('export', async () => {
-			await api.exportPresets(null, [preset.name])
+			await api.exportPresets([preset.name])
 			pushNotice('info', `${preset.name} written to Chobby's presets`)
 		})
 

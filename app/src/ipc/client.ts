@@ -260,10 +260,10 @@ export const api = {
 		invoke<Plan>('plan_preset', { name, sections }),
 	applyPreset: (name: string, sections: Sections) =>
 		invoke<Plan>('apply_preset', { name, sections }),
-	importPresets: (path: string | null) =>
-		invoke<{ book: Book; skipped: number }>('import_presets', { path }),
-	exportPresets: (path: string | null, names: string[]) =>
-		invoke<number>('export_presets', { path, names }),
+	importPresets: () =>
+		invoke<{ book: Book; skipped: number }>('import_presets'),
+	exportPresets: (names: string[]) =>
+		invoke<number>('export_presets', { names }),
 
 	// ---- the settings of games already played ----
 	/** The history as last read, without looking at the replays. */

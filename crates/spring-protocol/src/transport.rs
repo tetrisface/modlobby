@@ -616,12 +616,17 @@ async fn read_line_within<S: AsyncRead + Unpin>(
 	Ok(())
 }
 
-/// Keeps the password hash out of the transmit trace.
+/// Keeps the password hash out of the transmit trace, and with a registration
+/// the email address too.
 fn redacted(line: &str) -> Cow<'_, str> {
 	let start = match line.strip_prefix('#') {
 		Some(_) => line.find(' ').map_or(line.len(), |i| i + 1),
 		None => 0,
 	};
+	if let Some(after) = line[start..].strip_prefix("REGISTER ") {
+		let user = after.split(' ').next().unwrap_or("");
+		return Cow::Owned(format!("{}REGISTER {user} <redacted>", &line[..start]));
+	}
 	let Some(after) = line[start..].strip_prefix("LOGIN ") else {
 		return Cow::Borrowed(line);
 	};
@@ -1044,7 +1049,7 @@ mod tests {
 	}
 
 	#[test]
-	fn login_hash_is_redacted_in_traces() {
+	fn login_and_registration_secrets_are_redacted_in_traces() {
 		assert_eq!(
 			redacted("LOGIN alice X03MO1qnZdYdgyfeuILPmQ== 0 * LuaLobby Chobby:x\ta b\tb sp"),
 			"LOGIN alice <redacted> 0 * LuaLobby Chobby:x\ta b\tb sp"
@@ -1052,6 +1057,10 @@ mod tests {
 		assert_eq!(
 			redacted("#3 LOGIN alice hash rest"),
 			"#3 LOGIN alice <redacted> rest"
+		);
+		assert_eq!(
+			redacted("REGISTER alice X03MO1qnZdYdgyfeuILPmQ== a@b.c"),
+			"REGISTER alice <redacted>"
 		);
 		assert_eq!(
 			redacted("JOINBATTLE 5 empty 4242"),

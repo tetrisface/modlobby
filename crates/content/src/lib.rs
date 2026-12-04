@@ -30,6 +30,7 @@ pub mod map_search;
 pub mod map_thumb;
 pub mod peek;
 pub mod rapid;
+mod rapid_fetch;
 pub mod release;
 pub mod replays;
 pub mod sources;
@@ -129,6 +130,13 @@ pub struct ReplayListing {
 	/// Each `demos` directory that could be listed.
 	pub listed: Vec<PathBuf>,
 	pub entries: Vec<replays::Entry>,
+}
+
+/// Whether `text` is an MD5 in hex. What a rapid index or a map search gives
+/// as one is joined onto paths, and anything else there could be a path
+/// itself: on Windows a `\\host\share` one is a network login to that host.
+pub fn is_md5(text: &str) -> bool {
+	text.len() == 32 && text.bytes().all(|byte| byte.is_ascii_hexdigit())
 }
 
 /// One `tag,md5,depends,name` line of a rapid index.
@@ -488,6 +496,9 @@ impl Library {
 				else {
 					return None;
 				};
+				if !is_md5(md5.trim()) {
+					return None;
+				}
 				Some(RapidEntry {
 					tag: tag.trim().to_owned(),
 					md5: md5.trim().to_owned(),
@@ -614,7 +625,12 @@ mod tests {
 		std::fs::write(root.join("maps").join("supreme_isthmus_v2.1.sd7"), b"").unwrap();
 		std::fs::create_dir_all(root.join("games").join("My Mod.sdd")).unwrap();
 		std::fs::create_dir_all(root.join("packages")).unwrap();
-		std::fs::write(root.join("packages").join("abc123.sdp"), b"").unwrap();
+		std::fs::write(
+			root.join("packages")
+				.join("abc12300000000000000000000000000.sdp"),
+			b"",
+		)
+		.unwrap();
 
 		let repo = root.join("rapid").join("repos-cdn.example").join("byar");
 		std::fs::create_dir_all(&repo).unwrap();
@@ -624,19 +640,20 @@ mod tests {
 		);
 		writeln!(
 			index,
-			"byar:git:aaa,abc123,,Beyond All Reason test-31115-21dbf79"
+			"byar:git:aaa,abc12300000000000000000000000000,,Beyond All Reason test-31115-21dbf79"
 		)
 		.unwrap();
 		writeln!(
 			index,
-			"byar:git:bbb,notdownloaded,,Beyond All Reason test-99999-ffffff"
+			"byar:git:bbb,dddddddddddddddddddddddddddddddd,,Beyond All Reason test-99999-ffffff"
 		)
 		.unwrap();
 		writeln!(
 			index,
-			"byar:test,abc123,,Beyond All Reason test-31115-21dbf79"
+			"byar:test,abc12300000000000000000000000000,,Beyond All Reason test-31115-21dbf79"
 		)
 		.unwrap();
+		writeln!(index, r"evil:test,\\evil.example\share\x,,Evil Game v1").unwrap();
 		index.finish().unwrap();
 
 		let library = Library::new(root);
@@ -663,10 +680,22 @@ mod tests {
 		assert!(check.missing().is_empty());
 	}
 
+	/// An md5 is joined onto the package path, and on Windows a `\\host`
+	/// path there is a network login to that host on the lookup alone.
+	#[test]
+	fn an_index_line_naming_its_package_by_a_path_is_never_read() {
+		let (_dir, library) = library();
+		assert!(library.rapid_md5("Evil Game v1").is_none());
+		assert!(library.rapid_entries().all(|entry| is_md5(&entry.md5)));
+	}
+
 	#[test]
 	fn a_rapid_tag_names_the_version_it_points_at_here() {
 		let (dir, library) = library();
-		let sdp = dir.path().join("packages").join("abc123.sdp");
+		let sdp = dir
+			.path()
+			.join("packages")
+			.join("abc12300000000000000000000000000.sdp");
 		assert_eq!(
 			library.archive_named("2026.07.04", "rapid://byar:test"),
 			Some(sdp)

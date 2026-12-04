@@ -246,6 +246,9 @@ pub struct Session {
 	asked_queue: bool,
 	/// A `!privatehost` we asked for and the password it came back with.
 	private_host: Option<String>,
+	/// The cluster manager that `!privatehost` went to: the one sender whose
+	/// password is taken. Anyone can send a private message saying `password=`.
+	private_host_asked: Option<String>,
 	/// Hosts' JSON-RPC answers still arriving in pieces.
 	rpc_chunks: spads::RpcChunks,
 	/// The spare autohost we are joining to make it ours; claimed on arrival.
@@ -365,6 +368,7 @@ impl Session {
 			in_flight: VecDeque::new(),
 			asked_queue: false,
 			private_host: None,
+			private_host_asked: None,
 			rpc_chunks: spads::RpcChunks::default(),
 			hosting: None,
 			synced: false,
@@ -871,10 +875,9 @@ impl Session {
 	/// answers privately with a password (`battle_list_window.lua:1632-1645`).
 	pub fn request_private_host(&mut self, manager: &str) -> Result<Vec<Effect>, battle::TooLong> {
 		self.private_host = None;
-		Ok(vec![Effect::Send(battle::say_private(
-			manager,
-			"!privatehost",
-		)?)])
+		let asking = battle::say_private(manager, "!privatehost")?;
+		self.private_host_asked = Some(manager.to_owned());
+		Ok(vec![Effect::Send(asking)])
 	}
 
 	/// Joins a channel. The server answers with `JOIN` or `JOINFAILED`, so
@@ -1629,7 +1632,10 @@ impl Session {
 						effects.push(Effect::RoomChanged);
 					}
 				}
-				if let Some(password) = private_host_password(&text) {
+				if self.private_host_asked.as_deref() == Some(name.as_str())
+					&& let Some(password) = private_host_password(&text)
+				{
+					self.private_host_asked = None;
 					self.private_host = Some(password.clone());
 					effects.push(Effect::PrivateHostOffered {
 						manager: name.clone(),
@@ -4118,6 +4124,18 @@ mod tests {
 		let asked = s.request_private_host("Host[EU1]").unwrap();
 		assert!(
 			matches!(&asked[..], [Effect::Send(env)] if env.line == "SAYPRIVATE Host[EU1] !privatehost")
+		);
+
+		// Anyone else saying `password=` is chatter: taking it would join us
+		// to whatever room they open under our name.
+		let stranger = feed(
+			&mut s,
+			&["SAIDPRIVATE Host[EU2] Starting a new private instance in EU, password=evil"],
+		);
+		assert!(
+			!stranger
+				.iter()
+				.any(|effect| matches!(effect, Effect::PrivateHostOffered { .. }))
 		);
 
 		let offered = feed(

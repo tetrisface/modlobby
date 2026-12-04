@@ -626,6 +626,34 @@ mod tests {
 		std::fs::remove_dir_all(&root).unwrap();
 	}
 
+	/// An AI's name comes from whoever added the bot, a LAN guest included.
+	#[test]
+	fn an_ai_named_by_a_path_is_never_looked_up() {
+		let root = scratch("ai-options");
+		let skirmish = root.join("AI").join("Skirmish");
+		std::fs::create_dir_all(skirmish.join("BARb").join("stable")).unwrap();
+		std::fs::write(
+			skirmish.join("BARb").join("stable").join("AIOptions.lua"),
+			b"",
+		)
+		.unwrap();
+		// Outside the engine's AIs, reachable by climbing out of them.
+		std::fs::create_dir_all(root.join("elsewhere").join("v")).unwrap();
+		std::fs::write(root.join("elsewhere").join("v").join("AIOptions.lua"), b"").unwrap();
+
+		assert!(ai_options_file(&root, "BARb").is_some());
+		for named in [
+			r"..\..\elsewhere",
+			"../../elsewhere",
+			r"\\evil.example\share",
+			"..",
+		] {
+			assert_eq!(ai_options_file(&root, named), None, "{named}");
+		}
+
+		std::fs::remove_dir_all(&root).unwrap();
+	}
+
 	/// The invariant the macOS support rests on: a hosted game never starts
 	/// the engine where the engine may not join one, and everything local
 	/// still does.
@@ -909,8 +937,8 @@ mod executable_tests {
 	}
 }
 
-/// What to fetch. pr-downloader takes a game by rapid tag or name, and a map by
-/// its spring name — the same strings a room reports.
+/// What to fetch: a game by rapid tag or name, and a map by its spring name —
+/// the same strings a room reports.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Want {
 	Game,
@@ -920,20 +948,12 @@ pub enum Want {
 	Map,
 }
 
-impl Want {
-	fn flag(self) -> &'static str {
-		match self {
-			Self::Game | Self::Mutator => "--download-game",
-			Self::Map => "--download-map",
-		}
-	}
-}
-
-/// One pr-downloader invocation.
+/// One download run: games and mutators by pr-downloader, from rapid; or one
+/// map, asked of one search by `content::map_search`.
 ///
-/// Never two at a time: it rewrites rapid's repo index every time it runs,
-/// so two at once fight over the same file, and it parallelises within a
-/// single run anyway (`bar-lobby/src/main/content/pr-downloader.ts:70`).
+/// Never two at a time: pr-downloader rewrites rapid's repo index every time
+/// it runs, so two at once fight over the same file, and it parallelises
+/// within a single run anyway (`bar-lobby/src/main/content/pr-downloader.ts:70`).
 /// Games and maps are separate runs, one after the other; see [`Download::runs`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Download {
@@ -943,7 +963,8 @@ pub struct Download {
 	pub wants: Vec<(Want, String)>,
 	/// `PRD_RAPID_REPO_MASTER`: the index of indexes games are found in.
 	pub rapid_master: String,
-	/// `PRD_HTTP_SEARCH_URL`: who is asked, by name, for what rapid lacks.
+	/// For a map run, the search its map is asked of. pr-downloader itself is
+	/// never handed one; see [`Download::command`].
 	pub search_url: String,
 }
 
@@ -996,10 +1017,11 @@ pub const BAR_GAME_TAG: &str = "byar:test";
 /// switched off. A game from somebody else's rapid server is no business of
 /// BAR's servers, which would be asked for a mod they have never heard of
 /// every time such a room was joined. So a game run gets this instead: the
-/// question dies on this machine, refused in a couple of seconds. A game
-/// rapid does not have is the app's to look for elsewhere, never under one
-/// of BAR's names (`content::sources`).
-pub const NO_SEARCH_URL: &str = "http://127.0.0.1:1/nobody-is-asked";
+/// question dies on this machine, in curl, which supports no such scheme and
+/// so opens no socket. A closed local port did the same, but Windows takes
+/// two seconds to give up on one. A game rapid does not have is the app's to
+/// look for elsewhere, never under one of BAR's names (`content::sources`).
+pub const NO_SEARCH_URL: &str = "nobody://nobody-is-asked";
 /// pr-downloader prefers rapid's streamer, and BAR's returns an HTTP error:
 /// `streamer.cgi?<md5>` fails with "Couldn't download files for <md5>". BAR
 /// ships `prdRapidUseStreamer` defaulting to `"false"` for this reason.
@@ -1084,33 +1106,21 @@ impl Download {
 		runs
 	}
 
-	/// The same run with every game pr-downloader would misread asked for by
-	/// its tag instead. pr-downloader tells a name from a tag by a colon and
-	/// reads what is before it as the repo: "MechCommander: Legacy
-	/// test-3916-d2ca10c" is looked for in a repo called MechCommander, which
-	/// nobody has, and then of the search nobody answers. Such a name goes as
-	/// the tag `tags` has for it, when it has one.
-	pub fn by_tag(mut self, tags: &Tags) -> Self {
-		for (_, name) in &mut self.wants {
-			if !name.contains(':') {
-				continue;
-			}
-			if let Some(tag) = tags.get(name.as_str()) {
-				*name = tag.clone();
-			}
-		}
-		self
-	}
-
 	/// Whether this run fetches games or mutators, and so reads a rapid index.
 	pub fn has_games(&self) -> bool {
 		self.wants.iter().any(|(want, _)| *want != Want::Map)
 	}
 
+	/// The pr-downloader child for this run's games and mutators.
+	///
+	/// It is never handed a map, nor a search to ask: it takes a search's
+	/// answer's word for what each file is and where it goes, and unpacks one
+	/// calling itself an engine by the paths inside it. A map is fetched by
+	/// `content::map_search` instead.
 	pub fn command(&self) -> Command {
 		let mut cmd = Command::new(&self.binary);
 		cmd.env("PRD_RAPID_REPO_MASTER", &self.rapid_master)
-			.env("PRD_HTTP_SEARCH_URL", &self.search_url)
+			.env("PRD_HTTP_SEARCH_URL", NO_SEARCH_URL)
 			.env("PRD_RAPID_USE_STREAMER", RAPID_USE_STREAMER)
 			.env(
 				MAX_REQS_ENV,
@@ -1118,8 +1128,8 @@ impl Download {
 			)
 			.arg("--filesystem-writepath")
 			.arg(&self.data_dir);
-		for (want, name) in &self.wants {
-			cmd.arg(want.flag()).arg(name);
+		for (_, name) in self.wants.iter().filter(|(want, _)| *want != Want::Map) {
+			cmd.arg("--download-game").arg(name);
 		}
 		cmd
 	}
@@ -1227,9 +1237,18 @@ mod download_tests {
 			env_of(games, "PRD_HTTP_SEARCH_URL").as_deref(),
 			Some(NO_SEARCH_URL)
 		);
+		// The map is the search's to answer, and pr-downloader never hears of
+		// it: neither the name nor the search.
+		assert_eq!(maps.search_url, "https://maps.example/find");
 		assert_eq!(
 			env_of(maps, "PRD_HTTP_SEARCH_URL").as_deref(),
-			Some("https://maps.example/find")
+			Some(NO_SEARCH_URL)
+		);
+		assert!(
+			!maps
+				.command()
+				.get_args()
+				.any(|arg| arg == "--download-map" || arg == "Supreme Isthmus v2.1")
 		);
 	}
 
@@ -1317,45 +1336,13 @@ mod download_tests {
 	}
 
 	#[test]
-	fn a_name_with_a_colon_goes_by_its_tag_and_the_rest_as_they_are() {
-		let tags = Tags::from([
-			(
-				"MechCommander: Legacy test-3916-d2ca10c".to_owned(),
-				"mcl:git:d2ca10c".to_owned(),
-			),
-			("Somebody's Mod v1".to_owned(), "mods:test".to_owned()),
-		]);
-		let run = Download::runs(
-			Path::new("prd"),
-			Path::new("C:/bar"),
-			vec![
-				(Want::Game, "MechCommander: Legacy test-3916-d2ca10c".into()),
-				(Want::Mutator, "Somebody's Mod v1".into()),
-				(Want::Mutator, "Sphere: v1".into()),
-			],
-			RAPID_REPO_MASTER,
-			&[],
-		)
-		.remove(0)
-		.by_tag(&tags);
-		assert_eq!(
-			run.wants,
-			[
-				(Want::Game, "mcl:git:d2ca10c".to_owned()),
-				(Want::Mutator, "Somebody's Mod v1".to_owned()),
-				(Want::Mutator, "Sphere: v1".to_owned()),
-			]
-		);
-	}
-
-	#[test]
 	fn the_cdn_is_named_because_the_default_one_has_no_bar_content() {
 		let download = Download {
 			binary: "prd".into(),
 			data_dir: "C:/bar".into(),
-			wants: vec![(Want::Map, "Pinewood_Derby_V1".into())],
+			wants: vec![(Want::Game, BAR_GAME_TAG.into())],
 			rapid_master: RAPID_REPO_MASTER.into(),
-			search_url: HTTP_SEARCH_URL.into(),
+			search_url: NO_SEARCH_URL.into(),
 		};
 		let cmd = download.command();
 		let env: Vec<_> = cmd
@@ -1371,7 +1358,7 @@ mod download_tests {
 			"PRD_RAPID_REPO_MASTER".into(),
 			Some(RAPID_REPO_MASTER.into())
 		)));
-		assert!(env.contains(&("PRD_HTTP_SEARCH_URL".into(), Some(HTTP_SEARCH_URL.into()))));
+		assert!(env.contains(&("PRD_HTTP_SEARCH_URL".into(), Some(NO_SEARCH_URL.into()))));
 		// Without this the rapid streamer is preferred, and BAR's fails.
 		assert!(env.contains(&(
 			"PRD_RAPID_USE_STREAMER".into(),
@@ -1506,7 +1493,15 @@ pub fn installed_engines(data_dir: &Path) -> Vec<String> {
 ///
 /// The file is the same `local options = { … }` table a game's `modoptions.lua`
 /// is, so whatever reads one reads the other.
+///
+/// `ai` is whatever the bot's owner named, so only one plain directory name is
+/// looked up: anything else could reach elsewhere, and on Windows a
+/// `\\host\share` path is a network login to that host on the lookup alone.
 pub fn ai_options_file(content_dir: &Path, ai: &str) -> Option<PathBuf> {
+	let plain = !ai.is_empty() && ai != "." && ai != ".." && !ai.contains(['/', '\\', ':']);
+	if !plain {
+		return None;
+	}
 	let versions = std::fs::read_dir(content_dir.join("AI").join("Skirmish").join(ai)).ok()?;
 	versions
 		.filter_map(Result::ok)

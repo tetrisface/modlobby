@@ -48,6 +48,10 @@ opt-level = 3
 # A commit's build is proved file by file against git's SHA-1 blob names.
 [profile.dev.package.sha1]
 opt-level = 3
+# A map, an engine and every rapid pool file are held to an MD5; unoptimised
+# that is about 95 MB/s, a few seconds for one large map.
+[profile.dev.package.md-5]
+opt-level = 3
 [profile.dev.package.flate2]
 opt-level = 3
 [profile.dev.package.miniz_oxide]

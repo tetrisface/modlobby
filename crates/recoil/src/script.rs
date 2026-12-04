@@ -204,10 +204,10 @@ impl Skirmish {
 	/// The script the engine reads.
 	pub fn script(&self) -> String {
 		let mut out = String::from("[game] {\n");
-		let _ = writeln!(out, "\tgametype = {};", self.game);
-		let _ = writeln!(out, "\tmapname = {};", self.map);
+		let _ = writeln!(out, "\tgametype = {};", value(&self.game));
+		let _ = writeln!(out, "\tmapname = {};", value(&self.map));
 		let _ = writeln!(out, "\tishost = 1;");
-		let _ = writeln!(out, "\tmyplayername = {};", self.player);
+		let _ = writeln!(out, "\tmyplayername = {};", value(&self.player));
 		// Chobby writes both, and the engine wants somewhere to bind even when
 		// nobody is joining (`interface_skirmish.lua:333-334`).
 		let _ = writeln!(out, "\thostip = {};", self.host_ip);
@@ -219,8 +219,8 @@ impl Skirmish {
 
 		if !self.modoptions.is_empty() {
 			out.push_str("\n\t[modoptions] {\n");
-			for (key, value) in &self.modoptions {
-				let _ = writeln!(out, "\t\t{key} = {value};");
+			for (name, setting) in &self.modoptions {
+				let _ = writeln!(out, "\t\t{} = {};", key(name), value(setting));
 			}
 			out.push_str("\t}\n");
 		}
@@ -242,7 +242,7 @@ impl Skirmish {
 			let _ = writeln!(out, "\t\tteamleader = {};", team.leader);
 			let _ = writeln!(out, "\t\thandicap = {};", team.handicap);
 			if let Some(side) = &team.side {
-				let _ = writeln!(out, "\t\tside = {side};");
+				let _ = writeln!(out, "\t\tside = {};", value(side));
 			}
 			if let Some(colour) = team.colour {
 				let _ = writeln!(out, "\t\trgbcolor = {};", rgb(colour));
@@ -252,9 +252,9 @@ impl Skirmish {
 
 		for (index, player) in self.players.iter().enumerate() {
 			let _ = write!(out, "\n\t[player{index}] {{\n");
-			let _ = writeln!(out, "\t\tname = {};", player.name);
+			let _ = writeln!(out, "\t\tname = {};", value(&player.name));
 			if let Some(password) = &player.password {
-				let _ = writeln!(out, "\t\tpassword = {password};");
+				let _ = writeln!(out, "\t\tpassword = {};", value(password));
 			}
 			let _ = writeln!(out, "\t\tisfromdemo = 0;");
 			match player.team {
@@ -270,17 +270,17 @@ impl Skirmish {
 
 		for (index, ai) in self.ais.iter().enumerate() {
 			let _ = write!(out, "\n\t[ai{index}] {{\n");
-			let _ = writeln!(out, "\t\tname = {};", ai.name);
-			let _ = writeln!(out, "\t\tshortname = {};", ai.short_name);
+			let _ = writeln!(out, "\t\tname = {};", value(&ai.name));
+			let _ = writeln!(out, "\t\tshortname = {};", value(&ai.short_name));
 			if let Some(version) = &ai.version {
-				let _ = writeln!(out, "\t\tversion = {version};");
+				let _ = writeln!(out, "\t\tversion = {};", value(version));
 			}
 			let _ = writeln!(out, "\t\tteam = {};", ai.team);
 			let _ = writeln!(out, "\t\thost = {};", ai.host);
 			if !ai.options.is_empty() {
 				out.push_str("\n\t\t[options] {\n");
-				for (key, value) in &ai.options {
-					let _ = writeln!(out, "\t\t\t{key} = {value};");
+				for (name, setting) in &ai.options {
+					let _ = writeln!(out, "\t\t\t{} = {};", key(name), value(setting));
 				}
 				out.push_str("\t\t}\n");
 			}
@@ -290,6 +290,21 @@ impl Skirmish {
 		out.push_str("}\n");
 		out
 	}
+}
+
+/// `text` as one value: without what would end it or open or close a section.
+/// A name, a password or an AI's can come from anyone in a LAN room, and as
+/// written would add keys and sections of its own. Brackets stay: a clan tag
+/// is written `[TAG]Name`, and inside a value they open nothing.
+fn value(text: &str) -> String {
+	text.chars()
+		.filter(|c| !matches!(c, ';' | '{' | '}' | '\r' | '\n'))
+		.collect()
+}
+
+/// A key, which an `=` would also end.
+fn key(text: &str) -> String {
+	value(text).replace('=', "")
 }
 
 /// `0xBBGGRR` as the three floats the engine reads
@@ -464,5 +479,31 @@ mod tests {
 		let script = skirmish.script();
 		assert!(script.contains("version = 0.1;"));
 		assert!(script.contains("\t\t[options] {\n\t\t\tdifficultyLevel = 2;"));
+	}
+
+	/// A LAN guest names themselves, their password and their AIs; none of it
+	/// may write a key or a section of its own.
+	#[test]
+	fn what_a_guest_names_stays_one_value() {
+		let mut skirmish = one_opponent();
+		skirmish.players.push(Player {
+			name: "[TAG]guest;}[game]{gametype=Evil".into(),
+			team: None,
+			password: Some("pw;\nmapname=Evil".into()),
+		});
+		skirmish.ais[0].short_name = "BARb;}\n[modoptions]{evil=1".into();
+		skirmish.ais[0].options = vec![("difficultyLevel=9;x".into(), "2;}".into())];
+		let script = skirmish.script();
+		let keys = |name: &str| {
+			script
+				.lines()
+				.filter(|line| line.trim_start().starts_with(name))
+				.count()
+		};
+		assert_eq!(keys("gametype"), 1, "{script}");
+		assert_eq!(keys("mapname"), 1, "{script}");
+		assert_eq!(keys("[modoptions]"), 0, "{script}");
+		assert!(script.contains("name = [TAG]guest[game]gametype=Evil;"));
+		assert!(script.contains("difficultyLevel9x = 2;"));
 	}
 }
