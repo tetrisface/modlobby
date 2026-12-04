@@ -38,6 +38,7 @@ import {
 	firstPublished,
 	forksOf,
 	hasSource,
+	hasUpdate,
 	installedEntry,
 	isEnabled,
 	isInstalled,
@@ -47,13 +48,16 @@ import {
 	localForFork,
 	locationOf,
 	mainFork,
+	markUpdatesSeen,
 	matches,
 	notUsing,
 	ownerOf,
 	picturesOf,
 	ranked,
 	refreshInstalled,
+	availableUpdates,
 	sortWidgets,
+	sourceChange,
 	statsFor,
 	status,
 	unavailableBecause,
@@ -242,8 +246,13 @@ export function Widgets() {
 	const installedCount = createMemo(
 		() => inWindow().filter((widget) => isInstalled(widget)).length,
 	)
-	const listed = createMemo(() =>
-		sortWidgets(
+	/**
+	 * The rows in the order asked for, except that a widget with an update
+	 * comes first whatever the sort: the tab's count promised it, and a count
+	 * whose rows are somewhere down a list of hundreds is not kept.
+	 */
+	const listed = createMemo(() => {
+		const sorted = sortWidgets(
 			inWindow().filter(
 				(widget) =>
 					matches(widget, query()) &&
@@ -255,8 +264,14 @@ export function Widgets() {
 			shownAudience(),
 			shown(),
 			mode(),
-		),
-	)
+		)
+		const updating = sorted.filter((widget) => hasUpdate(widget))
+		if (updating.length === 0) return sorted
+		return [...updating, ...sorted.filter((widget) => !hasUpdate(widget))]
+	})
+	// Shown is seen: while this page is open, every update it lists is marked,
+	// which is what clears the tab's count.
+	createEffect(on(availableUpdates, () => markUpdatesSeen()))
 
 	let page!: HTMLElement
 	const [drawnCount, setDrawnCount] = createSignal(ROWS_PER_DRAW)
@@ -311,6 +326,8 @@ export function Widgets() {
 	}
 
 	const [busy, setBusy] = createSignal<string | null>(null)
+	/** An update waiting for its second press, as `<fork key>:update`. */
+	const [confirming, setConfirming] = createSignal<string | null>(null)
 	const [note, setNote] = createSignal<string | null>(null)
 	const [enlarged, setEnlarged] = createSignal<Enlarged | null>(null)
 	const [expanded, setExpanded] = createSignal<ReadonlySet<string>>(new Set())
@@ -366,6 +383,18 @@ export function Widgets() {
 	 * this thinks it did and what is on disk can disagree.
 	 */
 	const act = async (widget: WidgetUsage, fork: Fork, action: Action) => {
+		// An update that would come from somewhere else than the install did
+		// asks first: the button turns into its own confirmation, and the note
+		// names both sources. A version is one publisher, so this is rare.
+		const change = action === 'update' ? sourceChange(fork) : null
+		if (change && confirming() !== `${fork.key}:update`) {
+			setConfirming(`${fork.key}:update`)
+			setNote(
+				`This update of ${widget.name} comes from ${change.to}, not ${change.from} where you installed it from. Press Confirm update to take it.`,
+			)
+			return
+		}
+		setConfirming(null)
 		setBusy(`${fork.key}:${action}`)
 		setNote(null)
 		try {
@@ -583,6 +612,7 @@ export function Widgets() {
 										window={shown()}
 										mode={mode()}
 										busy={busy()}
+										confirming={confirming()}
 										expanded={expanded().has(widget.key)}
 										onExpand={() => toggleExpanded(widget.key)}
 										enlarged={enlarged()}
@@ -599,6 +629,7 @@ export function Widgets() {
 													window={shown()}
 													mode={mode()}
 													busy={busy()}
+													confirming={confirming()}
 													enlarged={enlarged()}
 													onEnlarge={showPicture}
 													onAct={act}
@@ -680,6 +711,7 @@ function Row(props: {
 	window: string
 	mode: UsingMode
 	busy: string | null
+	confirming: string | null
 	expanded: boolean
 	onExpand: () => void
 	enlarged: Enlarged | null
@@ -774,6 +806,7 @@ function Row(props: {
 					actions={actionsFor(props.widget)}
 					busyKey={main().key}
 					busy={props.busy}
+					confirming={props.confirming}
 					onAct={(action) => props.onAct(props.widget, main(), action)}
 				/>
 			</td>
@@ -796,6 +829,7 @@ function ForkRow(props: {
 	window: string
 	mode: UsingMode
 	busy: string | null
+	confirming: string | null
 	enlarged: Enlarged | null
 	onEnlarge: (key: string, index: number | null, count: number) => void
 	onAct: (widget: WidgetUsage, fork: Fork, action: Action) => void
@@ -888,6 +922,7 @@ function ForkRow(props: {
 					actions={forkActions(props.fork)}
 					busyKey={props.fork.key}
 					busy={props.busy}
+					confirming={props.confirming}
 					onAct={(action) => props.onAct(props.widget, props.fork, action)}
 				/>
 			</td>
@@ -1226,6 +1261,8 @@ function Actions(props: {
 	actions: Action[]
 	busyKey: string
 	busy: string | null
+	/** An update waiting for its second press, as `<fork key>:update`. */
+	confirming: string | null
 	onAct: (action: Action) => void
 }) {
 	const locked = () => status()?.locked ?? false
@@ -1255,7 +1292,9 @@ function Actions(props: {
 							}
 							onClick={() => props.onAct(action)}
 						>
-							{ACTION_LABEL[action]}
+							{props.confirming === `${props.busyKey}:${action}`
+								? 'Confirm update'
+								: ACTION_LABEL[action]}
 						</button>
 					)}
 				</For>
@@ -1270,6 +1309,9 @@ function Marks(props: { widget: WidgetUsage; stats: WindowStats | undefined }) {
 	const main = () => mainFork(props.widget)
 	return (
 		<div class='chips'>
+			<Show when={hasUpdate(props.widget)}>
+				<span class='chip info'>Update available</span>
+			</Show>
 			<Show when={main().install.kind === 'hub'}>
 				<span class='chip ok'>On the Widget Hub</span>
 			</Show>

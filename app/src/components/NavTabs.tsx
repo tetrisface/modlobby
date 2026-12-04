@@ -113,6 +113,8 @@ export function NavTabs(props: {
 	named: boolean
 	/** Unread news. */
 	news: number
+	/** Widget updates the Widgets page has not shown yet. */
+	widgets?: number
 	/** Whether the row's empty space drags the window. */
 	drag: boolean
 	measure?: Measure
@@ -175,6 +177,7 @@ export function NavTabs(props: {
 	createEffect(() => {
 		props.unread
 		props.news
+		props.widgets
 		layout(true)
 	})
 	onMount(() => {
@@ -193,6 +196,7 @@ export function NavTabs(props: {
 	const badgeOf = (key: NavKey) => {
 		if (key === 'chat') return props.unread
 		if (key === 'news') return props.news
+		if (key === 'widgets') return props.widgets ?? 0
 		return 0
 	}
 	/** Unread inside the folded pages, shown on the button that hides them. */

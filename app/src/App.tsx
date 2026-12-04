@@ -61,6 +61,11 @@ import {
 	soonestRetry,
 } from './store/lobby'
 import { loadNews, unreadNews } from './store/news'
+import {
+	loadWidgetUpdates,
+	unseenUpdates,
+	watchWidgetUpdates,
+} from './store/widgets'
 import { watchLaunch } from './store/launch'
 import { over, setOver } from './store/overlay'
 import { autoLogin, loginHold, noticeLoginFailure } from './store/session'
@@ -210,6 +215,21 @@ function Layout(props: ParentProps) {
 	 */
 	const unread = () => unreadTotal(settings()?.chat.muted ?? [])
 	const named = () => Object.values(chat.named).some(Boolean)
+
+	/**
+	 * Whether widget updates are looked for and counted (Settings →
+	 * Notifications). A memo, so another setting changing does not start the
+	 * looking over; unknown until the settings are in, so a reloaded page does
+	 * not look before it knows.
+	 */
+	const widgetUpdatesOn = createMemo(
+		() => settings()?.notifications.widgetUpdates === true,
+	)
+	/** The Widgets tab's count, which Do not disturb hides like the rest. */
+	const widgetBadge = () =>
+		widgetUpdatesOn() && !settings()?.notifications.doNotDisturb
+			? unseenUpdates()
+			: 0
 
 	/** The room card's count: the people watching our room, if we are in one. */
 	const roomSpectators = () => {
@@ -457,6 +477,16 @@ function Layout(props: ParentProps) {
 			pushNotice('error', describeError(error))
 		}
 	})
+	// The Widgets tab counts updates to what is installed, so the shell asks
+	// too, while the setting says so. The ledger is local; the document is
+	// fetched only when something is installed. Then hourly, so a lobby left
+	// open across the weekly rebuild still counts the updates it brought: a
+	// few bytes an hour, see `recheckWidgetUsage`. Off stops both.
+	createEffect(() => {
+		if (!widgetUpdatesOn()) return
+		void loadWidgetUpdates()
+		onCleanup(watchWidgetUpdates())
+	})
 	onMount(() => {
 		// `listen` resolves after a round trip. Registering the cleanup on the
 		// promise keeps it inside this component's owner — awaiting first would
@@ -513,6 +543,7 @@ function Layout(props: ParentProps) {
 					unread={unread()}
 					named={named()}
 					news={unreadNews()}
+					widgets={widgetBadge()}
 					drag={!fullscreen() && !over()}
 				/>
 				{/* Small and out of the way, level with the account: the

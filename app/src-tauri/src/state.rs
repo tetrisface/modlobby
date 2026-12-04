@@ -33,12 +33,38 @@ struct MapIndexHeld {
 	failed_at: Option<std::time::Instant>,
 }
 
-/// The widget usage for this run: what was loaded, or when loading last failed
-/// and how long it earned before being asked again.
+/// The widget usage for this run: what was loaded and when it was last
+/// confirmed, or when loading last failed and how long it earned before being
+/// asked again.
 #[derive(Default)]
 struct WidgetUsageHeld {
-	usage: Option<Arc<widgets::Usage>>,
+	usage: Option<(Arc<widgets::Usage>, std::time::Instant)>,
 	failed: Option<(std::time::Instant, std::time::Duration)>,
+	/// A re-check is under way; readers keep the copy they have meanwhile.
+	rechecking: bool,
+}
+
+/// Keeps what a load brought, or records why it brought nothing.
+///
+/// A failure leaves any document already held in place, with its old check
+/// time, so it is tried again once the service's wait is over.
+fn keep_widget_usage(
+	held: &mut WidgetUsageHeld,
+	loaded: widgets::Loaded,
+) -> Option<Arc<widgets::Usage>> {
+	match loaded.usage.map(Arc::new) {
+		Some(usage) => {
+			held.usage = Some((usage.clone(), std::time::Instant::now()));
+			held.failed = None;
+			Some(usage)
+		}
+		None => {
+			let hold = loaded.retry_after.unwrap_or(WIDGET_USAGE_RETRY_AFTER);
+			tracing::warn!(?hold, "widget usage unavailable");
+			held.failed = Some((std::time::Instant::now(), hold));
+			None
+		}
+	}
 }
 
 pub struct App {
@@ -247,38 +273,63 @@ impl App {
 	///
 	/// Shared, not copied: every widget picture looks its URL up here, and the
 	/// document is megabytes of nested maps.
+	///
+	/// **Re-checked once it is an hour old** ([`widgets::FRESH_FOR`]), so a
+	/// lobby left open across the weekly rebuild notices it. The re-check goes
+	/// through the same disk cache and `If-None-Match`, so it is nearly always a
+	/// bodiless `304`; it runs without the lock, and anyone asking meanwhile --
+	/// the page, every widget picture -- is answered with the copy held. A
+	/// re-check that fails keeps that copy: a week-old document beats none.
 	pub async fn widget_usage(&self) -> Option<Arc<widgets::Usage>> {
 		let mut held = self.widget_usage.lock().await;
-		if let Some(usage) = held.usage.as_ref() {
-			return Some(usage.clone());
-		}
+		let stale = match &held.usage {
+			Some((usage, checked)) if held.rechecking || checked.elapsed() < widgets::FRESH_FOR => {
+				return Some(usage.clone());
+			}
+			Some((usage, _)) => Some(usage.clone()),
+			None => None,
+		};
 		// The wait the service named is the one kept; ours only stands in when
 		// it named none.
 		if let Some((failed_at, hold)) = held.failed
 			&& failed_at.elapsed() < hold
 		{
-			return None;
+			return stale;
 		}
-		let loaded = widgets::load(
+		if stale.is_none() {
+			// The first load keeps the lock, so callers arriving together share
+			// one request rather than each making their own.
+			let loaded = self.load_widget_usage().await;
+			return keep_widget_usage(&mut held, loaded);
+		}
+		held.rechecking = true;
+		drop(held);
+		let loaded = self.load_widget_usage().await;
+		let mut held = self.widget_usage.lock().await;
+		held.rechecking = false;
+		keep_widget_usage(&mut held, loaded).or(stale)
+	}
+
+	/// When the usage document this run holds was built, after the same
+	/// hourly re-check [`Self::widget_usage`] makes.
+	///
+	/// The page asks this every hour instead of for the document: a few bytes
+	/// across the bridge rather than megabytes, and the document itself only
+	/// when this says the weekly rebuild has happened.
+	pub async fn widget_usage_generated_at(&self) -> Option<String> {
+		self.widget_usage()
+			.await
+			.map(|usage| usage.generated_at.clone())
+	}
+
+	async fn load_widget_usage(&self) -> widgets::Loaded {
+		widgets::load(
 			&self.http,
 			widgets::ENDPOINT,
 			&self.settings.dir().join("cache"),
 			std::time::SystemTime::now(),
 		)
-		.await;
-		match loaded.usage.map(Arc::new) {
-			Some(usage) => {
-				held.usage = Some(usage.clone());
-				held.failed = None;
-				Some(usage)
-			}
-			None => {
-				let hold = loaded.retry_after.unwrap_or(WIDGET_USAGE_RETRY_AFTER);
-				tracing::warn!(?hold, "widget usage unavailable");
-				held.failed = Some((std::time::Instant::now(), hold));
-				None
-			}
-		}
+		.await
 	}
 
 	/// A game from outside the room's rapid (`content::sources`), for the

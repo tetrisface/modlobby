@@ -879,6 +879,9 @@ pub struct Notifications {
 	/// reach for: turning seven rows off to get an hour's quiet, and then
 	/// remembering how each of them stood, is not a thing anyone does.
 	pub do_not_disturb: bool,
+	/// Count updates to installed widgets on the Widgets tab. Off, the lobby
+	/// does not look for them either; the page still marks them when opened.
+	pub widget_updates: bool,
 }
 
 impl Default for Notifications {
@@ -898,6 +901,8 @@ impl Default for Notifications {
 			// Off: a lobby that says nothing until it is configured is a
 			// lobby that looks broken.
 			do_not_disturb: false,
+			// A count on a tab, which interrupts nothing.
+			widget_updates: true,
 		}
 	}
 }

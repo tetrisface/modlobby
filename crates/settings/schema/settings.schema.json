@@ -81,7 +81,8 @@
         "mention": "desktop",
         "privateMessage": "desktop",
         "ring": "desktop",
-        "vote": "lobby"
+        "vote": "lobby",
+        "widgetUpdates": true
       }
     },
     "overlay": {
@@ -593,6 +594,11 @@
           "description": "A vote opened in your room.",
           "$ref": "#/$defs/Alert",
           "default": "lobby"
+        },
+        "widgetUpdates": {
+          "description": "Count updates to installed widgets on the Widgets tab. Off, the lobby\ndoes not look for them either; the page still marks them when opened.",
+          "type": "boolean",
+          "default": true
         }
       }
     },

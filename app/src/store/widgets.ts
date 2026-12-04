@@ -1,5 +1,6 @@
 import { createMemo, createRoot, createSignal } from 'solid-js'
 import { api } from '../ipc/client'
+import { sticky } from '../lib/sticky'
 import type { Fork } from '../ipc/bindings/Fork'
 import type { Install } from '../ipc/bindings/Install'
 import type { LocalWidget } from '../ipc/bindings/LocalWidget'
@@ -87,6 +88,184 @@ export async function refreshInstalled(): Promise<void> {
 	} catch {
 		setStatus(null)
 	}
+}
+
+/**
+ * Enough to count the tab's updates, asked for once from the shell.
+ *
+ * The ledger is read first because it is local and cheap; the usage document
+ * is a download, and nobody who has installed nothing needs it before they
+ * open the page. A lobby left open past the weekly rebuild hears of it from
+ * `watchWidgetUpdates`.
+ */
+export async function loadWidgetUpdates(): Promise<void> {
+	await refreshInstalled()
+	if ((status()?.installed.length ?? 0) === 0) return
+	await loadWidgetUsage()
+}
+
+/** How often an open lobby asks whether the usage document moved on. */
+export const RECHECK_EVERY_MS = 60 * 60 * 1000
+
+/**
+ * Asks whether the weekly rebuild has happened, for a lobby left open across it.
+ *
+ * Rust re-checks its copy once it is an hour old, through its disk cache and a
+ * conditional request the server nearly always answers `304`, so this costs a
+ * few bytes across the bridge. The document itself is fetched only when its
+ * build time moved, and replaces the held one only then: a new object would
+ * redraw an open page under its reader for nothing.
+ *
+ * Nobody with nothing installed has an update to be told about, so they are
+ * not asked for anything.
+ */
+export async function recheckWidgetUsage(): Promise<void> {
+	if ((status()?.installed.length ?? 0) === 0) return
+	try {
+		const built = await api.widgetUsageGeneratedAt()
+		if (!built || built === usage()?.generated_at) return
+		const document = await api.widgetUsage()
+		if (!document) return
+		pending = Promise.resolve(document)
+		setUsage(document)
+		setLoaded(true)
+	} catch {
+		// Rust could not be reached; the next hour asks again.
+	}
+}
+
+/** Starts the hourly re-check, and hands back what stops it. */
+export function watchWidgetUpdates(every = RECHECK_EVERY_MS): () => void {
+	const timer = setInterval(() => void recheckWidgetUsage(), every)
+	return () => clearInterval(timer)
+}
+
+/**
+ * An update the player could take: an installed version whose published files
+ * are no longer the ones on disk, and which can be downloaded.
+ *
+ * `id` names the version and the files it would install, so a newer update to
+ * the same version counts again, while the one already seen does not.
+ */
+export interface AvailableUpdate {
+	key: string
+	name: string
+	id: string
+}
+
+/**
+ * Every update there is, across the whole document.
+ *
+ * Never applied on its own. An update is code the player runs inside BAR, and
+ * the publisher of a version can change what it does between two Sundays, so
+ * the player is told and decides; nothing downloads behind their back.
+ */
+export const availableUpdates = createRoot(() =>
+	createMemo<AvailableUpdate[]>(() => {
+		const document = usage()
+		const held = lookup()
+		if (!document || !held || held.installed.size === 0) return []
+		const found: AvailableUpdate[] = []
+		for (const widget of document.widgets) {
+			for (const fork of forksOf(widget)) {
+				if (fork.kind !== 'lineage' || !updatable(fork)) continue
+				found.push({
+					key: fork.key,
+					name: widget.name,
+					id: `${fork.key}@${fork.install.files.map((file) => file.content_hash).join(',')}`,
+				})
+			}
+		}
+		return found
+	}),
+)
+
+/** Whether this version is installed, out of date, and downloadable. */
+function updatable(fork: Fork): boolean {
+	return (
+		installedEntry(fork.key) !== null &&
+		fork.install.url !== '' &&
+		isOutdated(fork)
+	)
+}
+
+/** Whether any version of this widget installed here has an update. */
+export function hasUpdate(widget: WidgetUsage): boolean {
+	return forksOf(widget).some(
+		(fork) => fork.kind === 'lineage' && updatable(fork),
+	)
+}
+
+/**
+ * The updates the player has already been shown, kept between launches.
+ *
+ * In local storage like the page's other remembered state: losing it costs
+ * one badge, never an update.
+ */
+const [seenUpdates, setSeenUpdates] = createRoot(() =>
+	sticky<string[]>('widgets.updatesSeen', []),
+)
+
+/** How many updates turned up since the Widgets page last showed them. */
+export function unseenUpdates(): number {
+	const seen = new Set(seenUpdates())
+	return availableUpdates().filter((update) => !seen.has(update.id)).length
+}
+
+/**
+ * Remembers the updates the page is showing, which is what clears the count.
+ *
+ * Only once both the document and the ledger are here: marking before they
+ * arrive would mark nothing, and forget what had been seen. The marks are the
+ * current updates alone, so they stay as small as the list of updates.
+ */
+export function markUpdatesSeen(): void {
+	if (!usage() || !status()) return
+	const ids = availableUpdates().map((update) => update.id)
+	const held = seenUpdates()
+	if (ids.length === held.length && ids.every((id, at) => id === held[at]))
+		return
+	setSeenUpdates(ids)
+}
+
+/**
+ * Who a download comes from, in words: the repository, the gist, the hub, or
+ * a Discord post we host. The commit or revision is left out, since every
+ * update of a repository changes it and none of them changes who publishes.
+ */
+export function sourceOf(url: string): string {
+	let parsed: URL
+	try {
+		parsed = new URL(url)
+	} catch {
+		return url
+	}
+	const parts = parsed.pathname.split('/').filter(Boolean)
+	if (parsed.hostname === 'raw.githubusercontent.com' && parts.length >= 2)
+		return `github.com/${parts[0]}/${parts[1]}`.toLowerCase()
+	// `/raw/<id>/…` as the pipeline writes it, `/<owner>/<id>/raw/…` as GitHub
+	// does: the id is second either way.
+	if (parsed.hostname === 'gist.githubusercontent.com' && parts[1])
+		return `gist ${parts[1]}`
+	if (parts[0] === 'distributions') return 'the BAR Widget Hub'
+	if (parts[0] === 'widget_lua') return 'a Discord post (hosted by pve.bar)'
+	return parsed.hostname
+}
+
+/**
+ * When an update would come from somewhere else than the install did: the
+ * two sources, so the player can be asked before anything is downloaded.
+ *
+ * A version is one publisher, so this is rare -- a Discord poster's own
+ * repository taking over from their post -- and it is exactly the case worth
+ * a second look.
+ */
+export function sourceChange(fork: Fork): { from: string; to: string } | null {
+	const entry = installedEntry(fork.key)
+	if (!entry || !fork.install.url) return null
+	const from = sourceOf(entry.source)
+	const to = sourceOf(fork.install.url)
+	return from === to ? null : { from, to }
 }
 
 /**

@@ -460,6 +460,28 @@ export function SettingsView() {
 								</Row>
 							)}
 						</For>
+						<Row class={silenced()}>
+							<label class='row'>
+								<input
+									type='checkbox'
+									checked={draft.notifications.widgetUpdates}
+									onChange={(e) =>
+										setDraft(
+											'notifications',
+											'widgetUpdates',
+											e.currentTarget.checked,
+										)
+									}
+								/>
+								Count widget updates
+							</label>
+							<p class='muted'>
+								A number on the Widgets tab when a widget you installed has an
+								update, until you open the page. Nothing is installed by it.
+								Off, the lobby does not look for updates at all; the page still
+								shows them when you open it.
+							</p>
+						</Row>
 					</Section>
 
 					<Section id='room'>
@@ -887,6 +909,7 @@ export function blankSettings(): Settings {
 			gameStarting: 'desktop',
 			gameEnded: 'desktop',
 			doNotDisturb: false,
+			widgetUpdates: true,
 		},
 		battleList: {
 			showPassworded: true,

@@ -57,6 +57,7 @@ function loaded(): Settings {
 			gameStarting: 'desktop',
 			gameEnded: 'desktop',
 			doNotDisturb: false,
+			widgetUpdates: true,
 		},
 		battleList: {
 			showPassworded: true,
@@ -264,9 +265,9 @@ describe('choosing where a notification goes', () => {
 			label.textContent?.includes('Do not disturb'),
 		)!
 		fireEvent.click(dnd.querySelector('input')!)
-		// The seven kinds and the line saying what their places mean; not the
-		// switch itself.
-		expect(silenced()).toBe(8)
+		// The seven kinds, the line saying what their places mean and the widget
+		// update count; not the switch itself.
+		expect(silenced()).toBe(9)
 		expect(dnd.closest('.set-row')?.classList.contains('silenced')).toBe(false)
 		expect(section.querySelector('.silenced button:disabled')).toBeNull()
 	})

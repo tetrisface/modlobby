@@ -41,4 +41,9 @@ export type Notifications = {
 	 * remembering how each of them stood, is not a thing anyone does.
 	 */
 	doNotDisturb: boolean
+	/**
+	 * Count updates to installed widgets on the Widgets tab. Off, the lobby
+	 * does not look for them either; the page still marks them when opened.
+	 */
+	widgetUpdates: boolean
 }

@@ -389,3 +389,255 @@ describe('sorting by status', () => {
 		])
 	})
 })
+
+describe('the update count', () => {
+	/** Enough of `Storage` for marks that are only read and written. */
+	function memoryStore(): Storage {
+		const held = new Map<string, string>()
+		return {
+			getItem: (key: string) => held.get(key) ?? null,
+			setItem: (key: string, value: string) => void held.set(key, value),
+			removeItem: (key: string) => void held.delete(key),
+			clear: () => held.clear(),
+			key: (at: number) => [...held.keys()][at] ?? null,
+			get length() {
+				return held.size
+			},
+		} as Storage
+	}
+
+	const installed = (
+		hashes: string[],
+		source = 'https://raw.githubusercontent.com/o/r/0ld/gui.lua',
+	) => ({
+		installed: [
+			{
+				key: 'widget:gui_ping_wheel',
+				name: 'Ping Wheel',
+				files: ['gui.lua'],
+				hashes,
+				source,
+				installed_at: 0n,
+				settings_before: [],
+			},
+		],
+		configured: [],
+		locked: false,
+		writeDir: 'C:/modlobby',
+		local: [],
+		dirs: [],
+	})
+
+	function serving(document: Usage, status: ReturnType<typeof installed>) {
+		const calls: string[] = []
+		asked.mockImplementation(async (command: string) => {
+			calls.push(command)
+			if (command === 'widget_usage') return document
+			if (command === 'widget_installed') return status
+			throw new Error(`unexpected ${command}`)
+		})
+		return calls
+	}
+
+	const withFiles = (hash: string) => {
+		const install = downloadable()
+		install.files = install.files.map((file) => ({
+			...file,
+			content_hash: hash,
+		}))
+		return published({ widgets: [widget({ '30d': stats() }, { install })] })
+	}
+
+	beforeEach(() => {
+		asked.mockReset()
+		Object.defineProperty(window, 'localStorage', {
+			value: memoryStore(),
+			configurable: true,
+		})
+	})
+
+	test('counts an installed version whose files moved on, until the page shows it', async () => {
+		serving(withFiles('bmV3'), installed(['b2xk']))
+		const store = await fresh()
+		await store.loadWidgetUpdates()
+
+		expect(store.availableUpdates().map((update) => update.key)).toEqual([
+			'widget:gui_ping_wheel',
+		])
+		expect(store.unseenUpdates()).toBe(1)
+		store.markUpdatesSeen()
+		expect(store.unseenUpdates()).toBe(0)
+	})
+
+	test('stays seen across launches, and a newer update counts again', async () => {
+		serving(withFiles('bmV3'), installed(['b2xk']))
+		let store = await fresh()
+		await store.loadWidgetUpdates()
+		store.markUpdatesSeen()
+
+		store = await fresh()
+		await store.loadWidgetUpdates()
+		expect(store.unseenUpdates()).toBe(0)
+
+		serving(withFiles('bmV3ZXI='), installed(['b2xk']))
+		store = await fresh()
+		await store.loadWidgetUpdates()
+		expect(store.unseenUpdates()).toBe(1)
+	})
+
+	test('nothing installed means no download at launch and nothing to count', async () => {
+		const calls = serving(withFiles('bmV3'), {
+			...installed([]),
+			installed: [],
+		})
+		const store = await fresh()
+		await store.loadWidgetUpdates()
+
+		expect(calls).toEqual(['widget_installed'])
+		expect(store.unseenUpdates()).toBe(0)
+	})
+
+	test('the files already on disk are not an update', async () => {
+		serving(withFiles('aGFzaA=='), installed(['aGFzaA==']))
+		const store = await fresh()
+		await store.loadWidgetUpdates()
+		expect(store.unseenUpdates()).toBe(0)
+	})
+
+	test('marking before anything arrived forgets nothing', async () => {
+		serving(withFiles('bmV3'), installed(['b2xk']))
+		const store = await fresh()
+		store.markUpdatesSeen()
+		await store.loadWidgetUpdates()
+		expect(store.unseenUpdates()).toBe(1)
+	})
+
+	/** Serves one document at launch and another once the rebuild happened. */
+	function rebuilding(
+		before: Usage,
+		after: Usage,
+		status: ReturnType<typeof installed>,
+	) {
+		let current = before
+		const calls: string[] = []
+		asked.mockImplementation(async (command: string) => {
+			calls.push(command)
+			if (command === 'widget_usage') return current
+			if (command === 'widget_usage_generated_at') return current.generated_at
+			if (command === 'widget_installed') return status
+			throw new Error(`unexpected ${command}`)
+		})
+		return { calls, rebuild: () => (current = after) }
+	}
+
+	test('the hourly re-check moves only a few bytes until the weekly rebuild', async () => {
+		const before = withFiles('aGFzaA==')
+		const after = {
+			...withFiles('bmV3'),
+			generated_at: '2026-12-06T04:00:00+00:00',
+		}
+		const { calls, rebuild } = rebuilding(
+			before,
+			after,
+			installed(['aGFzaA==']),
+		)
+		const store = await fresh()
+		await store.loadWidgetUpdates()
+		const held = store.usage()
+		expect(store.unseenUpdates()).toBe(0)
+
+		calls.length = 0
+		await store.recheckWidgetUsage()
+		expect(calls).toEqual(['widget_usage_generated_at'])
+		expect(store.usage()).toBe(held)
+
+		rebuild()
+		await store.recheckWidgetUsage()
+		expect(calls).toEqual([
+			'widget_usage_generated_at',
+			'widget_usage_generated_at',
+			'widget_usage',
+		])
+		expect(store.unseenUpdates()).toBe(1)
+	})
+
+	test('nothing installed means the re-check asks for nothing', async () => {
+		const { calls } = rebuilding(withFiles('bmV3'), withFiles('bmV3'), {
+			...installed([]),
+			installed: [],
+		})
+		const store = await fresh()
+		await store.loadWidgetUpdates()
+		calls.length = 0
+		await store.recheckWidgetUsage()
+		expect(calls).toEqual([])
+	})
+
+	test('the re-check runs every hour until stopped', async () => {
+		vi.useFakeTimers()
+		try {
+			const { calls } = rebuilding(
+				withFiles('bmV3'),
+				withFiles('bmV3'),
+				installed(['b2xk']),
+			)
+			const store = await fresh()
+			await store.loadWidgetUpdates()
+			calls.length = 0
+			const stop = store.watchWidgetUpdates()
+			await vi.advanceTimersByTimeAsync(store.RECHECK_EVERY_MS - 1)
+			expect(calls).toEqual([])
+			await vi.advanceTimersByTimeAsync(1)
+			expect(calls).toEqual(['widget_usage_generated_at'])
+			stop()
+			await vi.advanceTimersByTimeAsync(store.RECHECK_EVERY_MS * 3)
+			expect(calls).toEqual(['widget_usage_generated_at'])
+		} finally {
+			vi.useRealTimers()
+		}
+	})
+
+	test('a source is named by who publishes, not by revision', async () => {
+		const store = await fresh()
+		expect(
+			store.sourceOf('https://raw.githubusercontent.com/O/R/c6fd104/a/b.lua'),
+		).toBe('github.com/o/r')
+		expect(
+			store.sourceOf('https://gist.githubusercontent.com/raw/abc123/f00/x.lua'),
+		).toBe('gist abc123')
+		expect(
+			store.sourceOf(
+				'https://gist.githubusercontent.com/someone/abc123/raw/f00/x.lua',
+			),
+		).toBe('gist abc123')
+		expect(
+			store.sourceOf(
+				'https://widget-hub.beyondallreason.dev/distributions/gui_x.zip',
+			),
+		).toBe('the BAR Widget Hub')
+		expect(store.sourceOf('https://cdn.pve.bar/widget_lua/00ff.lua')).toBe(
+			'a Discord post (hosted by pve.bar)',
+		)
+	})
+
+	test('a new commit of the same repository is not a change of source', async () => {
+		serving(withFiles('bmV3'), installed(['b2xk']))
+		const store = await fresh()
+		await store.loadWidgetUpdates()
+		const fork = store.forksOf(store.usage()!.widgets[0]!)[0]
+		expect(store.sourceChange(fork)).toBeNull()
+
+		serving(
+			withFiles('bmV3'),
+			installed(['b2xk'], 'https://raw.githubusercontent.com/x/y/0ld/gui.lua'),
+		)
+		const other = await fresh()
+		await other.loadWidgetUpdates()
+		expect(
+			other.sourceChange(other.forksOf(other.usage()!.widgets[0]!)[0]),
+		).toEqual({
+			from: 'github.com/x/y',
+			to: 'github.com/o/r',
+		})
+	})
+})
