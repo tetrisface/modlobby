@@ -1,7 +1,8 @@
 # bun runs the scripts under `app/`; Node is only needed by the JS tooling they
-# call (Vite, TypeScript, Biome, the Tauri CLI). Both versions are repeated in
-# `.github/workflows/`. The Rust toolchain is pinned by `rust-toolchain.toml`,
-# which mise reads when `rust` is listed in `idiomatic_version_file_enable_tools`.
+# call (Vite, TypeScript, Biome, the Tauri CLI). `.github/workflows/` read both
+# versions from here, bun's from its `bun = "x.y.z"` line as written. The Rust
+# toolchain is pinned by `rust-toolchain.toml`, which mise reads when `rust` is
+# listed in `idiomatic_version_file_enable_tools`.
 [tools]
-node = "26.8.1"
-bun = "1.4.2"
+node = "26.13.1"
+bun = "1.4.5"

@@ -22,9 +22,14 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # setup-bun reads no mise.toml, so its pin is lifted out here.
+      - id: bun
+        run: |
+          version=$(sed -nE 's/^bun = "([0-9.]+)".*/\1/p' mise.toml)
+          echo "version=${version:?mise.toml pins no bun version}" >> "$GITHUB_OUTPUT"
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.4.2
+          bun-version: ${{ steps.bun.outputs.version }}
       # The script imports nothing, so no install.
       - run: |
           bun app/scripts/dependency-snapshot.ts app/bun.lock |

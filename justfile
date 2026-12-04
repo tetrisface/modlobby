@@ -1,7 +1,11 @@
+# A release younger than this is not offered as a bump: a hijacked one is
+# usually caught within days.
+min_release_age_days := "7"
+
 # `just dev --no-watch` keeps Rust edits from restarting the lobby.
 dev *args:
-	-mise outdated --bump
-	-bun scripts/action-pins.ts
+	-MISE_MINIMUM_RELEASE_AGE={{min_release_age_days}}d mise outdated --bump
+	-bun scripts/action-pins.ts {{min_release_age_days}}
 	(cd app && bun run dev {{args}})
 
 fmt: format
