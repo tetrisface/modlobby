@@ -55,9 +55,6 @@ impl AppContainer {
 					.iter()
 					.find(|(planned, _, _)| planned == path)
 					.expect("a wanted path is a planned one");
-				if *access == DENY_WRITE {
-					return acl::deny_write(path, sid);
-				}
 				acl::grant(path, sid, *access, *inherit)
 			},
 			|path| {
@@ -75,17 +72,17 @@ impl AppContainer {
 /// the engine's directory read and execute; each root listable and its
 /// content directories readable, with whatever they link to; the write
 /// directory everything.
-fn plan(policy: &Policy) -> Vec<(PathBuf, u32, bool)> {
-	let mut plan: Vec<(PathBuf, u32, bool)> = policy
+fn plan(policy: &Policy) -> Vec<(PathBuf, u32, acl::Inherit)> {
+	let mut plan: Vec<(PathBuf, u32, acl::Inherit)> = policy
 		.exe_dirs
 		.iter()
-		.map(|dir| (dir.clone(), acl::READ | acl::EXECUTE, true))
+		.map(|dir| (dir.clone(), acl::READ | acl::EXECUTE, acl::Inherit::Tree))
 		.collect();
 	for root in &policy.roots {
 		// Inherited: a root holds only links, and a link is opened through
 		// an entry of its own, which has to carry the grant. Propagation
 		// stops at the link; the target gets its own grant below.
-		plan.push((root.dir.clone(), acl::READ, true));
+		plan.push((root.dir.clone(), acl::READ, acl::Inherit::Tree));
 		for dir in &root.subdirs {
 			if !dir.is_dir() {
 				continue;
@@ -93,24 +90,57 @@ fn plan(policy: &Policy) -> Vec<(PathBuf, u32, bool)> {
 			plan.extend(
 				linked_dirs(dir)
 					.into_iter()
-					.map(|target| (target, acl::READ, true)),
+					.map(|target| (target, acl::READ, acl::Inherit::Tree)),
 			);
-			plan.push((dir.clone(), acl::READ, true));
+			plan.push((dir.clone(), acl::READ, acl::Inherit::Tree));
 		}
 	}
-	plan.push((policy.write.clone(), acl::ALL, true));
+	if policy.read_only.is_empty() {
+		plan.push((policy.write.clone(), acl::ALL, acl::Inherit::Tree));
+		return plan;
+	}
+	// No write grant may reach a read-only place: the container's own access
+	// check ignores a deny for its SID. So the write directory is granted
+	// with the files directly in it, each directory in it but the read-only
+	// ones whole, and those only to read. Without the right to delete what
+	// is in the write directory, a read-only place cannot be renamed away
+	// and replaced either.
+	plan.push((
+		policy.write.clone(),
+		acl::ALL & !acl::DELETE_CHILD,
+		acl::Inherit::Files,
+	));
+	plan.extend(
+		own_dirs(&policy.write)
+			.into_iter()
+			.filter(|dir| !policy.read_only.contains(dir))
+			.map(|dir| (dir, acl::ALL, acl::Inherit::Tree)),
+	);
 	plan.extend(
 		policy
 			.read_only
 			.iter()
-			.map(|place| (place.clone(), DENY_WRITE, true)),
+			.map(|place| (place.clone(), acl::READ | acl::EXECUTE, acl::Inherit::Tree)),
 	);
 	plan
 }
 
-/// A planned entry that denies writing rather than granting: no grant asks
-/// for no access at all.
-const DENY_WRITE: u32 = 0;
+/// The directories directly in `dir`, links left out: a grant set through a
+/// link lands on whatever it points at.
+fn own_dirs(dir: &Path) -> Vec<PathBuf> {
+	let Ok(entries) = std::fs::read_dir(dir) else {
+		return Vec::new();
+	};
+	entries
+		.filter_map(Result::ok)
+		.filter(|entry| {
+			entry
+				.file_type()
+				.is_ok_and(|kind| kind.is_dir() && !kind.is_symlink())
+		})
+		.map(|entry| entry.path())
+		.collect()
+}
 
 /// The directories that links in `dir` lead to, and links one level into
 /// an archive directory (`*.sdd`) under it: the BAR launcher's dev mode
@@ -330,6 +360,44 @@ mod tests {
 
 	/// The BAR launcher's dev mode links `games/BYAR-Chobby.sdd` to a checkout
 	/// elsewhere; the engine walks into it, so the target is content too.
+	/// The container's access check ignores a deny for its own SID, so no
+	/// write grant may reach a read-only place at all, by inheritance or by
+	/// renaming it away from the write directory.
+	#[test]
+	fn a_read_only_place_gets_no_write_grant() {
+		let dir = tempfile::tempdir().unwrap();
+		let write = dir.path().join("data");
+		let (games, engine) = (write.join("games"), write.join("engine"));
+		std::fs::create_dir_all(&games).unwrap();
+		std::fs::create_dir_all(&engine).unwrap();
+		std::fs::write(write.join("springsettings.sandbox.cfg"), "").unwrap();
+		let policy = Policy {
+			exe_dirs: Vec::new(),
+			roots: Vec::new(),
+			write: write.clone(),
+			read_only: vec![engine.clone()],
+			network: Network::None,
+			env: Vec::new(),
+			grants_file: dir.path().join("grants.json"),
+		};
+		let planned = plan(&policy);
+		let of = |path: &Path| {
+			planned
+				.iter()
+				.find(|(held, _, _)| held == path)
+				.map(|(_, access, inherit)| (*access, *inherit))
+		};
+		assert_eq!(
+			of(&write),
+			Some((acl::ALL & !acl::DELETE_CHILD, acl::Inherit::Files))
+		);
+		assert_eq!(of(&games), Some((acl::ALL, acl::Inherit::Tree)));
+		assert_eq!(
+			of(&engine),
+			Some((acl::READ | acl::EXECUTE, acl::Inherit::Tree))
+		);
+	}
+
 	#[test]
 	fn a_linked_archive_directory_is_granted_at_its_target() {
 		let dir = tempfile::tempdir().unwrap();
