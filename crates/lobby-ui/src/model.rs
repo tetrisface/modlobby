@@ -1193,6 +1193,13 @@ pub enum Delta {
 		level: NoticeLevel,
 		text: String,
 	},
+	/// The sandbox refused another game than BAR: said with the way on,
+	/// running that game outside the sandbox.
+	SandboxRefused {
+		game: String,
+		label: String,
+		text: String,
+	},
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]

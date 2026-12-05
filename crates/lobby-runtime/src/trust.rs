@@ -14,6 +14,8 @@ pub struct Trust {
 	pub trusted: Vec<Trusted>,
 	/// Whether a repository's trust covers one commit at a time.
 	pub per_commit: bool,
+	/// Games other than BAR the player runs outside the sandbox, by key.
+	pub open_games: std::collections::BTreeSet<String>,
 }
 
 /// One repository allowed, or one commit of it.
@@ -187,6 +189,7 @@ mod tests {
 				sandboxed,
 			}],
 			per_commit,
+			..Default::default()
 		}
 	}
 

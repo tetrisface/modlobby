@@ -127,6 +127,25 @@ pub struct Mods {
 	/// Whether trust is given per commit: a repository you allowed asks
 	/// again at each new commit. Off, any commit on its default branch.
 	pub per_commit: bool,
+	/// Games other than BAR that run outside the sandbox, with your own
+	/// rights: for a game the sandbox refuses or breaks.
+	#[serde(deserialize_with = "lenient_list")]
+	pub open_games: Vec<OpenGame>,
+}
+
+/// One game other than BAR that runs outside the sandbox. Every field is
+/// required: an entry missing one is dropped.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct OpenGame {
+	/// The game's name without its version, lower-cased: what its settings
+	/// are kept under.
+	pub game: String,
+	/// The game's name as shown.
+	pub label: String,
+	/// When this was given, RFC 3339.
+	pub since: String,
 }
 
 /// One repository you allow, or one commit of it. Every field is required:
@@ -1228,6 +1247,25 @@ mod tests {
 		assert_eq!(repos, ["dev/sphere", "dev/tiny"]);
 		assert_eq!(settings.mods.trusted[0].commit, None);
 		assert!(!settings.mods.trusted[1].sandboxed);
+	}
+
+	#[test]
+	fn a_game_run_outside_the_sandbox_is_kept_and_a_malformed_one_dropped() {
+		let text = r#"{"mods":{"openGames":[{"game":"mechcommander: legacy","label":"MechCommander: Legacy","since":"2026-12-05T10:00:00Z"},{"game":7}]}}"#;
+		let settings: Settings = serde_json::from_str(text).unwrap();
+		assert_eq!(
+			settings.mods.open_games,
+			[OpenGame {
+				game: "mechcommander: legacy".into(),
+				label: "MechCommander: Legacy".into(),
+				since: "2026-12-05T10:00:00Z".into(),
+			}]
+		);
+		let again: Settings =
+			serde_json::from_str(&serde_json::to_string(&settings).unwrap()).unwrap();
+		assert_eq!(again.mods.open_games, settings.mods.open_games);
+		let empty: Settings = serde_json::from_str("{}").unwrap();
+		assert!(empty.mods.open_games.is_empty());
 	}
 
 	#[test]

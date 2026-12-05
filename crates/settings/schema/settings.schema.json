@@ -67,6 +67,7 @@
     "mods": {
       "$ref": "#/$defs/Mods",
       "default": {
+        "openGames": [],
         "perCommit": false,
         "trusted": []
       }
@@ -536,6 +537,14 @@
       "description": "Mods: whose code you have agreed to run. A lobby's mods are fetched,\nbuilt and run only once their repositories are listed here; the Mods tab\nasks for the rest.",
       "type": "object",
       "properties": {
+        "openGames": {
+          "description": "Games other than BAR that run outside the sandbox, with your own\nrights: for a game the sandbox refuses or breaks.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/OpenGame"
+          }
+        },
         "perCommit": {
           "description": "Whether trust is given per commit: a repository you allowed asks\nagain at each new commit. Off, any commit on its default branch.",
           "type": "boolean",
@@ -601,6 +610,29 @@
           "default": true
         }
       }
+    },
+    "OpenGame": {
+      "description": "One game other than BAR that runs outside the sandbox. Every field is\nrequired: an entry missing one is dropped.",
+      "type": "object",
+      "properties": {
+        "game": {
+          "description": "The game's name without its version, lower-cased: what its settings\nare kept under.",
+          "type": "string"
+        },
+        "label": {
+          "description": "The game's name as shown.",
+          "type": "string"
+        },
+        "since": {
+          "description": "When this was given, RFC 3339.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "game",
+        "label",
+        "since"
+      ]
     },
     "Overlay": {
       "description": "The lobby raised over a running game by a hotkey.",

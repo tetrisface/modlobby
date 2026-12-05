@@ -51,6 +51,7 @@ impl From<ClientError> for ApiError {
 			ClientError::LoginDenied(_) => "loginDenied",
 			ClientError::TooLong(_) => "tooLong",
 			ClientError::Engine(_) => "engine",
+			ClientError::SandboxRefused { .. } => "sandboxRefused",
 			ClientError::Stopped => "stopped",
 			ClientError::NoCredentials => "noCredentials",
 			ClientError::Unverified(_) => "unverified",
@@ -1474,6 +1475,40 @@ pub async fn trust_mods(
 			sandboxed,
 			&now,
 		);
+	})?;
+	crate::push_settings(&app.client, &overlay, &written).await;
+	Ok(written)
+}
+
+/// Runs a game other than BAR outside the sandbox from now on, with the
+/// player's own rights: what the notice offers when the sandbox refused it,
+/// and Settings › Mods lists.
+#[tauri::command]
+pub async fn run_game_outside_sandbox(
+	app: State<'_, App>,
+	overlay: State<'_, std::sync::Arc<crate::overlay::Controller>>,
+	game: String,
+	label: String,
+) -> Result<Settings> {
+	let since = lobby_runtime::player_files::rfc3339(std::time::SystemTime::now());
+	let written = app.settings.update(|current| {
+		let games = &mut current.mods.open_games;
+		games.retain(|held| held.game != game);
+		games.push(settings::model::OpenGame { game, label, since });
+	})?;
+	crate::push_settings(&app.client, &overlay, &written).await;
+	Ok(written)
+}
+
+/// Puts a game back in the sandbox.
+#[tauri::command]
+pub async fn revoke_open_game(
+	app: State<'_, App>,
+	overlay: State<'_, std::sync::Arc<crate::overlay::Controller>>,
+	game: String,
+) -> Result<Settings> {
+	let written = app.settings.update(|current| {
+		current.mods.open_games.retain(|held| held.game != game);
 	})?;
 	crate::push_settings(&app.client, &overlay, &written).await;
 	Ok(written)

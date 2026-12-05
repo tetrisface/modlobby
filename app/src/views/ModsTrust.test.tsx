@@ -51,7 +51,7 @@ function saved(): Settings['mods'] {
 		([command]) => command === 'update_settings',
 	)
 	const last = calls.at(-1)?.[1] as { settings: Settings } | undefined
-	return last?.settings.mods ?? { trusted: [], perCommit: false }
+	return last?.settings.mods ?? { trusted: [], perCommit: false, openGames: [] }
 }
 
 function withTrust() {
@@ -63,6 +63,7 @@ function withTrust() {
 				{ repo: 'dev/tiny', commit: SHA, sandboxed: false, since: SINCE },
 			],
 			perCommit: false,
+			openGames: [],
 		},
 	})
 }

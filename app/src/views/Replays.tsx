@@ -17,6 +17,7 @@ import { api, describeError } from '../ipc/client'
 import { exactly } from '../lib/age'
 import { span } from '../lib/running'
 import { type WatchStep, watchStep } from '../lib/watch'
+import { refusedBySandbox } from '../lib/sandbox'
 import { pushNotice } from '../store/chat'
 import { lobby } from '../store/lobby'
 
@@ -128,7 +129,7 @@ export function Replays() {
 		try {
 			await api.playReplay(replay.path)
 		} catch (error) {
-			pushNotice('warning', describeError(error))
+			if (!refusedBySandbox(error)) pushNotice('warning', describeError(error))
 		} finally {
 			setWatching(null)
 		}

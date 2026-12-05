@@ -65,6 +65,14 @@ pub enum ClientError {
 	TooLong(#[from] TooLong),
 	#[error("engine: {0}")]
 	Engine(String),
+	/// A confined launch of another game than BAR failed: the player may
+	/// run that game outside the sandbox instead.
+	#[error("{reason}")]
+	SandboxRefused {
+		game: String,
+		label: String,
+		reason: String,
+	},
 	#[error("client stopped")]
 	Stopped,
 	/// A reconnect was asked for before any login this run, or after a logout.
@@ -2322,11 +2330,14 @@ impl Runtime {
 		// any game where there is no sandbox, runs as it always has.
 		let game_is = crate::games::game_is(&self.bar_check, &skirmish.game, &dirs).await;
 		let how = match &game_is {
-			GameIs::Other { .. } if self.confinement.unavailable().is_none() => {
+			GameIs::Other { .. }
+				if self.confinement.unavailable().is_none() && !outside(&self.trust, &game_is) =>
+			{
 				LaunchHow::Confined(sandbox::Network::None)
 			}
 			_ => LaunchHow::Open,
 		};
+		let tried = how.clone();
 		let set = match &game_is {
 			GameIs::Other { key, label } => {
 				Some(crate::modsettings::ModSet::of(&[]).on_game(key, label))
@@ -2343,8 +2354,11 @@ impl Runtime {
 			&self.launch_files,
 			self.launch_mode(how, &mods, set),
 		)
-		.await
-		.map_err(ClientError::Engine)?;
+		.await;
+		let launched = match launched {
+			Ok(launched) => launched,
+			Err(reason) => return Err(self.offered(launch_failed(&game_is, &tried, reason))),
+		};
 		self.started(launched, dirs.write);
 		Ok(())
 	}
@@ -2483,7 +2497,8 @@ impl Runtime {
 			.map(recoil::script_read::parse)
 			.and_then(|script| script.game.get("gametype").cloned())
 			.unwrap_or_default();
-		let other = crate::games::game_is(&self.bar_check, &game_name, &dirs).await != GameIs::Bar;
+		let game_is = crate::games::game_is(&self.bar_check, &game_name, &dirs).await;
+		let other = game_is != GameIs::Bar && !outside(&self.trust, &game_is);
 		let confined = modded || (other && self.confinement.unavailable().is_none());
 		let launched = launch::spawn(
 			&dirs,
@@ -4388,6 +4403,7 @@ impl Runtime {
 					});
 					if let Some(dirs) = wanted
 						&& let Err(err) = self.launch_engine(dirs).await
+						&& !matches!(err, ClientError::SandboxRefused { .. })
 					{
 						// A refusal -- the lobby's mods asking -- is not a fault
 						// of ours; a failure to start is.
@@ -4575,7 +4591,7 @@ impl Runtime {
 				modded,
 				builds,
 				&game_is,
-				false,
+				outside(&self.trust, &game_is),
 				crate::games::addr_of(&game.view.ip),
 			);
 			let set = match &game_is {
@@ -4617,6 +4633,7 @@ impl Runtime {
 		}
 		self.in_game_on = Some(server);
 		let mods = crate::mods::layout(&dirs.write);
+		let tried = how.clone();
 		let launched = launch::spawn(
 			&dirs,
 			&engine_version,
@@ -4641,11 +4658,29 @@ impl Runtime {
 						}
 					}
 				}
-				return Err(ClientError::Engine(reason));
+				return Err(self.offered(launch_failed(&game_is, &tried, reason)));
 			}
 		};
 		self.started(launched, dirs.write);
 		Ok(())
+	}
+
+	/// `err`, with the way on told to the view when the sandbox refused
+	/// another game: the notice offering to run it outside the sandbox.
+	fn offered(&mut self, err: ClientError) -> ClientError {
+		if let ClientError::SandboxRefused {
+			game,
+			label,
+			reason,
+		} = &err
+		{
+			self.batcher.push(Delta::SandboxRefused {
+				game: game.clone(),
+				label: label.clone(),
+				text: reason.clone(),
+			});
+		}
+		err
 	}
 
 	/// How to start the engine: confined with `network` for a game that loads
@@ -5330,6 +5365,25 @@ fn how_to_launch(
 		Addr::Private => sandbox::Network::Private,
 		Addr::Public | Addr::Loopback => sandbox::Network::Outbound,
 	})
+}
+
+/// What a failed start is: for another game the sandbox held, a refusal
+/// that names the game, so the player can run it outside the sandbox.
+fn launch_failed(game: &GameIs, how: &LaunchHow, reason: String) -> ClientError {
+	match (game, how) {
+		(GameIs::Other { key, label }, LaunchHow::Confined(_)) => ClientError::SandboxRefused {
+			game: key.clone(),
+			label: label.clone(),
+			reason,
+		},
+		_ => ClientError::Engine(reason),
+	}
+}
+
+/// Whether the player runs this game outside the sandbox; never BAR, which
+/// is no other game.
+fn outside(trust: &Trust, game: &GameIs) -> bool {
+	matches!(game, GameIs::Other { key, .. } if trust.open_games.contains(key))
 }
 
 /// Why a modded game cannot start here, with the way it still can: the
@@ -7704,6 +7758,7 @@ mod tests {
 				sandboxed,
 			}],
 			per_commit: false,
+			..Default::default()
 		}
 	}
 
@@ -7991,6 +8046,37 @@ mod tests {
 			key: "mechcommander: legacy".into(),
 			label: "MechCommander: Legacy".into(),
 		}
+	}
+
+	#[test]
+	fn a_failed_confined_launch_of_another_game_offers_running_outside() {
+		let confined = LaunchHow::Confined(sandbox::Network::Outbound);
+		assert!(matches!(
+			launch_failed(&mcl(), &confined, "the probe failed".into()),
+			ClientError::SandboxRefused { game, label, reason }
+				if game == "mechcommander: legacy"
+					&& label == "MechCommander: Legacy"
+					&& reason == "the probe failed"
+		));
+		assert!(matches!(
+			launch_failed(&mcl(), &LaunchHow::Open, "no engine".into()),
+			ClientError::Engine(reason) if reason == "no engine"
+		));
+		assert!(matches!(
+			launch_failed(&GameIs::Bar, &confined, "the probe failed".into()),
+			ClientError::Engine(reason) if reason == "the probe failed"
+		));
+	}
+
+	#[test]
+	fn a_game_run_outside_the_sandbox_runs_open() {
+		let trust = Trust {
+			open_games: ["mechcommander: legacy".to_owned()].into(),
+			..Trust::default()
+		};
+		assert!(outside(&trust, &mcl()));
+		assert!(!outside(&Trust::default(), &mcl()));
+		assert!(!outside(&trust, &GameIs::Bar));
 	}
 
 	#[test]

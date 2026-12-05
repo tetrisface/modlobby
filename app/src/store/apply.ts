@@ -20,6 +20,7 @@ import {
 	roomKey,
 } from './chat'
 import { raise } from '../ipc/alerts'
+import { offerRunOutside } from '../lib/sandbox'
 import {
 	emptyLobby,
 	emptyServer,
@@ -146,6 +147,9 @@ export function applyDelta(delta: Delta, server: string | null = null): void {
 			return
 		case 'notice':
 			pushNotice(delta.data.level, delta.data.text, server)
+			return
+		case 'sandboxRefused':
+			offerRunOutside(delta.data.game, delta.data.label, delta.data.text)
 			return
 		case 'chat':
 			pushLine({ ...delta.data, room: roomKey(server, delta.data.room) })

@@ -123,6 +123,11 @@ fn trust_of(mods: &settings::model::Mods) -> lobby_runtime::trust::Trust {
 			})
 			.collect(),
 		per_commit: mods.per_commit,
+		open_games: mods
+			.open_games
+			.iter()
+			.map(|entry| entry.game.clone())
+			.collect(),
 	}
 }
 
@@ -801,6 +806,8 @@ pub fn run() {
 			commands::open_maps_dir,
 			commands::open_replays_dir,
 			commands::open_mod_settings_dir,
+			commands::run_game_outside_sandbox,
+			commands::revoke_open_game,
 			commands::open_widgets_dir,
 			commands::player_files,
 			commands::import_player_files,
