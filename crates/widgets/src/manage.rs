@@ -183,6 +183,24 @@ impl Ledger {
 			.map_err(|err| ManageError::Ledger(path.display().to_string(), err.to_string()))
 	}
 
+	/// Records an install under `key`, dropping any older record of the same
+	/// widget file.
+	///
+	/// Usage keys have changed shape since the first installs: a widget
+	/// installed from a document with one row per name was filed under that
+	/// row (`widget:gui_buildwatch`), and the same file is now one publisher's
+	/// version (`github:Arginou57/BAR-widgets:BuildWatch`). An update over the
+	/// top writes the same entry file again, so that is what says the old
+	/// record is this one; left behind, it would claim files it no longer
+	/// describes. Only the entry file counts -- two widgets may share a helper.
+	pub fn record(&mut self, key: String, entry: InstalledWidget) {
+		if let Some(file) = entry.files.first() {
+			self.widgets
+				.retain(|held, recorded| *held == key || recorded.files.first() != Some(file));
+		}
+		self.widgets.insert(key, entry);
+	}
+
 	pub fn write(&self, write_dir: &Path) -> Result<(), ManageError> {
 		let path = write_dir.join(LEDGER_FILE);
 		if let Some(parent) = path.parent() {

@@ -641,3 +641,139 @@ describe('the update count', () => {
 		})
 	})
 })
+
+describe('install records under an older key', () => {
+	const RECORDED =
+		'https://raw.githubusercontent.com/Arginou57/BAR-widgets/38208d3/gui_buildwatch.lua'
+
+	function document(url: string, hash: string): Usage {
+		const install = downloadable()
+		install.url = url
+		install.files = install.files.map((file) => ({
+			...file,
+			url,
+			content_hash: hash,
+		}))
+		return published({
+			widgets: [
+				widget(
+					{ '30d': stats() },
+					{
+						key: 'name:e3f074ecc6cd808b',
+						name: 'BuildWatch',
+						main: 'github:Arginou57/BAR-widgets:BuildWatch',
+						install,
+						forks: [
+							{
+								key: 'github:Arginou57/BAR-widgets:BuildWatch',
+								kind: 'lineage',
+								main: true,
+								id: 'gui_buildwatch',
+								author: '',
+								description: '',
+								install,
+								image: '',
+								images: [],
+								first_published: '',
+								last_updated: '',
+								windows: { all: { '30d': stats() } },
+							},
+						],
+					},
+				),
+			],
+		})
+	}
+
+	function serving(usage: Usage, source = RECORDED) {
+		asked.mockImplementation(async (command: string) => {
+			if (command === 'widget_usage') return usage
+			if (command === 'widget_installed')
+				return {
+					installed: [
+						{
+							key: 'widget:gui_buildwatch',
+							name: 'BuildWatch',
+							files: ['LuaUI/Widgets/gui_buildwatch.lua'],
+							hashes: ['b2xk'],
+							source,
+							installed_at: 0n,
+							settings_before: [],
+						},
+					],
+					configured: [],
+					locked: false,
+					writeDir: 'C:/modlobby',
+					local: [],
+					dirs: [],
+				}
+			throw new Error(`unexpected ${command}`)
+		})
+	}
+
+	beforeEach(() => {
+		asked.mockReset()
+	})
+
+	test('is found by the repository file it was downloaded from, and its update counts', async () => {
+		serving(
+			document(
+				'https://raw.githubusercontent.com/Arginou57/BAR-widgets/9a9a9a9/gui_buildwatch.lua',
+				'bmV3',
+			),
+		)
+		const store = await fresh()
+		await store.loadWidgetUpdates()
+		expect(
+			store.installedEntry('github:Arginou57/BAR-widgets:BuildWatch')?.key,
+		).toBe('widget:gui_buildwatch')
+		expect(store.availableUpdates().map((update) => update.key)).toEqual([
+			'github:Arginou57/BAR-widgets:BuildWatch',
+		])
+	})
+
+	test('another file of the same name is not it', async () => {
+		serving(
+			document(
+				'https://raw.githubusercontent.com/someone/else/9a9a9a9/gui_buildwatch.lua',
+				'bmV3',
+			),
+		)
+		const store = await fresh()
+		await store.loadWidgetUpdates()
+		expect(
+			store.installedEntry('github:Arginou57/BAR-widgets:BuildWatch'),
+		).toBeNull()
+	})
+
+	test('a copy pve.bar hosts is matched by its bytes', async () => {
+		serving(
+			document('https://cdn.example/widget_lua/00ff.lua', 'b2xk'),
+			'https://cdn.example/widget_lua/00ff.lua',
+		)
+		const store = await fresh()
+		await store.loadWidgetUpdates()
+		expect(
+			store.installedEntry('github:Arginou57/BAR-widgets:BuildWatch')?.key,
+		).toBe('widget:gui_buildwatch')
+	})
+
+	test('a download is named by repository and file, never by revision', async () => {
+		const store = await fresh()
+		expect(
+			store.fileOf('https://raw.githubusercontent.com/O/R/c6fd104/a/b.lua'),
+		).toBe('github.com/o/r/a/b.lua')
+		expect(
+			store.fileOf('https://gist.githubusercontent.com/raw/abc/f00/x.lua'),
+		).toBe('gist abc/x.lua')
+		expect(
+			store.fileOf('https://gist.githubusercontent.com/me/abc/raw/f00/x.lua'),
+		).toBe('gist abc/x.lua')
+		expect(
+			store.fileOf(
+				'https://widget-hub.beyondallreason.dev/distributions/gui_x.zip',
+			),
+		).toBe('hub gui_x.zip')
+		expect(store.fileOf('https://cdn.example/widget_lua/00ff.lua')).toBeNull()
+	})
+})

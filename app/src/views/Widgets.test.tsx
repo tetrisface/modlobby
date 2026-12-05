@@ -651,6 +651,59 @@ describe('updates', () => {
 	})
 })
 
+describe('a record under an older key', () => {
+	test('shows as installed, and Delete names the record Rust holds', async () => {
+		const deleted: unknown[] = []
+		const current = 'github:o/r:Ping Wheel'
+		const fork: Fork = {
+			key: current,
+			kind: 'lineage',
+			main: true,
+			id: 'gui_ping_wheel',
+			author: 'Errrrrrr',
+			description: '',
+			install: fromGithub(),
+			image: '',
+			images: [],
+			first_published: '',
+			last_updated: '',
+			windows: combined({ '30d': stats() }),
+		}
+		const record: InstalledWidget = {
+			key: 'widget:gui_ping_wheel',
+			name: 'Ping Wheel',
+			files: ['LuaUI/Widgets/gui.lua'],
+			hashes: ['aGFzaA=='],
+			source: 'https://raw.githubusercontent.com/o/r/0ld0ld0/gui.lua',
+			installed_at: 1n,
+			settings_before: [],
+		}
+		asked.mockImplementation(async (command: string, args?: unknown) => {
+			if (command === 'widget_usage')
+				return published([
+					widget({ install: fromGithub(), main: current, forks: [fork] }),
+				])
+			if (command === 'widget_installed')
+				return installedStatus({ installed: [record] })
+			if (command === 'widget_delete') {
+				deleted.push(args)
+				return { files: [], config: { order: false, data: false }, residue: [] }
+			}
+			throw new Error(`unexpected ${command}`)
+		})
+		const Widgets = await fresh()
+		const { container, getByText } = render(() => <Widgets />)
+
+		await drawn(container)
+		expect(buttons(container)).toContain('Delete')
+		expect(buttons(container)).not.toContain('Install')
+		fireEvent.click(getByText('Delete'))
+		await waitFor(() =>
+			expect(deleted).toEqual([{ key: 'widget:gui_ping_wheel' }]),
+		)
+	})
+})
+
 describe('sorting', () => {
 	const three = () =>
 		published([
