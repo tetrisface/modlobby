@@ -18,7 +18,12 @@ import {
 	type Row,
 	type RowNote,
 } from '../../lib/setup'
-import { isDocumentKey } from '../../lib/tweakspace'
+import {
+	MAP_TABLE_REFUSAL,
+	isDocumentKey,
+	isMapTable,
+	slotOf,
+} from '../../lib/tweakspace'
 import { pushNotice } from '../../store/chat'
 import { useRoom, type RoomModel } from '../room/model'
 import { setRefusal } from '../room/move'
@@ -214,6 +219,52 @@ function PlainRow(props: {
 				/>
 			</ActionCell>
 		</div>
+	)
+}
+
+/**
+ * Everything changed under a heading back to its default, sent one by one: a
+ * setting as its row's reset sends it, a tweak or the start-box override
+ * cleared as its editor's Clear does. The map's own tables stay, since only
+ * another map changes them.
+ */
+export function SectionReset(props: { rows: Row[]; editable: boolean }) {
+	const room = useRoom()
+	const commit = useCommit()
+	const changed = () =>
+		props.rows.filter((row) => row.changed && !isMapTable(row.option.key))
+	const mapHeld = () =>
+		props.rows.some((row) => row.changed && isMapTable(row.option.key))
+	/** Why nothing would go back, or what would. */
+	const title = () => {
+		if (changed().length === 0)
+			return mapHeld() ? MAP_TABLE_REFUSAL : 'All on their defaults'
+		if (!props.editable) return setRefusal(room) ?? 'Not yours to change'
+		if (mapHeld()) return 'Back to their defaults, but what the map sets'
+		return 'Back to their defaults'
+	}
+	async function resetRow(row: Row) {
+		const slot = slotOf(row.option.key)
+		if (slot === null)
+			return commit(row, resetValue(row.option, room.caps.spads))
+		try {
+			await room.io.tweakClear(slot)
+		} catch (error) {
+			pushNotice('warning', `${row.option.key}: ${describeError(error)}`)
+		}
+	}
+	async function reset() {
+		for (const row of changed()) await resetRow(row)
+	}
+	return (
+		<ActionCell filled={changed().length > 0 && props.editable}>
+			<CellButton
+				icon='act-undo'
+				title={title()}
+				disabled={changed().length === 0 || !props.editable}
+				onClick={() => void reset()}
+			/>
+		</ActionCell>
 	)
 }
 

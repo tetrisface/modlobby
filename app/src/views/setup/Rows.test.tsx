@@ -12,7 +12,7 @@ import {
 	type Calls,
 } from '../room/fixture'
 import { RoomProvider, type RoomModel } from '../room/model'
-import { Rows } from './Rows'
+import { Rows, SectionReset } from './Rows'
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }))
 
@@ -163,6 +163,49 @@ describe('going back to the default', () => {
 		})
 		fireEvent.click(reset('lava'))
 		expect(calls).toEqual([['setOption', ['lava', '']]])
+	})
+})
+
+describe("a heading's reset", () => {
+	const TWEAK: ModOption = { key: 'tweakdefs', type: 'string', def: '' }
+	const MAP_STARTS: ModOption = {
+		key: 'mapmetadata_startpos',
+		type: 'string',
+		def: '',
+	}
+
+	function drawReset(rows: Row[], editable = true) {
+		const calls: Calls = []
+		const room = fakeRoom({ io: recordingIo(calls) })
+		const { container } = render(() => (
+			<RoomProvider value={room}>
+				<SectionReset rows={rows} editable={editable} />
+			</RoomProvider>
+		))
+		return { calls, button: container.querySelector('button')! }
+	}
+
+	test("sends each setting its default and clears a tweak as its editor does, leaving the map's own table", async () => {
+		const { calls, button } = drawReset([
+			rowOf(MAX_UNITS, '10000'),
+			rowOf(TWEAK, 'abc'),
+			rowOf(MAP_STARTS, 'xyz'),
+			rowOf(MODE, 'killall'),
+		])
+		fireEvent.click(button)
+		await vi.waitFor(() => expect(calls).toHaveLength(3))
+		expect(calls).toEqual([
+			['setOption', ['maxunits', '2000']],
+			['tweakClear', [{ kind: 'defs', index: 0 }]],
+			['setOption', ['deathmode', 'com']],
+		])
+		expect(button.title).toBe('Back to their defaults, but what the map sets')
+	})
+
+	test("is greyed with only the map's own table changed, saying what changes it", () => {
+		const { button } = drawReset([rowOf(MAX_UNITS), rowOf(MAP_STARTS, 'xyz')])
+		expect(button.disabled).toBe(true)
+		expect(button.title).toBe('Set by the map; pick another map to change it')
 	})
 })
 

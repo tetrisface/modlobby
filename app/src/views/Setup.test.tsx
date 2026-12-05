@@ -6,7 +6,7 @@ import { afterEach, describe, expect, test, vi } from 'vitest'
 import type { ModOption } from '../ipc/bindings/ModOption'
 import { REST_MS } from '../lib/inspecting'
 import { fixtureOptions } from '../lib/setup.fixture'
-import { fakeRoom, myBattle } from './room/fixture'
+import { ALONE, fakeRoom, myBattle } from './room/fixture'
 import { RoomProvider, type RoomModel } from './room/model'
 import { Setup } from './Setup'
 
@@ -146,6 +146,45 @@ describe('the row under the pointer', () => {
 
 		fireEvent.mouseLeave(list_)
 		expect(headings(container)[0]).toBe('Cheats')
+	})
+})
+
+describe('the heading under the pointer', () => {
+	test('keeps its rows shown and in place once reset, so the next heading does not slide under the hand', async () => {
+		const [tags, setTags] = createSignal<Record<string, string>>({
+			'game/modoptions/startmetal': '2000',
+		})
+		const room = fakeRoom({
+			caps: ALONE,
+			my: () => myBattle({ scriptTags: tags() }),
+			io: {
+				...fakeRoom().io,
+				setOption: async (key, value) => {
+					setTags((now) => ({ ...now, [`game/modoptions/${key}`]: value }))
+				},
+			},
+		})
+		const container = await list(room)
+		// Back to Show: Changed, where a reset section leaves the list.
+		fireEvent.click(
+			[...container.querySelectorAll('.choice[aria-label="Show"] button')].find(
+				(button) => button.textContent === 'Changed',
+			)!,
+		)
+		await settle()
+		expect(headings(container)[0]).toBe('Cheats')
+
+		const heading = container.querySelector(
+			'[data-section="Cheats"] .setup-section',
+		)!
+		fireEvent.mouseOver(heading)
+		fireEvent.click(heading.querySelector('.act-cell button')!)
+		await settle()
+		expect(tags()['game/modoptions/startmetal']).toBe('1000')
+		expect(headings(container)[0]).toBe('Cheats')
+
+		fireEvent.mouseLeave(container.querySelector('.setup-detail')!)
+		expect(headings(container)).not.toContain('Cheats')
 	})
 })
 

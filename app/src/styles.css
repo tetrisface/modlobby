@@ -3880,8 +3880,10 @@ body.resizing {
 }
 
 /* A row's small actions sit at the pane's right edge; a row with nothing it
-   can do keeps its place in the column and stays out of the way. */
-.opt > .act-cell:not(:has(button:not(:disabled))) {
+   can do keeps its place in the column and stays out of the way. So does a
+   heading's reset, in the same column. */
+.opt > .act-cell:not(:has(button:not(:disabled))),
+.setup-section > .act-cell:not(:has(button:not(:disabled))) {
 	border-color: transparent;
 	background: transparent;
 }
@@ -3971,12 +3973,21 @@ body.resizing {
 }
 
 /* In a settings row the cell is small and sits at the value's edge. */
-.opt .act-cell {
+.opt .act-cell,
+.setup-section > .act-cell {
 	font-size: 0.65625rem;
 }
 
-.opt .act-cell button {
+.opt .act-cell button,
+.setup-section > .act-cell button {
 	padding: 0.125rem 0.375rem;
+}
+
+/* Over the rows' own resets, and no taller than the heading's words. */
+.setup-section > .act-cell {
+	align-self: center;
+	margin-block: -0.1875rem;
+	margin-left: auto;
 }
 
 /* ---- a base64url slot as a row (`TweakRow`) ----

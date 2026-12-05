@@ -73,7 +73,7 @@ import { Presets } from './Presets'
 import { useRoom, type RoomModel } from './room/model'
 import { canSet, setRefusal } from './room/move'
 import { Inspector } from './setup/Inspector'
-import { LinkButton, Rows } from './setup/Rows'
+import { LinkButton, Rows, SectionReset } from './setup/Rows'
 import { Tweaks } from './tweaks/Tweaks'
 
 const TWEAK_GROUP = 'Tweak slots'
@@ -261,31 +261,37 @@ export function Setup() {
 	const inspecting = createInspecting()
 
 	/**
-	 * The row the pointer rests on, and the list as it was drawn when it came
-	 * to rest there. While it rests the order holds and the row stays shown:
-	 * a change made to the row would otherwise sort it away from under the
-	 * hand, or drop it from a Changed view it no longer belongs in. Moving
-	 * off the row lets the list settle.
+	 * The row or heading the pointer rests on, and the list as it was drawn
+	 * when it came to rest there. While it rests the order holds and the rows
+	 * stay shown: a change made to them would otherwise sort them away from
+	 * under the hand, or drop them from a Changed view they no longer belong
+	 * in -- and slide the next heading's reset under the pointer. Moving off
+	 * lets the list settle.
 	 */
 	const [resting, setResting] = createSignal<{
-		key: string
+		at: string
+		keys: readonly string[]
 		drawn: Drawn
 	} | null>(null)
 	function rest(event: MouseEvent) {
-		const key =
-			(event.target as Element).closest<HTMLElement>('[data-key]')?.dataset
-				.key ?? null
-		inspecting.point(keyAt(event.target))
-		if (key === (resting()?.key ?? null)) return
-		setResting(key === null ? null : { key, drawn: drawnOrder(listed()) })
+		const target = event.target as Element
+		inspecting.point(keyAt(target))
+		const key = target.closest<HTMLElement>('[data-key]')?.dataset.key ?? null
+		const heading = target.closest('.setup-section')
+			? (target.closest<HTMLElement>('[data-section]')?.dataset.section ?? null)
+			: null
+		const at = key ?? (heading === null ? null : `heading:${heading}`)
+		if (at === (resting()?.at ?? null)) return
+		if (at === null) return setResting(null)
+		const drawn = drawnOrder(listed())
+		const keys =
+			key === null
+				? (drawn.find((section) => section.name === heading)?.keys ?? [])
+				: [key]
+		setResting({ at, keys, drawn })
 	}
 	const kept = createMemo(
-		() => {
-			const keys = new Set(held())
-			const rest = resting()
-			if (rest !== null) keys.add(rest.key)
-			return keys
-		},
+		() => new Set([...held(), ...(resting()?.keys ?? [])]),
 		undefined,
 		{ equals: sameKeys },
 	)
@@ -792,7 +798,12 @@ function Sections(props: {
 						{(entry) => (
 							<div class='setup-group' data-section={name || undefined}>
 								<Show when={name !== ''}>
-									<SectionHead name={name} onDrafts={props.onDrafts} />
+									<SectionHead
+										name={name}
+										rows={entry().rows}
+										editable={props.editable}
+										onDrafts={props.onDrafts}
+									/>
 								</Show>
 								<Rows
 									rows={entry().rows}
@@ -809,11 +820,16 @@ function Sections(props: {
 }
 
 /**
- * A heading over rows. The tweak slots' heading -- the documents', when rows
- * go by type -- also opens the drafts editor: an unslotted tweak, and the
- * drafts beside it.
+ * A heading over rows, ending in the way back to the defaults for what is
+ * under it. The tweak slots' heading -- the documents', when rows go by type
+ * -- also opens the drafts editor: an unslotted tweak, and the drafts beside it.
  */
-function SectionHead(props: { name: string; onDrafts: () => void }) {
+function SectionHead(props: {
+	name: string
+	rows: Row[]
+	editable: boolean
+	onDrafts: () => void
+}) {
 	return (
 		<div class='setup-section'>
 			<span>{props.name}</span>
@@ -826,6 +842,7 @@ function SectionHead(props: { name: string; onDrafts: () => void }) {
 					Editor
 				</button>
 			</Show>
+			<SectionReset rows={props.rows} editable={props.editable} />
 		</div>
 	)
 }
