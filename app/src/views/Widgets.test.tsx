@@ -70,6 +70,7 @@ function noSource(): Install {
 		permissive: false,
 		reason: 'no known source',
 		files: [],
+		links: [],
 	}
 }
 
@@ -90,6 +91,7 @@ function fromGithub(): Install {
 				install_path: 'gui.lua',
 			},
 		],
+		links: [],
 	}
 }
 
@@ -700,6 +702,36 @@ describe('a record under an older key', () => {
 		fireEvent.click(getByText('Delete'))
 		await waitFor(() =>
 			expect(deleted).toEqual([{ key: 'widget:gui_ping_wheel' }]),
+		)
+	})
+})
+
+describe('other pages', () => {
+	test("a version shows its author's thread beside its repository, and opens it", async () => {
+		const opened: unknown[] = []
+		const install = {
+			...fromGithub(),
+			links: [{ kind: 'discord', url: 'https://discord.com/channels/1/2/3' }],
+		}
+		asked.mockImplementation(async (command: string, args?: unknown) => {
+			if (command === 'widget_usage') return published([widget({ install })])
+			if (command === 'widget_installed') return installedStatus()
+			if (command === 'open_url') {
+				opened.push(args)
+				return null
+			}
+			throw new Error(`unexpected ${command}`)
+		})
+		const Widgets = await fresh()
+		const { container } = render(() => <Widgets />)
+
+		await drawn(container)
+		const other =
+			container.querySelector<HTMLButtonElement>('.widget-other-link')
+		expect(other?.textContent).toContain('Discord')
+		other?.click()
+		await waitFor(() =>
+			expect(opened).toEqual([{ url: 'https://discord.com/channels/1/2/3' }]),
 		)
 	})
 })

@@ -71,6 +71,7 @@ function withheld(): Install {
 		permissive: false,
 		reason: 'no known source',
 		files: [],
+		links: [],
 	}
 }
 
@@ -91,6 +92,7 @@ function downloadable(): Install {
 				install_path: 'gui.lua',
 			},
 		],
+		links: [],
 	}
 }
 
@@ -775,5 +777,35 @@ describe('install records under an older key', () => {
 			),
 		).toBe('hub gui_x.zip')
 		expect(store.fileOf('https://cdn.example/widget_lua/00ff.lua')).toBeNull()
+	})
+})
+
+describe('other pages of a version', () => {
+	test('only https links to GitHub and Discord, never the source page again', async () => {
+		const store = await fresh()
+		const install = {
+			...downloadable(),
+			page: 'https://github.com/o/r',
+			links: [
+				{ kind: 'discord', url: 'https://discord.com/channels/1/2/3' },
+				{ kind: 'github', url: 'https://github.com/o/r' },
+				{ kind: 'github', url: 'http://github.com/o/other' },
+				{ kind: 'github', url: 'javascript:alert(1)' },
+				{ kind: 'github', url: 'https://github.com.evil.example/o/r' },
+				{ kind: 'github', url: 'https://github.com/' },
+				{ kind: 'discord', url: 'https://discord.com/channels/1/2/3' },
+			],
+		}
+		expect(store.otherLinks(install).map((link) => link.url)).toEqual([
+			'https://discord.com/channels/1/2/3',
+		])
+	})
+
+	test('a document from before the field has none', async () => {
+		const store = await fresh()
+		const { links: _, ...older } = downloadable()
+		expect(store.otherLinks(older as ReturnType<typeof downloadable>)).toEqual(
+			[],
+		)
 	})
 })

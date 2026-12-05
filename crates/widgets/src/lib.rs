@@ -54,7 +54,7 @@ pub mod install;
 pub mod local;
 pub mod manage;
 
-pub use install::{Install, InstallFile, InstallKind};
+pub use install::{Install, InstallFile, InstallKind, InstallLink};
 
 /// Where the weekly pipeline publishes the usage document.
 pub const ENDPOINT: &str = "https://d29i3oohxql6zz.cloudfront.net/widget_registry/usage.json";

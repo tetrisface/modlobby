@@ -126,6 +126,23 @@ pub struct Install {
 	pub reason: String,
 	#[serde(default)]
 	pub files: Vec<InstallFile>,
+	/// Other pages of the same widget, beside `page`: its author's Discord
+	/// thread, a repository linked from its thread, a hub widget's repository
+	/// folder. Empty in documents from before the field.
+	#[serde(default)]
+	pub links: Vec<InstallLink>,
+}
+
+/// Another page of the same widget.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct InstallLink {
+	/// `github` or `discord`. A string rather than [`InstallKind`], so that a
+	/// kind added upstream cannot make the whole document unreadable.
+	#[serde(default)]
+	pub kind: String,
+	#[serde(default)]
+	pub url: String,
 }
 
 impl Install {
