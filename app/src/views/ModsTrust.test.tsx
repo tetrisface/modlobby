@@ -52,7 +52,14 @@ function saved(): Settings['mods'] {
 		([command]) => command === 'update_settings',
 	)
 	const last = calls.at(-1)?.[1] as { settings: Settings } | undefined
-	return last?.settings.mods ?? { trusted: [], perCommit: false, openGames: [] }
+	return (
+		last?.settings.mods ?? {
+			trusted: [],
+			perCommit: false,
+			sandboxBar: false,
+			openGames: [],
+		}
+	)
 }
 
 function withTrust() {
@@ -64,6 +71,7 @@ function withTrust() {
 				{ repo: 'dev/tiny', commit: SHA, sandboxed: false, since: SINCE },
 			],
 			perCommit: false,
+			sandboxBar: false,
 			openGames: [],
 		},
 	})
@@ -92,6 +100,7 @@ describe('the mods section', () => {
 			mods: {
 				trusted: [],
 				perCommit: false,
+				sandboxBar: false,
 				openGames: [
 					{
 						game: 'mechcommander: legacy',

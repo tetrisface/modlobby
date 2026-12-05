@@ -14,6 +14,8 @@ pub struct Trust {
 	pub trusted: Vec<Trusted>,
 	/// Whether a repository's trust covers one commit at a time.
 	pub per_commit: bool,
+	/// Whether BAR runs in the sandbox too.
+	pub sandbox_bar: bool,
 	/// Games other than BAR the player runs outside the sandbox, by key.
 	pub open_games: std::collections::BTreeSet<String>,
 }

@@ -123,6 +123,7 @@ fn trust_of(mods: &settings::model::Mods) -> lobby_runtime::trust::Trust {
 			})
 			.collect(),
 		per_commit: mods.per_commit,
+		sandbox_bar: mods.sandbox_bar,
 		open_games: mods
 			.open_games
 			.iter()

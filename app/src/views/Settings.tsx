@@ -885,7 +885,7 @@ export function blankSettings(): Settings {
 		$schema: null,
 		lan: { enabled: false },
 		games: { overrides: [] },
-		mods: { trusted: [], perCommit: false, openGames: [] },
+		mods: { trusted: [], perCommit: false, sandboxBar: false, openGames: [] },
 		servers: [],
 		account: { rememberPassword: false, autoLogin: false },
 		connection: { idleDisconnectMinutes: 60 },

@@ -69,6 +69,7 @@
       "default": {
         "openGames": [],
         "perCommit": false,
+        "sandboxBar": false,
         "trusted": []
       }
     },
@@ -547,6 +548,11 @@
         },
         "perCommit": {
           "description": "Whether trust is given per commit: a repository you allowed asks\nagain at each new commit. Off, any commit on its default branch.",
+          "type": "boolean",
+          "default": false
+        },
+        "sandboxBar": {
+          "description": "Whether BAR runs in the sandbox too. It keeps its settings, replays\nand widgets where they are either way.",
           "type": "boolean",
           "default": false
         },

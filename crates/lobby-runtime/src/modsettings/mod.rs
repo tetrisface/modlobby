@@ -627,6 +627,25 @@ pub fn fold_in(
 	Ok(written)
 }
 
+/// The engine keys a sandboxed BAR game changed in its settings copy --
+/// `after` against the `before` it was given -- set into the player's own
+/// `own` file, as an open game would have written them. Never a key the
+/// sandbox pins or one that points at files. How many were written; with
+/// none, `own` is left as it is.
+pub fn write_back(before: &str, after: &str, own: &Path) -> io::Result<usize> {
+	let changed = engine_changes(before, after);
+	if changed.is_empty() {
+		return Ok(0);
+	}
+	let keys: Vec<(&str, &str)> = changed
+		.iter()
+		.map(|change| (change.key.as_str(), change.after.as_str()))
+		.collect();
+	let theirs = std::fs::read_to_string(own).unwrap_or_default();
+	std::fs::write(own, recoil::window_mode::set_keys(&theirs, &keys))?;
+	Ok(keys.len())
+}
+
 /// Forgets the set: nothing is left to show, and its next game starts from
 /// the player's own settings.
 pub fn discard(capture: &Capture) -> io::Result<()> {
@@ -783,6 +802,31 @@ mod tests {
 		let path = dir.join(rel);
 		std::fs::create_dir_all(path.parent().unwrap()).unwrap();
 		std::fs::write(path, text).unwrap();
+	}
+
+	#[test]
+	fn write_back_sets_only_changed_keys() {
+		let dir = tempfile::tempdir().unwrap();
+		let own = dir.path().join("springsettings.cfg");
+		std::fs::write(&own, "B = 5\n").unwrap();
+		let written = write_back("A = 1\nB = 2\n", "A = 1\nB = 3\nC = 4\n", &own).unwrap();
+		assert_eq!(written, 2);
+		let text = std::fs::read_to_string(&own).unwrap();
+		assert!(text.contains("B = 3"), "{text}");
+		assert!(text.contains("C = 4"), "{text}");
+		assert!(!text.contains("A = "), "{text}");
+		assert!(!text.contains("B = 5"), "{text}");
+	}
+
+	#[test]
+	fn an_unchanged_copy_writes_nothing() {
+		let dir = tempfile::tempdir().unwrap();
+		let own = dir.path().join("springsettings.cfg");
+		assert_eq!(write_back("A = 1\n", "A = 1\n", &own).unwrap(), 0);
+		assert!(!own.exists(), "no file made for nothing");
+		std::fs::write(&own, "Z = 9\n").unwrap();
+		assert_eq!(write_back("A = 1\n", "A = 1\n", &own).unwrap(), 0);
+		assert_eq!(std::fs::read_to_string(&own).unwrap(), "Z = 9\n");
 	}
 
 	#[test]

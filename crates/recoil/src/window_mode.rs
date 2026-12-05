@@ -230,6 +230,18 @@ pub fn config_text_over(theirs: &str, extra: &[(&str, &str)]) -> String {
 	set_keys(theirs, &keys)
 }
 
+/// The player's settings as an open launch resolves them, flattened into one
+/// file for `--config`, with the borderless keys pinned only when the
+/// overlay needs them, as an open launch would: what a sandboxed BAR runs
+/// on, since a confined engine reads nothing but that one file.
+pub fn settings_copy(data_dirs: &[&Path], engine_version: &str, borderless: bool) -> String {
+	let theirs = flattened(data_dirs, engine_version);
+	if !borderless {
+		return theirs;
+	}
+	set_keys(&theirs, &pinned(&theirs))
+}
+
 /// Where modlobby keeps the config it launches with, and what seeded it.
 fn ours(config_dir: &Path) -> (PathBuf, PathBuf) {
 	(
@@ -277,6 +289,25 @@ mod tests {
 
 	fn dir() -> tempfile::TempDir {
 		tempfile::tempdir().unwrap()
+	}
+
+	#[test]
+	fn a_copy_pins_borderless_only_when_asked() {
+		let home = dir();
+		std::fs::write(
+			home.path().join("springsettings.cfg"),
+			"Fullscreen = 1\nXResolution = 2560\n",
+		)
+		.unwrap();
+		let dirs = [home.path()];
+		let plain = settings_copy(&dirs, "2026.07.03", false);
+		assert!(plain.contains("Fullscreen = 1"), "{plain}");
+		assert!(plain.contains("XResolution = 2560"), "{plain}");
+		assert!(!plain.contains("WindowBorderless"), "{plain}");
+		let borderless = settings_copy(&dirs, "2026.07.03", true);
+		assert!(borderless.contains("Fullscreen = 0"), "{borderless}");
+		assert!(borderless.contains("WindowBorderless = 1"), "{borderless}");
+		assert!(borderless.contains("XResolution = 2560"), "{borderless}");
 	}
 
 	#[test]

@@ -1514,6 +1514,24 @@ struct EngineRun {
 	write: PathBuf,
 	snapshot: Option<PathBuf>,
 	set: Option<(crate::modsettings::ModSet, crate::mods::ModsLayout)>,
+	home: Option<launch::HomeCopy>,
+}
+
+/// What a sandboxed BAR game changed in its settings copy, written into the
+/// player's own `springsettings.cfg`, and the sandbox's mark taken away so
+/// an open game after it is not told it is in the sandbox.
+fn home_back(run: &EngineRun) -> std::io::Result<usize> {
+	let Some(home) = &run.home else {
+		return Ok(0);
+	};
+	let _ = std::fs::remove_file(run.write.join(crate::mods::CONFINED_MARK));
+	let (Ok(before), Ok(after)) = (
+		std::fs::read_to_string(&home.before),
+		std::fs::read_to_string(&home.copy),
+	) else {
+		return Ok(0);
+	};
+	crate::modsettings::write_back(&before, &after, &run.write.join("springsettings.cfg"))
 }
 
 /// What a modded game left of the player's settings, kept with its set for
@@ -2329,11 +2347,13 @@ impl Runtime {
 		// Another game runs in the sandbox, kept like a set of mods; BAR, or
 		// any game where there is no sandbox, runs as it always has.
 		let game_is = crate::games::game_is(&self.bar_check, &skirmish.game, &dirs).await;
+		let sandbox = self.confinement.unavailable().is_none();
 		let how = match &game_is {
-			GameIs::Other { .. }
-				if self.confinement.unavailable().is_none() && !outside(&self.trust, &game_is) =>
-			{
+			GameIs::Other { .. } if sandbox && !outside(&self.trust, &game_is) => {
 				LaunchHow::Confined(sandbox::Network::None)
+			}
+			GameIs::Bar if sandbox && self.trust.sandbox_bar => {
+				LaunchHow::Home(sandbox::Network::None)
 			}
 			_ => LaunchHow::Open,
 		};
@@ -2499,7 +2519,14 @@ impl Runtime {
 			.unwrap_or_default();
 		let game_is = crate::games::game_is(&self.bar_check, &game_name, &dirs).await;
 		let other = game_is != GameIs::Bar && !outside(&self.trust, &game_is);
-		let confined = modded || (other && self.confinement.unavailable().is_none());
+		let sandbox = self.confinement.unavailable().is_none();
+		let how = if modded || (other && sandbox) {
+			LaunchHow::Confined(sandbox::Network::None)
+		} else if game_is == GameIs::Bar && sandbox && self.trust.sandbox_bar {
+			LaunchHow::Home(sandbox::Network::None)
+		} else {
+			LaunchHow::Open
+		};
 		let launched = launch::spawn(
 			&dirs,
 			&version,
@@ -2508,12 +2535,7 @@ impl Runtime {
 			self.menu_archive.clone(),
 			&self.launch_files,
 			self.launch_mode(
-				if confined {
-					LaunchHow::Confined(sandbox::Network::None)
-				} else {
-					LaunchHow::Open
-				},
-				&mods,
+				how, &mods,
 				// A replay keeps no settings: it has no set to keep them under.
 				None,
 			),
@@ -2537,6 +2559,7 @@ impl Runtime {
 			write,
 			snapshot: launched.snapshot,
 			set,
+			home: launched.home,
 		});
 		if let Some(config) = launched.config {
 			self.batcher.push(Delta::Notice {
@@ -4592,6 +4615,7 @@ impl Runtime {
 				builds,
 				&game_is,
 				outside(&self.trust, &game_is),
+				self.trust.sandbox_bar,
 				crate::games::addr_of(&game.view.ip),
 			);
 			let set = match &game_is {
@@ -4603,7 +4627,7 @@ impl Runtime {
 			// Where no sandbox can hold it, another game with no mods runs as
 			// every game did before games were told apart; mods are refused
 			// before the server is told we are in game.
-			if matches!(how, LaunchHow::Confined(_))
+			if matches!(how, LaunchHow::Confined(_) | LaunchHow::Home(_))
 				&& let Some(reason) = self.confinement.unavailable()
 			{
 				if modded {
@@ -4686,15 +4710,26 @@ impl Runtime {
 		mods: &'a crate::mods::ModsLayout,
 		set: Option<crate::modsettings::ModSet>,
 	) -> launch::Mode<'a> {
-		let network = match how {
-			LaunchHow::Open => return launch::Mode::Open,
-			LaunchHow::Trusted(builds) => return launch::Mode::Trusted { mods, builds },
-			LaunchHow::Confined(network) => network,
-		};
 		let state = self
 			.state_dir
 			.clone()
 			.unwrap_or_else(|| std::env::temp_dir().join("modlobby"));
+		let network = match how {
+			LaunchHow::Open => return launch::Mode::Open,
+			LaunchHow::Trusted(builds) => return launch::Mode::Trusted { mods, builds },
+			LaunchHow::Home(network) => {
+				return launch::Mode::Home(launch::Home {
+					confinement: Arc::clone(&self.confinement),
+					mods,
+					network,
+					self_exe: sandbox::probe_exe(),
+					probe_cache: state.join("sandbox-probe.json"),
+					grants_file: state.join("sandbox-grants.json"),
+					before: state.join("sandbox-settings.before.cfg"),
+				});
+			}
+			LaunchHow::Confined(network) => network,
+		};
 		launch::Mode::Confined {
 			confinement: Arc::clone(&self.confinement),
 			mods,
@@ -4749,6 +4784,16 @@ impl Runtime {
 				}
 				Err(err) => tracing::warn!(%err, "the modded game's settings were not kept"),
 				Ok(_) => {}
+			}
+		}
+		if let Some(run) = self.engine_run.clone().filter(|run| run.home.is_some()) {
+			match tokio::task::spawn_blocking(move || home_back(&run)).await {
+				Ok(Ok(0)) => {}
+				Ok(Ok(written)) => tracing::info!(written, "BAR's sandboxed settings written back"),
+				Ok(Err(err)) => {
+					tracing::warn!(%err, "BAR's sandboxed settings were not written back")
+				}
+				Err(err) => tracing::warn!(%err, "BAR's sandboxed settings were not written back"),
 			}
 		}
 		self.check_player_files();
@@ -5328,6 +5373,8 @@ enum LaunchHow {
 	/// With the lobby's builds, every one trusted outside the sandbox.
 	Trusted(Vec<PathBuf>),
 	Confined(sandbox::Network),
+	/// BAR in the sandbox, by the player's choice, writing its own files.
+	Home(sandbox::Network),
 }
 
 /// The launch a room calls for. BAR with no mods runs open, and so does
@@ -5343,10 +5390,14 @@ fn how_to_launch(
 	builds: Vec<PathBuf>,
 	game: &GameIs,
 	outside: bool,
+	sandbox_bar: bool,
 	addr: Addr,
 ) -> LaunchHow {
 	if addr == Addr::Loopback && !modded {
 		return LaunchHow::Open;
+	}
+	if *game == GameIs::Bar && !modded && sandbox_bar {
+		return LaunchHow::Home(network_to(addr));
 	}
 	let trusted_game = *game == GameIs::Bar || outside;
 	if trusted_game && !modded {
@@ -5355,10 +5406,15 @@ fn how_to_launch(
 	if trusted_game && trust::launch_open(standings) {
 		return LaunchHow::Trusted(builds);
 	}
-	LaunchHow::Confined(match addr {
+	LaunchHow::Confined(network_to(addr))
+}
+
+/// The network a sandboxed game needs to reach a server at `addr`.
+fn network_to(addr: Addr) -> sandbox::Network {
+	match addr {
 		Addr::Private => sandbox::Network::Private,
 		Addr::Public | Addr::Loopback => sandbox::Network::Outbound,
-	})
+	}
 }
 
 /// What a failed start is: for another game the sandbox held, a refusal
@@ -7992,6 +8048,7 @@ mod tests {
 				build(),
 				&GameIs::Bar,
 				false,
+				false,
 				Addr::Public
 			),
 			LaunchHow::Confined(sandbox::Network::Outbound)
@@ -8002,6 +8059,7 @@ mod tests {
 				true,
 				build(),
 				&GameIs::Bar,
+				false,
 				false,
 				Addr::Public
 			),
@@ -8014,6 +8072,7 @@ mod tests {
 				build(),
 				&GameIs::Bar,
 				false,
+				false,
 				Addr::Public
 			),
 			LaunchHow::Confined(sandbox::Network::Outbound)
@@ -8025,12 +8084,21 @@ mod tests {
 				build(),
 				&GameIs::Bar,
 				false,
+				false,
 				Addr::Public
 			),
 			LaunchHow::Confined(sandbox::Network::Outbound)
 		);
 		assert_eq!(
-			how_to_launch(&[], false, Vec::new(), &GameIs::Bar, false, Addr::Public),
+			how_to_launch(
+				&[],
+				false,
+				Vec::new(),
+				&GameIs::Bar,
+				false,
+				false,
+				Addr::Public
+			),
 			LaunchHow::Open
 		);
 	}
@@ -8074,9 +8142,61 @@ mod tests {
 	}
 
 	#[test]
+	fn bar_with_the_switch_runs_home() {
+		assert_eq!(
+			how_to_launch(
+				&[],
+				false,
+				Vec::new(),
+				&GameIs::Bar,
+				false,
+				true,
+				Addr::Public
+			),
+			LaunchHow::Home(sandbox::Network::Outbound)
+		);
+		assert_eq!(
+			how_to_launch(
+				&[],
+				false,
+				Vec::new(),
+				&GameIs::Bar,
+				false,
+				true,
+				Addr::Private
+			),
+			LaunchHow::Home(sandbox::Network::Private)
+		);
+	}
+
+	#[test]
+	fn bar_on_loopback_stays_open() {
+		assert_eq!(
+			how_to_launch(
+				&[],
+				false,
+				Vec::new(),
+				&GameIs::Bar,
+				false,
+				true,
+				Addr::Loopback
+			),
+			LaunchHow::Open
+		);
+	}
+
+	#[test]
 	fn bar_without_mods_runs_open() {
 		assert_eq!(
-			how_to_launch(&[], false, Vec::new(), &GameIs::Bar, false, Addr::Private),
+			how_to_launch(
+				&[],
+				false,
+				Vec::new(),
+				&GameIs::Bar,
+				false,
+				false,
+				Addr::Private
+			),
 			LaunchHow::Open
 		);
 	}
@@ -8084,7 +8204,7 @@ mod tests {
 	#[test]
 	fn another_game_runs_confined() {
 		assert_eq!(
-			how_to_launch(&[], false, Vec::new(), &mcl(), false, Addr::Public),
+			how_to_launch(&[], false, Vec::new(), &mcl(), false, false, Addr::Public),
 			LaunchHow::Confined(sandbox::Network::Outbound)
 		);
 	}
@@ -8092,7 +8212,7 @@ mod tests {
 	#[test]
 	fn another_game_on_a_lan_gets_the_private_network() {
 		assert_eq!(
-			how_to_launch(&[], false, Vec::new(), &mcl(), false, Addr::Private),
+			how_to_launch(&[], false, Vec::new(), &mcl(), false, false, Addr::Private),
 			LaunchHow::Confined(sandbox::Network::Private)
 		);
 	}
@@ -8100,7 +8220,7 @@ mod tests {
 	#[test]
 	fn a_loopback_lobby_runs_open() {
 		assert_eq!(
-			how_to_launch(&[], false, Vec::new(), &mcl(), false, Addr::Loopback),
+			how_to_launch(&[], false, Vec::new(), &mcl(), false, false, Addr::Loopback),
 			LaunchHow::Open
 		);
 	}
@@ -8120,6 +8240,7 @@ mod tests {
 				build(),
 				&mcl(),
 				false,
+				false,
 				Addr::Public
 			),
 			LaunchHow::Confined(sandbox::Network::Outbound)
@@ -8131,12 +8252,13 @@ mod tests {
 				build(),
 				&mcl(),
 				true,
+				false,
 				Addr::Public
 			),
 			LaunchHow::Trusted(build())
 		);
 		assert_eq!(
-			how_to_launch(&[], false, Vec::new(), &mcl(), true, Addr::Public),
+			how_to_launch(&[], false, Vec::new(), &mcl(), true, false, Addr::Public),
 			LaunchHow::Open
 		);
 	}
@@ -8343,6 +8465,7 @@ mod tests {
 			write: data.clone(),
 			snapshot: None,
 			set: Some((set.clone(), mods.clone())),
+			home: None,
 		};
 		let capture = capture_at_exit(&run, "2026-10-22T10:00:00Z")
 			.expect("a modded run keeps its settings")
@@ -8356,6 +8479,7 @@ mod tests {
 			write: data,
 			snapshot: None,
 			set: None,
+			home: None,
 		};
 		assert!(capture_at_exit(&open, "2026-10-22T10:00:00Z").is_none());
 	}

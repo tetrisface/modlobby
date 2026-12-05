@@ -127,6 +127,9 @@ pub struct Mods {
 	/// Whether trust is given per commit: a repository you allowed asks
 	/// again at each new commit. Off, any commit on its default branch.
 	pub per_commit: bool,
+	/// Whether BAR runs in the sandbox too. It keeps its settings, replays
+	/// and widgets where they are either way.
+	pub sandbox_bar: bool,
 	/// Games other than BAR that run outside the sandbox, with your own
 	/// rights: for a game the sandbox refuses or breaks.
 	#[serde(deserialize_with = "lenient_list")]

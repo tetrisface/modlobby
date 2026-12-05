@@ -18,6 +18,11 @@ export type Mods = {
 	 */
 	perCommit: boolean
 	/**
+	 * Whether BAR runs in the sandbox too. It keeps its settings, replays
+	 * and widgets where they are either way.
+	 */
+	sandboxBar: boolean
+	/**
 	 * Games other than BAR that run outside the sandbox, with your own
 	 * rights: for a game the sandbox refuses or breaks.
 	 */
