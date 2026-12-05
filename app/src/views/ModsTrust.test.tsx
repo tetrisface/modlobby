@@ -198,6 +198,33 @@ describe('the mods section', () => {
 		)
 	})
 
+	test('the BAR switch saves mods.sandboxBar', async () => {
+		setSandboxReason(null)
+		const { container } = open()
+		const box = [
+			...section(container).querySelectorAll<HTMLInputElement>(
+				'input[type="checkbox"]',
+			),
+		].find((input) =>
+			input.parentElement?.textContent?.includes('Run BAR in the sandbox too'),
+		)!
+		expect(section(container).textContent).toContain(
+			"BAR keeps its settings, replays and widgets where they are. Paste into chat and BAR's restart after some options changes do not work inside.",
+		)
+		fireEvent.click(box)
+		await vi.waitFor(() => expect(saved().sandboxBar).toBe(true), {
+			timeout: 3000,
+		})
+	})
+
+	test('the BAR switch is not offered where there is no sandbox', async () => {
+		setSandboxReason('this is an X11 session')
+		const { container } = open()
+		expect(section(container).textContent).not.toContain(
+			'Run BAR in the sandbox too',
+		)
+	})
+
 	test('the per-commit switch sets mods.perCommit', async () => {
 		const { container } = open()
 		const box = [

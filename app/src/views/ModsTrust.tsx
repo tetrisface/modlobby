@@ -51,6 +51,25 @@ export function ModsTrustRows(props: {
 					</Row>
 				)}
 			</Show>
+			<Show when={sandboxReason() === null}>
+				<Row>
+					<label class='row'>
+						<input
+							type='checkbox'
+							checked={props.draft.mods.sandboxBar}
+							onChange={(e) =>
+								props.setDraft('mods', 'sandboxBar', e.currentTarget.checked)
+							}
+						/>
+						Run BAR in the sandbox too
+					</label>
+					<p class='muted'>
+						BAR keeps its settings, replays and widgets where they are. Paste
+						into chat and BAR's restart after some options changes do not work
+						inside.
+					</p>
+				</Row>
+			</Show>
 			<For each={props.draft.mods.openGames}>
 				{(entry, index) => (
 					<Row>
