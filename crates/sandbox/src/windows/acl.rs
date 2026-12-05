@@ -4,8 +4,8 @@ use std::path::Path;
 
 use windows::Win32::Foundation::{HLOCAL, LocalFree};
 use windows::Win32::Security::Authorization::{
-	EXPLICIT_ACCESS_W, GRANT_ACCESS, GetNamedSecurityInfoW, NO_MULTIPLE_TRUSTEE, REVOKE_ACCESS,
-	SE_FILE_OBJECT, SetEntriesInAclW, SetNamedSecurityInfoW, TRUSTEE_IS_SID,
+	DENY_ACCESS, EXPLICIT_ACCESS_W, GRANT_ACCESS, GetNamedSecurityInfoW, NO_MULTIPLE_TRUSTEE,
+	REVOKE_ACCESS, SE_FILE_OBJECT, SetEntriesInAclW, SetNamedSecurityInfoW, TRUSTEE_IS_SID,
 	TRUSTEE_IS_WELL_KNOWN_GROUP, TRUSTEE_W,
 };
 use windows::Win32::Security::{
@@ -43,6 +43,31 @@ pub(crate) fn grant(path: &Path, sid: PSID, access: u32, inherit: bool) -> Resul
 		} else {
 			NO_INHERITANCE
 		},
+		Trustee: trustee(sid),
+	};
+	apply(path, entry)
+}
+
+/// Every way to change a file or directory -- its data, attributes,
+/// permissions, owner, and deleting it or what is in it -- but neither
+/// `READ_CONTROL` nor `SYNCHRONIZE`, which reading and running take too.
+pub(crate) const WRITE: u32 = 0x0000_0002 // FILE_WRITE_DATA / FILE_ADD_FILE
+	| 0x0000_0004 // FILE_APPEND_DATA / FILE_ADD_SUBDIRECTORY
+	| 0x0000_0010 // FILE_WRITE_EA
+	| 0x0000_0040 // FILE_DELETE_CHILD
+	| 0x0000_0100 // FILE_WRITE_ATTRIBUTES
+	| 0x0001_0000 // DELETE
+	| 0x0004_0000 // WRITE_DAC
+	| 0x0008_0000; // WRITE_OWNER
+
+/// Denies `sid` [`WRITE`] on `path` and everything under it. An explicit
+/// deny is checked before any grant inherited from above, so a place
+/// inside the write directory stays read-only.
+pub(crate) fn deny_write(path: &Path, sid: PSID) -> Result<(), String> {
+	let entry = EXPLICIT_ACCESS_W {
+		grfAccessPermissions: WRITE,
+		grfAccessMode: DENY_ACCESS,
+		grfInheritance: SUB_CONTAINERS_AND_OBJECTS_INHERIT,
 		Trustee: trustee(sid),
 	};
 	apply(path, entry)
@@ -134,6 +159,28 @@ mod tests {
 			LocalFree(Some(HLOCAL(descriptor.0)));
 			rights
 		}
+	}
+
+	#[test]
+	fn deny_write_wins_over_an_inherited_grant() {
+		let sid = super::super::sid::Sid::profile(super::super::PROFILE).unwrap();
+		let dir = tempfile::tempdir().unwrap();
+		let write = dir.path().join("data");
+		let engine = write.join("engine");
+		std::fs::create_dir_all(engine.join("2026.09")).unwrap();
+		grant(&write, sid.as_psid(), ALL, true).unwrap();
+		deny_write(&engine, sid.as_psid()).unwrap();
+		const FILE_WRITE_DATA: u32 = 0x2;
+		let inside = engine.join("2026.09");
+		assert_eq!(effective(&inside, sid.as_psid()) & FILE_WRITE_DATA, 0);
+		assert_eq!(effective(&inside, sid.as_psid()) & READ, READ, "still read");
+		assert_eq!(
+			effective(&write, sid.as_psid()) & FILE_WRITE_DATA,
+			FILE_WRITE_DATA,
+			"the rest stays writable"
+		);
+		revoke(&engine, sid.as_psid()).unwrap();
+		revoke(&write, sid.as_psid()).unwrap();
 	}
 
 	#[test]

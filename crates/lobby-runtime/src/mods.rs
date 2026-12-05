@@ -445,6 +445,7 @@ pub fn policy(
 		exe_dirs,
 		roots,
 		write: mods.write.clone(),
+		read_only: Vec::new(),
 		network,
 		env: scrubbed_env(std::env::vars_os()),
 		grants_file,

@@ -55,6 +55,9 @@ impl AppContainer {
 					.iter()
 					.find(|(planned, _, _)| planned == path)
 					.expect("a wanted path is a planned one");
+				if *access == DENY_WRITE {
+					return acl::deny_write(path, sid);
+				}
 				acl::grant(path, sid, *access, *inherit)
 			},
 			|path| {
@@ -96,8 +99,18 @@ fn plan(policy: &Policy) -> Vec<(PathBuf, u32, bool)> {
 		}
 	}
 	plan.push((policy.write.clone(), acl::ALL, true));
+	plan.extend(
+		policy
+			.read_only
+			.iter()
+			.map(|place| (place.clone(), DENY_WRITE, true)),
+	);
 	plan
 }
+
+/// A planned entry that denies writing rather than granting: no grant asks
+/// for no access at all.
+const DENY_WRITE: u32 = 0;
 
 /// The directories that links in `dir` lead to, and links one level into
 /// an archive directory (`*.sdd`) under it: the BAR launcher's dev mode
@@ -344,6 +357,7 @@ mod tests {
 				subdirs: vec![games.clone()],
 			}],
 			write: dir.path().join("mods"),
+			read_only: Vec::new(),
 			network: Network::None,
 			env: Vec::new(),
 			grants_file: dir.path().join("grants.json"),
@@ -387,6 +401,7 @@ mod tests {
 				subdirs: vec![root.join("games")],
 			}],
 			write: dir.path().join("mods"),
+			read_only: Vec::new(),
 			network: Network::None,
 			env: Vec::new(),
 			grants_file: dir.path().join("grants.json"),
@@ -446,6 +461,7 @@ mod tests {
 				subdirs: vec![games.clone()],
 			}],
 			write: dir.path().join("mods"),
+			read_only: Vec::new(),
 			network: Network::None,
 			env: Vec::new(),
 			grants_file: dir.path().join("grants.json"),

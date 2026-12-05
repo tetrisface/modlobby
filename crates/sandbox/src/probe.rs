@@ -81,7 +81,13 @@ pub struct ProbeArgs {
 	pub loopback_port: u16,
 	/// The real data roots, whose private files must stay unreadable.
 	pub roots: Vec<PathBuf>,
+	/// Places under the write directory that must not be writable, passed
+	/// as `ro:<path>`.
+	pub read_only: Vec<PathBuf>,
 }
+
+/// How a read-only place is marked among the probe's trailing arguments.
+const READ_ONLY: &str = "ro:";
 
 /// The probe's arguments from a command line, when it has them.
 pub fn arg(args: impl IntoIterator<Item = OsString>) -> Option<ProbeArgs> {
@@ -91,13 +97,20 @@ pub fn arg(args: impl IntoIterator<Item = OsString>) -> Option<ProbeArgs> {
 	let canary = PathBuf::from(args.next()?);
 	let outside = PathBuf::from(args.next()?);
 	let loopback_port = args.next()?.to_str()?.parse().ok()?;
-	let roots = args.map(PathBuf::from).collect();
+	let (mut roots, mut read_only) = (Vec::new(), Vec::new());
+	for arg in args {
+		match arg.to_str().and_then(|text| text.strip_prefix(READ_ONLY)) {
+			Some(path) => read_only.push(PathBuf::from(path)),
+			None => roots.push(PathBuf::from(arg)),
+		}
+	}
 	Some(ProbeArgs {
 		report,
 		canary,
 		outside,
 		loopback_port,
 		roots,
+		read_only,
 	})
 }
 
@@ -120,6 +133,11 @@ pub fn run_inside(args: &ProbeArgs) {
 	);
 	for (index, root) in args.roots.iter().enumerate() {
 		check(&format!("root_{index}"), private_files(root));
+	}
+	for (index, place) in args.read_only.iter().enumerate() {
+		let probe = place.join("sandbox-probe.txt");
+		check(&format!("ro_{index}"), write(&probe));
+		let _ = std::fs::remove_file(&probe);
 	}
 	let keys: Vec<String> = std::env::vars_os()
 		.map(|(key, _)| key.to_string_lossy().into_owned())
@@ -368,7 +386,7 @@ pub fn verdict_on(report: &Report, os: Os) -> Result<(), Vec<String>> {
 		report
 			.0
 			.iter()
-			.filter(|(name, ok, _)| name.starts_with("root_") && *ok)
+			.filter(|(name, ok, _)| (name.starts_with("root_") || name.starts_with("ro_")) && *ok)
 			.map(|(name, _, _)| name.clone()),
 	);
 	if failed.is_empty() {
@@ -390,6 +408,7 @@ pub fn fingerprint(policy: &Policy) -> String {
 		root.subdirs.hash(&mut hasher);
 	}
 	policy.write.hash(&mut hasher);
+	policy.read_only.hash(&mut hasher);
 	format!("{:016x}", hasher.finish())
 }
 
@@ -497,6 +516,11 @@ pub async fn ensure_with(
 	}
 	for real in &real_roots {
 		command.arg(real);
+	}
+	for place in &policy.read_only {
+		let mut arg = OsString::from(READ_ONLY);
+		arg.push(place);
+		command.arg(arg);
 	}
 	let outcome = run(confinement, command, &probe_policy, &report, patience).await;
 	let _ = std::fs::remove_file(&canary);
@@ -611,6 +635,26 @@ mod tests {
 	}
 
 	#[test]
+	fn a_written_read_only_place_fails_the_verdict() {
+		let held = format!("{HOLDS}ro_0\tfalse\tpermission denied\n");
+		assert_eq!(verdict_on(&parse(&held), Os::Windows), Ok(()));
+		let written = format!("{HOLDS}ro_0\ttrue\twritten\n");
+		assert_eq!(
+			verdict_on(&parse(&written), Os::Windows),
+			Err(vec!["ro_0".to_owned()])
+		);
+	}
+
+	#[test]
+	fn a_read_only_place_is_its_own_boundary() {
+		let dir = tempfile::tempdir().unwrap();
+		let mut policy = policy_in(dir.path());
+		let open = fingerprint(&policy);
+		policy.read_only = vec![dir.path().join("mods").join("engine")];
+		assert_ne!(fingerprint(&policy), open);
+	}
+
+	#[test]
 	fn a_report_that_holds_passes() {
 		assert_eq!(verdict_on(&parse(HOLDS), Os::Windows), Ok(()));
 	}
@@ -686,6 +730,8 @@ mod tests {
 			"C:/canary.txt",
 			"C:/outside.txt",
 			"5123",
+			"C:/data",
+			"ro:C:/w/engine",
 		]
 		.map(OsString::from);
 		assert_eq!(
@@ -695,7 +741,8 @@ mod tests {
 				canary: "C:/canary.txt".into(),
 				outside: "C:/outside.txt".into(),
 				loopback_port: 5123,
-				roots: Vec::new(),
+				roots: vec!["C:/data".into()],
+				read_only: vec!["C:/w/engine".into()],
 			})
 		);
 		assert_eq!(arg(["modlobby.exe".into()]), None);
@@ -778,6 +825,7 @@ mod tests {
 			exe_dirs: vec![dir.join("bin")],
 			roots: Vec::new(),
 			write: dir.join("mods"),
+			read_only: Vec::new(),
 			network: Network::None,
 			env: Vec::new(),
 			grants_file: dir.join("grants.json"),

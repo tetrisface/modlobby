@@ -89,6 +89,7 @@ fn the_helper_restricts_what_it_becomes() {
 			read: vec!["/etc".into(), "/proc".into(), "/dev".into()],
 			exec: vec!["/usr".into()],
 			write: vec![inside.clone(), "/dev/null".into()],
+			read_only: Vec::new(),
 			online: true,
 		}))
 		.args(["--", "/bin/sh", "-c", &script])

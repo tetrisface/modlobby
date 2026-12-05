@@ -115,6 +115,9 @@ pub struct Policy {
 	pub roots: Vec<Root>,
 	/// The one directory it may write.
 	pub write: PathBuf,
+	/// Places under `write` it may only read: what is run later outside the
+	/// sandbox, which a game must not be able to replace.
+	pub read_only: Vec<PathBuf>,
 	pub network: Network,
 	/// Its whole environment, already scrubbed.
 	pub env: Vec<(OsString, OsString)>,

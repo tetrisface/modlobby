@@ -22,6 +22,7 @@ async fn the_real_container_holds_on_this_machine() {
 		exe_dirs: vec![bin],
 		roots: Vec::new(),
 		write,
+		read_only: Vec::new(),
 		network: Network::None,
 		env: sandbox::scrubbed_env(std::env::vars_os()),
 		grants_file: dir.path().join("grants.json"),
