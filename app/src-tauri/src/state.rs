@@ -332,6 +332,27 @@ impl App {
 		.await
 	}
 
+	/// Whether `name`, as the engine finds it in `dirs`, is BAR, for the
+	/// runtime's `games::BarCheck`: the package the engine would load, held to
+	/// BAR's rapid index, or to the copy of it on disk when the index cannot
+	/// be fetched. `None` when neither can say: the game is then another game.
+	pub async fn is_bar(&self, name: &str, dirs: content::DataDirs) -> Option<bool> {
+		let library = content::Library::new(dirs);
+		let Some(md5) = library.package_of(name) else {
+			// Not a rapid package, or one a file under `games/` shadows:
+			// nothing BAR published can vouch for what the engine loads.
+			return Some(false);
+		};
+		match self.rapid.is_bars(name, &md5).await {
+			Ok(answer) => Some(answer),
+			Err(err) => {
+				tracing::warn!(%err, "BAR's rapid index: not asked; trying the copy on disk");
+				let host = self.rapid.bars_host()?;
+				library.listed_under(&host, name, &md5).then_some(true)
+			}
+		}
+	}
+
 	/// A game from outside the room's rapid (`content::sources`), for the
 	/// runtime's [`lobby_runtime::GameSources`]. Before rapid only the
 	/// player's overrides answer; after it, modlobby's list and then the hub,

@@ -740,6 +740,7 @@ enum Command {
 	SetFromHost(FromHost),
 	/// Where a game comes from when it is not the room's rapid's.
 	SetGameSources(GameSources),
+	SetBarCheck(crate::games::BarCheck),
 	/// The disk changed under us — an engine was installed — so the room's
 	/// content is worth asking about again.
 	RecheckContent,
@@ -1414,6 +1415,11 @@ impl Client {
 		self.send(Command::SetGameSources(sources)).await
 	}
 
+	/// Who says whether a game is BAR; see [`crate::games::BarCheck`].
+	pub async fn set_bar_check(&self, check: crate::games::BarCheck) -> Result<(), ClientError> {
+		self.send(Command::SetBarCheck(check)).await
+	}
+
 	/// Points the content check at a data directory; `None` uses the launcher's.
 	pub async fn set_data_dir(&self, data_dir: Option<PathBuf>) -> Result<(), ClientError> {
 		self.send(Command::SetDataDir(data_dir)).await
@@ -1650,6 +1656,7 @@ struct Runtime {
 	from_host: FromHost,
 	on_adopt: Option<OnAdopt>,
 	game_sources: GameSources,
+	bar_check: crate::games::BarCheck,
 	/// Where to put a config that gets the game borderless, when the user's
 	/// own would not let the overlay cover it. `None` leaves their settings
 	/// entirely alone, which is also what happens when they already work.
@@ -2254,6 +2261,7 @@ impl Runtime {
 			from_host: no_host(),
 			on_adopt: None,
 			game_sources: rapid_only(),
+			bar_check: crate::games::no_bar_check(),
 			engine_run: None,
 			overlay_config_dir: None,
 			menu_archive: None,
@@ -3849,6 +3857,7 @@ impl Runtime {
 			Command::SetMapSearch(search) => self.map_search = search,
 			Command::SetFromHost(from_host) => self.from_host = from_host,
 			Command::SetGameSources(sources) => self.game_sources = sources,
+			Command::SetBarCheck(check) => self.bar_check = check,
 			Command::SetDataDir(data_dir) => {
 				// Told on every save of the settings, of which most change
 				// something else: the scan below is too slow to repeat for
