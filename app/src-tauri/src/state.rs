@@ -334,8 +334,9 @@ impl App {
 
 	/// Whether `name`, as the engine finds it in `dirs`, is BAR, for the
 	/// runtime's `games::BarCheck`: the package the engine would load, held to
-	/// BAR's rapid index, or to the copy of it on disk when the index cannot
-	/// be fetched. `None` when neither can say: the game is then another game.
+	/// BAR's rapid index as fetched this run and to the copy of it on disk,
+	/// which also knows what BAR published since (`games::bar_from`). `None`
+	/// when neither can say: the game is then another game.
 	pub async fn is_bar(&self, name: &str, dirs: content::DataDirs) -> Option<bool> {
 		let library = content::Library::new(dirs);
 		let Some(md5) = library.package_of(name) else {
@@ -343,14 +344,18 @@ impl App {
 			// nothing BAR published can vouch for what the engine loads.
 			return Some(false);
 		};
-		match self.rapid.is_bars(name, &md5).await {
+		let fetched = match self.rapid.is_bars(name, &md5).await {
 			Ok(answer) => Some(answer),
 			Err(err) => {
 				tracing::warn!(%err, "BAR's rapid index: not asked; trying the copy on disk");
-				let host = self.rapid.bars_host()?;
-				library.listed_under(&host, name, &md5).then_some(true)
+				None
 			}
-		}
+		};
+		let on_disk = self
+			.rapid
+			.bars_host()
+			.is_some_and(|host| library.listed_under(&host, name, &md5));
+		lobby_runtime::games::bar_from(fetched, on_disk)
 	}
 
 	/// A game from outside the room's rapid (`content::sources`), for the

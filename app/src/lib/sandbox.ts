@@ -1,5 +1,18 @@
-import { api } from '../ipc/client'
+import { api, describeError } from '../ipc/client'
 import { pushNotice } from '../store/chat'
+import { applySettings } from '../store/settings'
+
+/**
+ * Runs a game other than BAR outside the sandbox from now on, and holds
+ * what the backend wrote: the settings page's next save starts from it.
+ */
+export async function runOutside(label: string) {
+	try {
+		applySettings(await api.runGameOutsideSandbox(label))
+	} catch (error) {
+		pushNotice('warning', describeError(error))
+	}
+}
 
 /**
  * The sandbox refused a game other than BAR: said once, with the way on,
@@ -9,9 +22,7 @@ import { pushNotice } from '../store/chat'
 export function offerRunOutside(label: string, text: string) {
 	pushNotice('error', text, null, {
 		label: `Run ${label} outside the sandbox`,
-		run: () => {
-			api.runGameOutsideSandbox(label).catch(() => {})
-		},
+		run: () => void runOutside(label),
 	})
 }
 

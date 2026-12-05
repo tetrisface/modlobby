@@ -163,6 +163,7 @@ mod tests {
 			network,
 			env: Vec::new(),
 			grants_file: "/cfg/sandbox-grants.json".into(),
+			profile: crate::Profile::Mods,
 		}
 	}
 

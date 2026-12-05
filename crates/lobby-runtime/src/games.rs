@@ -73,6 +73,19 @@ pub fn addr_of(ip: &str) -> Addr {
 	}
 }
 
+/// Whether a game is BAR, from BAR's index as fetched this run (`None`
+/// when it could not be) and whether the copy of BAR's index on disk lists
+/// it. The fetched index is kept for the run, so a version BAR published
+/// since is known only on disk, where pr-downloader put it when it fetched
+/// that version: either listing it makes it BAR. Unlisted by a fetched
+/// index and not on disk, it is not; unknown and not on disk, nobody can say.
+pub fn bar_from(fetched: Option<bool>, on_disk: bool) -> Option<bool> {
+	if fetched == Some(true) || on_disk {
+		return Some(true);
+	}
+	fetched
+}
+
 /// BAR only when the check says so; a game it cannot vouch for is another
 /// game, so a check that fails keeps the game in the sandbox.
 pub async fn game_is(check: &BarCheck, name: &str, dirs: &content::DataDirs) -> GameIs {
@@ -140,6 +153,17 @@ return modinfo
 		assert_eq!(addr_of("::1"), Addr::Loopback);
 		assert_eq!(addr_of("8.8.8.8"), Addr::Public);
 		assert_eq!(addr_of("server.pve.bar"), Addr::Public);
+	}
+
+	#[test]
+	fn a_version_the_index_in_memory_misses_is_bar_when_the_disk_lists_it() {
+		// BAR's index is read once per run; a release after that is only
+		// in the copy pr-downloader keeps on disk.
+		assert_eq!(bar_from(Some(false), true), Some(true));
+		assert_eq!(bar_from(Some(false), false), Some(false));
+		assert_eq!(bar_from(Some(true), false), Some(true));
+		assert_eq!(bar_from(None, true), Some(true));
+		assert_eq!(bar_from(None, false), None);
 	}
 
 	#[tokio::test]

@@ -449,6 +449,7 @@ pub fn policy(
 		network,
 		env: scrubbed_env(std::env::vars_os()),
 		grants_file,
+		profile: sandbox::Profile::Mods,
 	}
 }
 

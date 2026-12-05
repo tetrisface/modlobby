@@ -106,6 +106,28 @@ pub enum Network {
 	Private,
 }
 
+/// Which sandbox identity a launch runs as. Each has grants of its own,
+/// so nothing given to one ever reaches the other: BAR, writing the
+/// player's data directory, and every other game and mod, which only read
+/// it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Profile {
+	/// Mods and every game other than BAR.
+	Mods,
+	/// BAR, run in the sandbox by the player's choice.
+	Bar,
+}
+
+impl Profile {
+	/// The Windows AppContainer profile's name; its SID is a hash of it.
+	pub fn name(self) -> &'static str {
+		match self {
+			Self::Mods => "modlobby.engine",
+			Self::Bar => "modlobby.bar",
+		}
+	}
+}
+
 /// Everything a confined process may touch.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Policy {
@@ -123,6 +145,8 @@ pub struct Policy {
 	pub env: Vec<(OsString, OsString)>,
 	/// Where the grants made for it are recorded, so they can be revoked.
 	pub grants_file: PathBuf,
+	/// The identity it runs as.
+	pub profile: Profile,
 }
 
 /// The parent's environment reduced to what this platform keeps, in the

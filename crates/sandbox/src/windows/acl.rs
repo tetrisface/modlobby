@@ -20,6 +20,11 @@ pub(crate) const READ: u32 = 0x0012_0089;
 pub(crate) const EXECUTE: u32 = 0x0012_00A0;
 /// `FILE_ALL_ACCESS`, for the one directory the engine writes.
 pub(crate) const ALL: u32 = 0x001F_01FF;
+/// Read, write, run and delete -- `FILE_GENERIC_READ | FILE_GENERIC_WRITE |
+/// FILE_GENERIC_EXECUTE | DELETE` -- but never `WRITE_DAC` or `WRITE_OWNER`:
+/// for a write directory that holds a read-only place, where an entry the
+/// game gave itself would reach that place at the next grant.
+pub(crate) const MODIFY: u32 = READ | EXECUTE | 0x0012_0116 | 0x0001_0000;
 /// `FILE_DELETE_CHILD`: deleting or renaming what is in a directory, without
 /// rights on the thing itself.
 pub(crate) const DELETE_CHILD: u32 = 0x0000_0040;

@@ -409,6 +409,7 @@ pub fn fingerprint(policy: &Policy) -> String {
 	}
 	policy.write.hash(&mut hasher);
 	policy.read_only.hash(&mut hasher);
+	policy.profile.hash(&mut hasher);
 	format!("{:016x}", hasher.finish())
 }
 
@@ -829,6 +830,7 @@ mod tests {
 			network: Network::None,
 			env: Vec::new(),
 			grants_file: dir.join("grants.json"),
+			profile: crate::Profile::Mods,
 		}
 	}
 

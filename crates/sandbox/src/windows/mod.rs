@@ -24,7 +24,9 @@ use windows::Win32::System::Threading::{GetExitCodeProcess, INFINITE, WaitForSin
 use crate::grants::Grants;
 use crate::{Confined, Confinement, Guard, Network, Policy};
 
-/// The profile's name. Its SID is a hash of this, the same on every machine.
+/// The mods profile's name, made at start to find out whether AppContainers
+/// work here. Its SID is a hash of this, the same on every machine; every
+/// launch runs as its policy's [`crate::Profile`].
 pub const PROFILE: &str = "modlobby.engine";
 
 /// `SE_GROUP_ENABLED`, on a capability in the token.
@@ -44,8 +46,8 @@ impl AppContainer {
 	/// Everything the policy grants, and what was granted last time and is
 	/// not in it any more, reconciled through the record in
 	/// `policy.grants_file`.
-	fn grants(&self, policy: &Policy) -> Result<(), String> {
-		let sid = self.sid.as_psid();
+	fn grants(&self, sid: &sid::Sid, policy: &Policy) -> Result<(), String> {
+		let sid = sid.as_psid();
 		let plan = plan(policy);
 		let wanted: Vec<PathBuf> = plan.iter().map(|(path, _, _)| path.clone()).collect();
 		Grants::load(&policy.grants_file).reconcile(
@@ -107,14 +109,14 @@ fn plan(policy: &Policy) -> Vec<(PathBuf, u32, acl::Inherit)> {
 	// and replaced either.
 	plan.push((
 		policy.write.clone(),
-		acl::ALL & !acl::DELETE_CHILD,
+		acl::MODIFY & !acl::DELETE_CHILD,
 		acl::Inherit::Files,
 	));
 	plan.extend(
 		own_dirs(&policy.write)
 			.into_iter()
 			.filter(|dir| !policy.read_only.contains(dir))
-			.map(|dir| (dir, acl::ALL, acl::Inherit::Tree)),
+			.map(|dir| (dir, acl::MODIFY, acl::Inherit::Tree)),
 	);
 	plan.extend(
 		policy
@@ -250,8 +252,13 @@ impl Confinement for AppContainer {
 	fn spawn(&self, command: &std::process::Command, policy: &Policy) -> Result<Confined, String> {
 		let env = environment(command, policy);
 		process::check_env(&env)?;
-		self.grants(policy)?;
-		let sid = self.sid.as_psid();
+		let profile = if policy.profile.name() == PROFILE {
+			self.sid.clone()
+		} else {
+			sid::Sid::profile(policy.profile.name())?
+		};
+		self.grants(&profile, policy)?;
+		let sid = profile.as_psid();
 
 		// Held here until the process is made: the capability list points
 		// into these buffers.
@@ -299,7 +306,7 @@ impl Confinement for AppContainer {
 			Box::new(Guarded {
 				process: Process(started.process),
 				job,
-				sid: self.sid.clone(),
+				sid: profile.clone(),
 			}),
 		))
 	}
@@ -379,6 +386,7 @@ mod tests {
 			network: Network::None,
 			env: Vec::new(),
 			grants_file: dir.path().join("grants.json"),
+			profile: crate::Profile::Mods,
 		};
 		let planned = plan(&policy);
 		let of = |path: &Path| {
@@ -389,9 +397,19 @@ mod tests {
 		};
 		assert_eq!(
 			of(&write),
-			Some((acl::ALL & !acl::DELETE_CHILD, acl::Inherit::Files))
+			Some((acl::MODIFY & !acl::DELETE_CHILD, acl::Inherit::Files))
 		);
-		assert_eq!(of(&games), Some((acl::ALL, acl::Inherit::Tree)));
+		assert_eq!(of(&games), Some((acl::MODIFY, acl::Inherit::Tree)));
+		// Never the right to change who may do what: an entry the game
+		// added for itself would reach `engine/` at the next grant.
+		const WRITE_DAC: u32 = 0x0004_0000;
+		const WRITE_OWNER: u32 = 0x0008_0000;
+		assert!(
+			planned
+				.iter()
+				.all(|(_, access, _)| access & (WRITE_DAC | WRITE_OWNER) == 0),
+			"{planned:?}"
+		);
 		assert_eq!(
 			of(&engine),
 			Some((acl::READ | acl::EXECUTE, acl::Inherit::Tree))
@@ -429,6 +447,7 @@ mod tests {
 			network: Network::None,
 			env: Vec::new(),
 			grants_file: dir.path().join("grants.json"),
+			profile: crate::Profile::Mods,
 		};
 		let planned: Vec<PathBuf> = plan(&policy).into_iter().map(|(path, _, _)| path).collect();
 		let target = std::fs::canonicalize(&elsewhere).unwrap();
@@ -473,6 +492,7 @@ mod tests {
 			network: Network::None,
 			env: Vec::new(),
 			grants_file: dir.path().join("grants.json"),
+			profile: crate::Profile::Mods,
 		};
 		let planned: Vec<PathBuf> = plan(&policy).into_iter().map(|(path, _, _)| path).collect();
 		let target = std::fs::canonicalize(&checkout).unwrap();
@@ -533,6 +553,7 @@ mod tests {
 			network: Network::None,
 			env: Vec::new(),
 			grants_file: dir.path().join("grants.json"),
+			profile: crate::Profile::Mods,
 		};
 		let planned: Vec<PathBuf> = plan(&policy)
 			.into_iter()

@@ -31,6 +31,7 @@ async fn the_real_container_holds_on_this_machine() {
 		network: Network::None,
 		env: sandbox::scrubbed_env(std::env::vars_os()),
 		grants_file: dir.path().join("grants.json"),
+		profile: sandbox::Profile::Mods,
 	};
 	let cache = dir.path().join("probe.json");
 
@@ -68,6 +69,7 @@ async fn the_real_container_cannot_write_a_read_only_place() {
 		network: Network::None,
 		env: sandbox::scrubbed_env(std::env::vars_os()),
 		grants_file: dir.path().join("grants.json"),
+		profile: sandbox::Profile::Bar,
 	};
 	let cache = dir.path().join("probe.json");
 

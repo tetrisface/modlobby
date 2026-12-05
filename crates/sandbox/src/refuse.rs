@@ -39,6 +39,7 @@ mod tests {
 			network: Network::None,
 			env: Vec::new(),
 			grants_file: "C:/grants.json".into(),
+			profile: crate::Profile::Mods,
 		};
 		let err = refuse
 			.spawn(&std::process::Command::new("spring"), &policy)

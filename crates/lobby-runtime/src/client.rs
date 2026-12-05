@@ -4724,7 +4724,7 @@ impl Runtime {
 					network,
 					self_exe: sandbox::probe_exe(),
 					probe_cache: state.join("sandbox-probe.json"),
-					grants_file: state.join("sandbox-grants.json"),
+					grants_file: state.join("sandbox-grants-bar.json"),
 					before: state.join("sandbox-settings.before.cfg"),
 				});
 			}

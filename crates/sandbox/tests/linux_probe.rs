@@ -32,9 +32,11 @@ fn policy_in(dir: &Path, network: Network) -> Policy {
 		exe_dirs: vec![bin],
 		roots: Vec::new(),
 		write,
+		read_only: Vec::new(),
 		network,
 		env: sandbox::scrubbed_env(std::env::vars_os()),
 		grants_file: dir.join("grants.json"),
+		profile: sandbox::Profile::Mods,
 	}
 }
 
@@ -89,7 +91,6 @@ fn the_helper_restricts_what_it_becomes() {
 			read: vec!["/etc".into(), "/proc".into(), "/dev".into()],
 			exec: vec!["/usr".into()],
 			write: vec![inside.clone(), "/dev/null".into()],
-			read_only: Vec::new(),
 			online: true,
 		}))
 		.args(["--", "/bin/sh", "-c", &script])

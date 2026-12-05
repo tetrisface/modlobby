@@ -8,6 +8,7 @@ import type { ModSetView } from '../ipc/bindings/ModSetView'
 import type { TextChange } from '../ipc/bindings/TextChange'
 import { api, describeError } from '../ipc/client'
 import { age } from '../lib/age'
+import { runOutside } from '../lib/sandbox'
 import { pushNotice } from '../store/chat'
 
 /**
@@ -140,11 +141,7 @@ function ModSet(props: {
 						<button
 							type='button'
 							title='From its next game on, with the same access as modlobby: for a game the sandbox refuses or breaks. Settings › Mods lists it, with Revoke.'
-							onClick={() =>
-								void api
-									.runGameOutsideSandbox(game())
-									.catch((error) => pushNotice('warning', describeError(error)))
-							}
+							onClick={() => void runOutside(game())}
 						>
 							Run outside the sandbox
 						</button>
