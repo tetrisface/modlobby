@@ -101,6 +101,9 @@ pub enum Network {
 	None,
 	/// Outbound only, for a game on a server.
 	Outbound,
+	/// A game on a server on the local network: outbound, and the local
+	/// network both ways, which reaching a private address takes.
+	Private,
 }
 
 /// Everything a confined process may touch.

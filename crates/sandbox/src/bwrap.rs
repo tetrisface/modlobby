@@ -283,6 +283,11 @@ mod tests {
 		assert!(!built(Network::Outbound).contains(&"--unshare-net".to_owned()));
 	}
 
+	#[test]
+	fn a_private_game_shares_the_network() {
+		assert!(!built(Network::Private).contains(&"--unshare-net".to_owned()));
+	}
+
 	/// A new session, so the game cannot type into the terminal modlobby
 	/// was started from; every namespace but the network its own; and no
 	/// tie to modlobby's life, since a lobby restart must not end a match.

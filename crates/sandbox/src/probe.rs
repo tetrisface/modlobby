@@ -884,6 +884,16 @@ mod tests {
 		assert!(err.contains("spawned"), "{err}");
 	}
 
+	#[test]
+	fn the_private_network_is_a_boundary_of_its_own() {
+		let dir = tempfile::tempdir().unwrap();
+		let mut policy = policy_in(dir.path());
+		policy.network = Network::Outbound;
+		let outbound = fingerprint(&policy);
+		policy.network = Network::Private;
+		assert_ne!(fingerprint(&policy), outbound);
+	}
+
 	#[tokio::test]
 	async fn a_cached_verdict_for_another_version_is_not_trusted() {
 		let dir = tempfile::tempdir().unwrap();

@@ -380,7 +380,7 @@ fn rules(policy: &Policy, session: &Session, helper: &Path) -> Rules {
 		read,
 		exec,
 		write,
-		online: policy.network == Network::Outbound,
+		online: policy.network != Network::None,
 	}
 }
 

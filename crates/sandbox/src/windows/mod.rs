@@ -210,17 +210,20 @@ impl Confinement for AppContainer {
 		self.grants(policy)?;
 		let sid = self.sid.as_psid();
 
-		let mut internet = match policy.network {
-			Network::Outbound => sid::internet_client()?,
+		// Held here until the process is made: the capability list points
+		// into these buffers.
+		let mut held: Vec<Vec<u8>> = match policy.network {
 			Network::None => Vec::new(),
+			Network::Outbound => vec![sid::internet_client()?],
+			Network::Private => vec![sid::internet_client()?, sid::private_network()?],
 		};
-		let mut capabilities = Vec::new();
-		if !internet.is_empty() {
-			capabilities.push(SID_AND_ATTRIBUTES {
-				Sid: PSID(internet.as_mut_ptr() as _),
+		let mut capabilities: Vec<SID_AND_ATTRIBUTES> = held
+			.iter_mut()
+			.map(|sid| SID_AND_ATTRIBUTES {
+				Sid: PSID(sid.as_mut_ptr() as _),
 				Attributes: SE_GROUP_ENABLED,
-			});
-		}
+			})
+			.collect();
 		let args: Vec<&OsStr> = command.get_args().collect();
 		let mut line = env::command_line(command.get_program(), &args);
 		let block = env::environment_block(&env);
