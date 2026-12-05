@@ -95,6 +95,8 @@ pub struct App {
 	/// The same service's live games list, which is where the battle list
 	/// reads what other rooms last scored.
 	pub pve_listed: pve::Listed,
+	/// The same service's hardest clears of each mode, kept a few minutes.
+	pub pve_hardest: pve::Hardest,
 	/// BAR's map index for this run, loaded the first time anything asks.
 	map_index: tokio::sync::Mutex<MapIndexHeld>,
 	/// What of BAR's news has already been read, kept between runs.
@@ -167,6 +169,7 @@ impl App {
 			hardware,
 			pve: pve::Service::new(http.clone(), pve::ENDPOINT),
 			pve_listed: pve::Listed::new(http.clone(), pve::LIVE_GAMES_ENDPOINT),
+			pve_hardest: pve::Hardest::new(http.clone(), pve::HARDEST_CLEARS_ENDPOINT),
 			thumbs: content::map_thumb::Service::new(http.clone(), &cache_dir),
 			rapid: std::sync::Arc::new(content::rapid::Vetter::new(
 				http.clone(),

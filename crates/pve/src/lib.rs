@@ -31,8 +31,13 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use ts_rs::TS;
 
+mod hardest;
 mod listing;
 
+pub use hardest::{
+	BestClear, ClearList, HARDEST_CLEARS_ENDPOINT, Hardest, HardestClears, ListedClear,
+	is_replay_id,
+};
 pub use listing::{HOLD_FOR, LIVE_GAMES_ENDPOINT, Listed, ListedScore, Listings, Room};
 
 /// The service the in-game widget talks to (`include/remote.lua:16-18`),
@@ -52,7 +57,7 @@ pub const BODY_LIMIT: usize = 256 * 1024;
 ///
 /// The widget reads this from the LuaAI on each team; a lobby reads it from
 /// the AI names in the room, which is the same string before the game starts.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
 #[ts(export)]
 pub enum AiType {
 	Raptors,
@@ -698,6 +703,10 @@ pub struct Challenges {
 	/// a bar can show how often they won there. Empty from a service that
 	/// predates it: the bars then fall back to clears alone.
 	pub play_histogram: Vec<u32>,
+	/// The player's hardest clears in this mode, hardest first, each with its
+	/// replay; the first is the game behind `highest_challenge_cleared`. Empty
+	/// from a service that predates them.
+	pub best_clears: Vec<BestClear>,
 }
 
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize, TS)]
@@ -937,7 +946,11 @@ pub fn read(body: &serde_json::Value) -> Score {
 		},
 		degradation,
 		completeness: typed(body.get("request_completeness")),
-		players: typed(body.get("players")).unwrap_or_default(),
+		players: typed::<Vec<Player>>(body.get("players"))
+			.unwrap_or_default()
+			.into_iter()
+			.map(with_checked_clears)
+			.collect(),
 		unresolved_players: typed(body.get("unresolved_player_names")).unwrap_or_default(),
 		setup: typed(body.get("setup_experience_context")),
 		setting_hash: body
@@ -946,6 +959,16 @@ pub fn read(body: &serde_json::Value) -> Score {
 			.map(str::to_owned),
 		contract_hash: text("difficulty_estimate", "difficulty_target_sha256"),
 	}
+}
+
+/// A player whose best clears all carry a replay id; any other is dropped.
+fn with_checked_clears(mut player: Player) -> Player {
+	player
+		.accomplishments
+		.challenges
+		.best_clears
+		.retain(|clear| is_replay_id(&clear.game_id));
+	player
 }
 
 /// One of the service's per-size figures (`full_team`, `team_sizes`), or
@@ -1233,6 +1256,37 @@ async fn ask_once(
 #[cfg(test)]
 mod tests {
 	use super::*;
+
+	#[test]
+	fn a_players_best_clears_arrive_with_their_replays_and_nothing_else() {
+		let clear = |game_id: &str| {
+			serde_json::json!({"game_id": game_id, "challenge": 32.74, "played_at": "2024-10-05T00:58:55Z",
+				"team_size": 4, "map": "To Kill The Middle"})
+		};
+		let score = read(&serde_json::json!({"players": [{
+			"player_id": 7,
+			"player_name": "tetrisface",
+			"accomplishments": {"challenges": {"highest_challenge_cleared": 32.74, "best_clears": [
+				clear("4f8f00670a39515470bad6acb1cda4fa"),
+				clear("not a replay"),
+			]}}
+		}]}));
+
+		let clears = &score.players[0].accomplishments.challenges.best_clears;
+		assert_eq!(clears.len(), 1);
+		assert_eq!(clears[0].game_id, "4f8f00670a39515470bad6acb1cda4fa");
+		assert_eq!(clears[0].map.as_deref(), Some("To Kill The Middle"));
+		assert_eq!(clears[0].team_size, 4);
+
+		// A service from before them: no clears, and the rest of the record stands.
+		let older = read(
+			&serde_json::json!({"players": [{"player_id": 7, "player_name": "a",
+			"accomplishments": {"challenges": {"highest_challenge_cleared": 30.0}}}]}),
+		);
+		let challenges = &older.players[0].accomplishments.challenges;
+		assert!(challenges.best_clears.is_empty());
+		assert_eq!(challenges.highest_challenge_cleared, Some(30.0));
+	}
 
 	fn names(list: &[&str]) -> Vec<String> {
 		list.iter().map(|name| (*name).to_owned()).collect()

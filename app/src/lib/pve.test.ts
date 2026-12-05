@@ -67,6 +67,7 @@ function player(
 				highestChallengeCleared: held.highestChallengeCleared ?? null,
 				clearHistogram: held.clearHistogram ?? [],
 				playHistogram: held.playHistogram ?? [],
+				bestClears: held.bestClears ?? [],
 			},
 		},
 		awards: { mostKilled: { raptors: 0, scavengers: 0, barbarians: 0 } },

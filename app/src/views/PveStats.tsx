@@ -1,4 +1,12 @@
-import { For, type JSX, Show, createMemo, createSignal } from 'solid-js'
+import {
+	For,
+	type JSX,
+	Match,
+	Show,
+	Switch,
+	createMemo,
+	createSignal,
+} from 'solid-js'
 import { FigurePair } from '../components/FigurePair'
 import { Segmented } from '../components/Segmented'
 import { TabStrip } from '../components/TabStrip'
@@ -37,6 +45,7 @@ import {
 	sortRows,
 } from '../lib/pve'
 import { sticky } from '../lib/sticky'
+import { HardestClears } from './HardestClears'
 import { useRoom } from './room/model'
 
 /**
@@ -91,8 +100,10 @@ export function PveStats(props: {
 	onClose: () => void
 }) {
 	const room = useRoom()
-	/** The record tabs, plus the widget's Diagnostics as a view of its own. */
-	const [view, setView] = createSignal<Tab | 'diagnostics'>('achievements')
+	/** The record tabs, plus the hardest clears and the widget's Diagnostics as views of their own. */
+	const [view, setView] = createSignal<Tab | 'hardest' | 'diagnostics'>(
+		'achievements',
+	)
 	const [tab, setTab] = createSignal<Tab>('achievements')
 	/** The column clicked, while one has been since the tab opened. */
 	const [chosen, setChosen] = createSignal<number | typeof BY_NAME | null>(null)
@@ -160,9 +171,9 @@ export function PveStats(props: {
 			),
 	)
 
-	const pick = (next: Tab | 'diagnostics') => {
+	const pick = (next: Tab | 'hardest' | 'diagnostics') => {
 		setView(next)
-		if (next === 'diagnostics') return
+		if (next === 'hardest' || next === 'diagnostics') return
 		setTab(next)
 		setChosen(null)
 		setDescending(true)
@@ -588,6 +599,12 @@ export function PveStats(props: {
 									tabs={[
 										...TABS.map((held) => ({ ...held })),
 										{
+											key: 'hardest',
+											label: 'Hardest clears',
+											title:
+												'The hardest games won against this opponent, and this room’s own, each with its replay',
+										},
+										{
 											key: 'diagnostics',
 											label: 'Diagnostics',
 											title:
@@ -595,7 +612,9 @@ export function PveStats(props: {
 										},
 									]}
 									active={view()}
-									onSelect={(key) => pick(key as Tab | 'diagnostics')}
+									onSelect={(key) =>
+										pick(key as Tab | 'hardest' | 'diagnostics')
+									}
 								/>
 								<div class='pve-frame'>
 									{/* Every record tab with everyone in it, laid out but never
@@ -618,9 +637,31 @@ export function PveStats(props: {
 										</For>
 									</div>
 									<div class='pve-scroll'>
-										<Show
-											when={view() !== 'diagnostics'}
+										<Switch
 											fallback={
+												<table class='widget-table pve-table'>
+													<thead>
+														<Heads columns={cols()} />
+													</thead>
+													<Body
+														columns={cols()}
+														groups={groups()}
+														spectators={spectators()}
+													/>
+												</table>
+											}
+										>
+											<Match when={view() === 'hardest'}>
+												<HardestClears
+													mode={ai()}
+													rows={[
+														...groups().players,
+														...(spectators() ? groups().watchers : []),
+													]}
+													me={room.me()}
+												/>
+											</Match>
+											<Match when={view() === 'diagnostics'}>
 												<div class='pve-diag'>
 													<For each={diagnosticRows(score())}>
 														{(row) => (
@@ -657,19 +698,8 @@ export function PveStats(props: {
 														</table>
 													</Show>
 												</div>
-											}
-										>
-											<table class='widget-table pve-table'>
-												<thead>
-													<Heads columns={cols()} />
-												</thead>
-												<Body
-													columns={cols()}
-													groups={groups()}
-													spectators={spectators()}
-												/>
-											</table>
-										</Show>
+											</Match>
+										</Switch>
 									</div>
 								</div>
 							</section>

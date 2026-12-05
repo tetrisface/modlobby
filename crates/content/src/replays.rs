@@ -31,7 +31,7 @@ pub struct Replay {
 /// The map is whatever sits between the timestamp and the engine, because a
 /// map name may contain underscores (`Ditched_V1`) while the fields around it
 /// may not.
-fn parse_name(stem: &str) -> Option<(String, String, String)> {
+pub(crate) fn parse_name(stem: &str) -> Option<(String, String, String)> {
 	let (date, rest) = stem.split_once('_')?;
 	let (time, rest) = rest.split_once('_')?;
 	let (map, engine) = rest.rsplit_once('_')?;

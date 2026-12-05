@@ -858,6 +858,31 @@ pub async fn play_replay(app: State<'_, App>, window: tauri::Window, path: Strin
 	Ok(())
 }
 
+/// Plays a replay somebody else played, by its BAR replay id: fetched from
+/// BAR's archive into this machine's `demos/` first, unless it is already
+/// there, then played the way the Replays page plays one.
+///
+/// The id is checked before it is asked about, and the file before it is
+/// played (`content::remote_replay`).
+#[tauri::command]
+pub async fn play_remote_replay(
+	app: State<'_, App>,
+	window: tauri::Window,
+	game_id: String,
+) -> Result<()> {
+	let id = content::remote_replay::ReplayId::parse(&game_id)
+		.map_err(|err| ApiError::new("input", err.to_string()))?;
+	let dirs = data_dirs(&app)?;
+	let path =
+		content::remote_replay::fetch(&app.http, &content::remote_replay::BAR, &id, &dirs.write)
+			.await
+			.map_err(|err| {
+				tracing::warn!(error = %err, "replay: not fetched");
+				ApiError::new("replay", err.to_string())
+			})?;
+	play_replay(app, window, path.to_string_lossy().into_owned()).await
+}
+
 /// `path`, if it is a replay in a directory the Replays page lists: a path
 /// from the front end is not a reason to read or hand the engine anything
 /// else on the disk.

@@ -28,6 +28,7 @@ import type { FoldKinds } from './bindings/FoldKinds'
 import type { HistoryView } from './bindings/HistoryView'
 import type { Plan } from './bindings/Plan'
 import type { PlayerFilesView } from './bindings/PlayerFilesView'
+import type { HardestClears } from './bindings/HardestClears'
 import type { ListedScore } from './bindings/ListedScore'
 import type { Score } from './bindings/Score'
 import type { Sections } from './bindings/Sections'
@@ -220,6 +221,9 @@ export const api = {
 		invoke<void>('request_game_status', { server, founder }),
 
 	pveScore: () => invoke<Score | null>('pve_score'),
+	/** A mode's hardest clears; `null` while PvE stats are switched off. */
+	pveHardestClears: (mode: string) =>
+		invoke<HardestClears | null>('pve_hardest_clears', { mode }),
 	/** What each room in the battle list last scored, by battle list key. */
 	pveListedScores: () =>
 		invoke<Record<string, ListedScore>>('pve_listed_scores'),
@@ -326,6 +330,9 @@ export const api = {
 		invoke<void>('skirmish_tweak_clear', { slot }),
 	listReplays: () => invoke<ReplayView[]>('list_replays'),
 	playReplay: (path: string) => invoke<void>('play_replay', { path }),
+	/** Somebody else's replay, by its BAR id: fetched from BAR's archive, then played. */
+	playRemoteReplay: (gameId: string) =>
+		invoke<void>('play_remote_replay', { gameId }),
 	refreshFriends: () => invoke<void>('refresh_friends'),
 	friendAction: (
 		server: string,

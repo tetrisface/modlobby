@@ -32,6 +32,7 @@ pub mod peek;
 pub mod rapid;
 mod rapid_fetch;
 pub mod release;
+pub mod remote_replay;
 pub mod replays;
 pub mod sources;
 

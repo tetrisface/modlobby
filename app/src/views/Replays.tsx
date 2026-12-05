@@ -10,47 +10,17 @@ import {
 	onMount,
 } from 'solid-js'
 import { Ask } from '../components/Ask'
-import { SyncIcon } from '../components/icons'
+import { WatchButton } from '../components/WatchButton'
 import type { EngineProgress } from '../ipc/bindings/EngineProgress'
 import type { ReplayView } from '../ipc/bindings/ReplayView'
 import { api, describeError } from '../ipc/client'
 import { exactly } from '../lib/age'
 import { span } from '../lib/running'
-import { type WatchStep, watchStep } from '../lib/watch'
+import { watchStep } from '../lib/watch'
 import { pushNotice } from '../store/chat'
 import { lobby } from '../store/lobby'
 
 const ROW_HEIGHT = 40
-
-/**
- * Watch, which on its way is its own progress bar: the same box, filling
- * left to right, so the row holds still as it turns into one.
- */
-function WatchButton(props: {
-	step: WatchStep | null
-	disabled: boolean
-	onClick: () => void
-}) {
-	const fill = () => `${Math.round((props.step?.fraction ?? 0) * 100)}%`
-	return (
-		<button
-			classList={{ watching: props.step !== null }}
-			disabled={props.disabled}
-			title={props.step?.title}
-			style={{ '--fill': fill() }}
-			onClick={() => props.onClick()}
-		>
-			<Show when={props.step} fallback='Watch'>
-				{(step) => (
-					<>
-						<SyncIcon fraction={null} running label={step().title} />
-						<span class='watch-step'>{step().label}</span>
-					</>
-				)}
-			</Show>
-		</button>
-	)
-}
 
 /** `51m game · 37m wall`, or `null` for a game left before it ended. */
 function lengthOf(replay: ReplayView): string | null {

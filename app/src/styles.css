@@ -6589,6 +6589,49 @@ input[type='checkbox'].v-edit {
 	font-weight: 600;
 }
 
+/* The hardest clears: the room's own, then a period's list, each row a
+   Watch away. Headings in the group style, so the view reads as the record
+   tabs do. */
+.pve-hardest {
+	padding-bottom: 0.5rem;
+}
+
+.pve-subhead {
+	display: flex;
+	align-items: center;
+	gap: 0.75rem;
+	margin: 0.75rem 0 0.25rem;
+}
+
+.pve-subhead h3,
+h3.pve-subhead {
+	margin: 0;
+	font-family: var(--display);
+	font-size: 0.625rem;
+	letter-spacing: 0.04em;
+	text-transform: uppercase;
+	color: var(--faint);
+}
+
+.pve-clears td.pve-map {
+	max-width: 14rem;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.pve-clears td.pve-played {
+	white-space: nowrap;
+}
+
+.pve-clears td.pve-actions {
+	display: flex;
+	align-items: center;
+	justify-content: flex-end;
+	gap: 0.25rem;
+	white-space: nowrap;
+}
+
 .pve-table .pve-group td {
 	padding-top: 0.5rem;
 	font-family: var(--display);

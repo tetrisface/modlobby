@@ -374,6 +374,32 @@ pub async fn pve_listed_scores(
 	Ok(listings.for_rooms(rooms))
 }
 
+/// The hardest clears of a mode: the last 365 days, then one list per year.
+///
+/// `None` when the setting is off, like every other question to the service.
+/// The mode is one of the service's three names, nothing else.
+#[tauri::command]
+pub async fn pve_hardest_clears(
+	app: State<'_, App>,
+	mode: String,
+) -> Result<Option<pve::HardestClears>> {
+	if !app.settings.get().play.pve_stats {
+		return Ok(None);
+	}
+	let mode = [
+		pve::AiType::Raptors,
+		pve::AiType::Scavengers,
+		pve::AiType::Barbarian,
+	]
+	.into_iter()
+	.find(|known| known.as_str() == mode)
+	.ok_or_else(|| ApiError::new("input", "not a PvE mode"))?;
+	app.pve_hardest.clears(mode).await.map(Some).map_err(|err| {
+		tracing::debug!(error = %err, "pve stats: no hardest clears");
+		ApiError::new("pve", err.to_string())
+	})
+}
+
 /// Who the service is told is playing, against what, and how many seats the
 /// room has for people.
 ///
