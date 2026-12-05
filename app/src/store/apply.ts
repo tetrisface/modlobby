@@ -149,7 +149,7 @@ export function applyDelta(delta: Delta, server: string | null = null): void {
 			pushNotice(delta.data.level, delta.data.text, server)
 			return
 		case 'sandboxRefused':
-			offerRunOutside(delta.data.game, delta.data.label, delta.data.text)
+			offerRunOutside(delta.data.label, delta.data.text)
 			return
 		case 'chat':
 			pushLine({ ...delta.data, room: roomKey(server, delta.data.room) })

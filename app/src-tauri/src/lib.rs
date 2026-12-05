@@ -807,7 +807,6 @@ pub fn run() {
 			commands::open_replays_dir,
 			commands::open_mod_settings_dir,
 			commands::run_game_outside_sandbox,
-			commands::revoke_open_game,
 			commands::open_widgets_dir,
 			commands::player_files,
 			commands::import_player_files,

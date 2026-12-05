@@ -110,9 +110,37 @@ describe('the modded games section', () => {
 		const { container } = open()
 		await vi.waitFor(() =>
 			expect(section(container).textContent).toContain(
-				'No modded game has left settings behind yet. Settings changed inside a modded game are kept with that set of mods and listed here.',
+				'No game in the sandbox has left settings behind yet. Settings changed inside another game or a modded game are kept with it and listed here.',
 			),
 		)
+	})
+
+	test('a game set names its game first and offers running it outside the sandbox', async () => {
+		sets = [
+			{
+				...sphereAndTiny(),
+				id: 'fedcba9876543210',
+				game: 'MechCommander: Legacy',
+			},
+			sphereAndTiny(),
+		]
+		const { container } = open()
+		await vi.waitFor(() =>
+			expect(section(container).textContent).toContain('MechCommander'),
+		)
+		const [mcl, bar] = [...section(container).querySelectorAll('.mod-set')]
+		expect(mcl?.querySelector('.mod-set-head')?.textContent?.trim()).toMatch(
+			/^MechCommander: Legacy/,
+		)
+		expect(
+			[...bar!.querySelectorAll('button')].some(
+				(found) => found.textContent?.trim() === 'Run outside the sandbox',
+			),
+		).toBe(false)
+		fireEvent.click(button(mcl!, 'Run outside the sandbox'))
+		expect(calls('run_game_outside_sandbox')).toEqual([
+			{ label: 'MechCommander: Legacy' },
+		])
 	})
 
 	test('the page and each set open their own folder', async () => {
@@ -175,7 +203,7 @@ describe('the modded games section', () => {
 		// Folded in, the list is what the backend says it is now: nothing.
 		await vi.waitFor(() =>
 			expect(section(container).textContent).toContain(
-				'No modded game has left settings behind yet.',
+				'No game in the sandbox has left settings behind yet.',
 			),
 		)
 	})

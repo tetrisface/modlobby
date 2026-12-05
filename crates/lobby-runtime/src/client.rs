@@ -4668,14 +4668,8 @@ impl Runtime {
 	/// `err`, with the way on told to the view when the sandbox refused
 	/// another game: the notice offering to run it outside the sandbox.
 	fn offered(&mut self, err: ClientError) -> ClientError {
-		if let ClientError::SandboxRefused {
-			game,
-			label,
-			reason,
-		} = &err
-		{
+		if let ClientError::SandboxRefused { label, reason, .. } = &err {
 			self.batcher.push(Delta::SandboxRefused {
-				game: game.clone(),
 				label: label.clone(),
 				text: reason.clone(),
 			});

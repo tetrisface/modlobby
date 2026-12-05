@@ -79,7 +79,7 @@ const SECTIONS = {
 	servers: 'Servers',
 	games: 'Games',
 	mods: 'Mods',
-	modded: 'Modded games',
+	modded: 'Other games and mods',
 	connection: 'Connection',
 	files: 'Files and logs',
 	chat: 'Chat',

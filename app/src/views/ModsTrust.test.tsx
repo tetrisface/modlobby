@@ -11,6 +11,7 @@ import {
 	vi,
 } from 'vitest'
 import type { Settings } from '../ipc/bindings/Settings'
+import { setSandboxReason } from '../store/sandbox'
 import { applySettings } from '../store/settings'
 import { blankSettings, SettingsView } from './Settings'
 
@@ -85,6 +86,42 @@ beforeEach(() => {
 afterEach(() => cleanup())
 
 describe('the mods section', () => {
+	test('lists games run outside the sandbox, each with Revoke', async () => {
+		applySettings({
+			...blankSettings(),
+			mods: {
+				trusted: [],
+				perCommit: false,
+				openGames: [
+					{
+						game: 'mechcommander: legacy',
+						label: 'MechCommander: Legacy',
+						since: SINCE,
+					},
+				],
+			},
+		})
+		const { container } = open()
+		const game = section(container).querySelector<HTMLElement>('.open-game')!
+		expect(game.textContent).toContain('MechCommander: Legacy')
+		expect(game.textContent).toContain('runs outside the sandbox')
+		fireEvent.click(button(game, 'Revoke'))
+		await vi.waitFor(() => expect(saved().openGames).toEqual([]))
+	})
+
+	test('says once when the machine has no sandbox', async () => {
+		asked.mockImplementation(async (command: string) =>
+			command === 'sandbox_unavailable' ? 'this is an X11 session' : null,
+		)
+		setSandboxReason(undefined)
+		const { container } = open()
+		await vi.waitFor(() =>
+			expect(section(container).textContent).toContain(
+				'This machine has no sandbox (this is an X11 session): games other than BAR run with your own access.',
+			),
+		)
+	})
+
 	test('lists each trusted repository with its commit or default-branch wording', () => {
 		withTrust()
 		const { container } = open()

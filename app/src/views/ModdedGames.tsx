@@ -45,9 +45,9 @@ export function ModdedGamesRows() {
 				fallback={
 					<Row>
 						<p class='muted'>
-							No modded game has left settings behind yet. Settings changed
-							inside a modded game are kept with that set of mods and listed
-							here.
+							No game in the sandbox has left settings behind yet. Settings
+							changed inside another game or a modded game are kept with it and
+							listed here.
 						</p>
 					</Row>
 				}
@@ -120,8 +120,13 @@ function ModSet(props: {
 	return (
 		<Row class='mod-set'>
 			<div class='mod-set-head'>
+				<Show when={props.set.game}>
+					{(game) => <span class='mod-set-game'>{game()}</span>}
+				</Show>
 				<For each={props.set.repos}>{(repo) => <Repo repo={repo} />}</For>
-				<span class='muted'>loaded as {props.set.order.join(', ')}</span>
+				<Show when={props.set.order.length > 0}>
+					<span class='muted'>loaded as {props.set.order.join(', ')}</span>
+				</Show>
 				<span class='muted'>played {age(props.set.at)}</span>
 				<button
 					type='button'
@@ -130,6 +135,21 @@ function ModSet(props: {
 				>
 					Open folder
 				</button>
+				<Show when={props.set.game}>
+					{(game) => (
+						<button
+							type='button'
+							title='From its next game on, with the same access as modlobby: for a game the sandbox refuses or breaks. Settings › Mods lists it, with Revoke.'
+							onClick={() =>
+								void api
+									.runGameOutsideSandbox(game())
+									.catch((error) => pushNotice('warning', describeError(error)))
+							}
+						>
+							Run outside the sandbox
+						</button>
+					)}
+				</Show>
 			</div>
 			<Show
 				when={anything()}

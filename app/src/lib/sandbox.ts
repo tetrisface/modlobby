@@ -6,11 +6,11 @@ import { pushNotice } from '../store/chat'
  * running that game outside the sandbox from now on (Settings › Mods lists
  * it, with Revoke). The player presses Play again after.
  */
-export function offerRunOutside(game: string, label: string, text: string) {
+export function offerRunOutside(label: string, text: string) {
 	pushNotice('error', text, null, {
 		label: `Run ${label} outside the sandbox`,
 		run: () => {
-			api.runGameOutsideSandbox(game, label).catch(() => {})
+			api.runGameOutsideSandbox(label).catch(() => {})
 		},
 	})
 }
