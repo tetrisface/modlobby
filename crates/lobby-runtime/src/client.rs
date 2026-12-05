@@ -29,6 +29,7 @@ use tokio::io::{AsyncBufReadExt, AsyncReadExt, BufReader};
 use tokio::process::Child;
 use tokio::sync::{mpsc, oneshot};
 
+use crate::games::{Addr, GameIs};
 use crate::idle;
 use crate::latency::{self, Latency};
 use crate::launch;
@@ -2302,7 +2303,7 @@ impl Runtime {
 	/// The script goes in the data directory the engine is already reading
 	/// under `--isolation`, so it needs no extra path allowance, and it is
 	/// overwritten each time rather than accumulating.
-	fn start_skirmish(
+	async fn start_skirmish(
 		&mut self,
 		dirs: DataDirs,
 		engine_version: &str,
@@ -2315,15 +2316,34 @@ impl Runtime {
 		std::fs::create_dir_all(&dirs.write)
 			.and_then(|()| std::fs::write(&path, skirmish.script()))
 			.map_err(|err| ClientError::Engine(format!("writing the start script: {err}")))?;
+		let target = path.to_string_lossy().into_owned();
 
-		let launched = launch::spawn_open(
+		// Another game runs in the sandbox, kept like a set of mods; BAR, or
+		// any game where there is no sandbox, runs as it always has.
+		let game_is = crate::games::game_is(&self.bar_check, &skirmish.game, &dirs).await;
+		let how = match &game_is {
+			GameIs::Other { .. } if self.confinement.unavailable().is_none() => {
+				LaunchHow::Confined(sandbox::Network::None)
+			}
+			_ => LaunchHow::Open,
+		};
+		let set = match &game_is {
+			GameIs::Other { key, label } => {
+				Some(crate::modsettings::ModSet::of(&[]).on_game(key, label))
+			}
+			GameIs::Bar => None,
+		};
+		let mods = crate::mods::layout(&dirs.write);
+		let launched = launch::spawn(
 			&dirs,
 			engine_version,
-			path.to_string_lossy().into_owned(),
+			target,
 			self.overlay_config_dir.as_deref(),
 			self.menu_archive.clone(),
-			&self.launch_files.open,
+			&self.launch_files,
+			self.launch_mode(how, &mods, set),
 		)
+		.await
 		.map_err(ClientError::Engine)?;
 		self.started(launched, dirs.write);
 		Ok(())
@@ -2453,10 +2473,18 @@ impl Runtime {
 		// One recorded by a confined game lives in the mods directory and is
 		// modded by where it is; any other is modded unless its script can be
 		// read and says otherwise.
+		let script = content::demo::script(&path).ok();
 		let modded = std::path::Path::new(&path).starts_with(mods.write.join("demos"))
-			|| content::demo::script(&path)
-				.map(|script| crate::mods::loads_mutators(&script))
-				.unwrap_or(true);
+			|| script.as_deref().is_none_or(crate::mods::loads_mutators);
+		// Another game's replay is that game's code running: in the sandbox
+		// too, where there is one.
+		let game_name = script
+			.as_deref()
+			.map(recoil::script_read::parse)
+			.and_then(|script| script.game.get("gametype").cloned())
+			.unwrap_or_default();
+		let other = crate::games::game_is(&self.bar_check, &game_name, &dirs).await != GameIs::Bar;
+		let confined = modded || (other && self.confinement.unavailable().is_none());
 		let launched = launch::spawn(
 			&dirs,
 			&version,
@@ -2465,7 +2493,7 @@ impl Runtime {
 			self.menu_archive.clone(),
 			&self.launch_files,
 			self.launch_mode(
-				if modded {
+				if confined {
 					LaunchHow::Confined(sandbox::Network::None)
 				} else {
 					LaunchHow::Open
@@ -3595,7 +3623,7 @@ impl Runtime {
 				let _ = reply.send(result);
 			}
 			Command::LaunchSkirmish { reply } => {
-				let result = self.launch_skirmish();
+				let result = self.launch_skirmish().await;
 				let _ = reply.send(result);
 			}
 			Command::LaunchHosted {
@@ -4442,6 +4470,17 @@ impl Runtime {
 		let Some(server) = self.room() else {
 			return Err(ClientError::NotConnected);
 		};
+		// Which game it is decides where it runs; asked before the lobby's
+		// state is borrowed, since the answer may take a request.
+		let game_name = self
+			.servers
+			.get(&server)
+			.and_then(|slot| slot.link.as_ref())
+			.zip(self.game.as_ref())
+			.and_then(|(conn, game)| conn.session.state.battles.get(&game.view.id))
+			.map(|room| room.game_name.clone())
+			.unwrap_or_default();
+		let game_is = crate::games::game_is(&self.bar_check, &game_name, &dirs).await;
 		let (engine_version, url, how, set, in_game) = {
 			let Some(conn) = self
 				.servers
@@ -4531,14 +4570,30 @@ impl Runtime {
 			) {
 				tracing::warn!(%err, "the builds in use were not recorded");
 			}
-			let how = how_to_launch(&standings, modded, builds);
-			let set = modded.then(|| crate::modsettings::ModSet::of(&mutators));
-			// Where no sandbox can hold it, refuse before the server is told
-			// we are in game.
+			let mut how = how_to_launch(
+				&standings,
+				modded,
+				builds,
+				&game_is,
+				false,
+				crate::games::addr_of(&game.view.ip),
+			);
+			let set = match &game_is {
+				GameIs::Bar => modded.then(|| crate::modsettings::ModSet::of(&mutators)),
+				GameIs::Other { key, label } => {
+					Some(crate::modsettings::ModSet::of(&mutators).on_game(key, label))
+				}
+			};
+			// Where no sandbox can hold it, another game with no mods runs as
+			// every game did before games were told apart; mods are refused
+			// before the server is told we are in game.
 			if matches!(how, LaunchHow::Confined(_))
 				&& let Some(reason) = self.confinement.unavailable()
 			{
-				return Err(ClientError::Engine(no_sandbox_refusal(&reason)));
+				if modded {
+					return Err(ClientError::Engine(no_sandbox_refusal(&reason)));
+				}
+				how = LaunchHow::Open;
 			}
 			(
 				engine_version,
@@ -4819,7 +4874,7 @@ impl Runtime {
 			}
 			skirmish::Outcome::Said(said) => self.say_in_skirmish(&said),
 			skirmish::Outcome::Nothing => {}
-			skirmish::Outcome::Launch => return self.launch_skirmish(),
+			skirmish::Outcome::Launch => return self.launch_skirmish().await,
 		}
 		Ok(())
 	}
@@ -4850,7 +4905,7 @@ impl Runtime {
 	}
 
 	/// Writes the skirmish room's script and starts the engine on it.
-	fn launch_skirmish(&mut self) -> Result<(), ClientError> {
+	async fn launch_skirmish(&mut self) -> Result<(), ClientError> {
 		let Some(room) = self.skirmish.as_ref() else {
 			return Err(ClientError::Engine("there is no skirmish room".into()));
 		};
@@ -4873,7 +4928,7 @@ impl Runtime {
 		}
 		let engine = room.engine.clone();
 		let script = room.to_script();
-		self.start_skirmish(dirs, &engine, &script)
+		self.start_skirmish(dirs, &engine, &script).await
 	}
 
 	/// Writes it down, so closing the lobby does not throw the setup away.
@@ -5246,18 +5301,35 @@ enum LaunchHow {
 	Confined(sandbox::Network),
 }
 
-/// The launch a room's standings call for. A room with no mods is any game;
-/// one whose every mod is trusted outside the sandbox runs open; every other
-/// modded room runs confined, with the network an online game needs. A
-/// replay never comes through here: it is confined by where it is.
-fn how_to_launch(standings: &[Standing], modded: bool, builds: Vec<PathBuf>) -> LaunchHow {
-	if !modded {
+/// The launch a room calls for. BAR with no mods runs open, and so does
+/// another game the player runs outside the sandbox (`outside`); with mods,
+/// either runs open only when every mod is trusted outside it too. Every
+/// other launch is confined, with the network the server's address takes.
+/// A server on this machine cannot be reached from inside, and is the
+/// player's own, so a game with no mods there runs open. A replay never
+/// comes through here.
+fn how_to_launch(
+	standings: &[Standing],
+	modded: bool,
+	builds: Vec<PathBuf>,
+	game: &GameIs,
+	outside: bool,
+	addr: Addr,
+) -> LaunchHow {
+	if addr == Addr::Loopback && !modded {
 		return LaunchHow::Open;
 	}
-	if trust::launch_open(standings) {
+	let trusted_game = *game == GameIs::Bar || outside;
+	if trusted_game && !modded {
+		return LaunchHow::Open;
+	}
+	if trusted_game && trust::launch_open(standings) {
 		return LaunchHow::Trusted(builds);
 	}
-	LaunchHow::Confined(sandbox::Network::Outbound)
+	LaunchHow::Confined(match addr {
+		Addr::Private => sandbox::Network::Private,
+		Addr::Public | Addr::Loopback => sandbox::Network::Outbound,
+	})
 }
 
 /// Why a modded game cannot start here, with the way it still can: the
@@ -7865,22 +7937,128 @@ mod tests {
 			)]
 		};
 		assert_eq!(
-			how_to_launch(&[unvouched], true, build()),
+			how_to_launch(
+				&[unvouched],
+				true,
+				build(),
+				&GameIs::Bar,
+				false,
+				Addr::Public
+			),
 			LaunchHow::Confined(sandbox::Network::Outbound)
 		);
 		assert_eq!(
-			how_to_launch(std::slice::from_ref(&open), true, build()),
+			how_to_launch(
+				std::slice::from_ref(&open),
+				true,
+				build(),
+				&GameIs::Bar,
+				false,
+				Addr::Public
+			),
 			LaunchHow::Trusted(build())
 		);
 		assert_eq!(
-			how_to_launch(&[open.clone(), boxed], true, build()),
+			how_to_launch(
+				&[open.clone(), boxed],
+				true,
+				build(),
+				&GameIs::Bar,
+				false,
+				Addr::Public
+			),
 			LaunchHow::Confined(sandbox::Network::Outbound)
 		);
 		assert_eq!(
-			how_to_launch(&[open, Standing::Checking], true, build()),
+			how_to_launch(
+				&[open, Standing::Checking],
+				true,
+				build(),
+				&GameIs::Bar,
+				false,
+				Addr::Public
+			),
 			LaunchHow::Confined(sandbox::Network::Outbound)
 		);
-		assert_eq!(how_to_launch(&[], false, Vec::new()), LaunchHow::Open);
+		assert_eq!(
+			how_to_launch(&[], false, Vec::new(), &GameIs::Bar, false, Addr::Public),
+			LaunchHow::Open
+		);
+	}
+
+	fn mcl() -> GameIs {
+		GameIs::Other {
+			key: "mechcommander: legacy".into(),
+			label: "MechCommander: Legacy".into(),
+		}
+	}
+
+	#[test]
+	fn bar_without_mods_runs_open() {
+		assert_eq!(
+			how_to_launch(&[], false, Vec::new(), &GameIs::Bar, false, Addr::Private),
+			LaunchHow::Open
+		);
+	}
+
+	#[test]
+	fn another_game_runs_confined() {
+		assert_eq!(
+			how_to_launch(&[], false, Vec::new(), &mcl(), false, Addr::Public),
+			LaunchHow::Confined(sandbox::Network::Outbound)
+		);
+	}
+
+	#[test]
+	fn another_game_on_a_lan_gets_the_private_network() {
+		assert_eq!(
+			how_to_launch(&[], false, Vec::new(), &mcl(), false, Addr::Private),
+			LaunchHow::Confined(sandbox::Network::Private)
+		);
+	}
+
+	#[test]
+	fn a_loopback_lobby_runs_open() {
+		assert_eq!(
+			how_to_launch(&[], false, Vec::new(), &mcl(), false, Addr::Loopback),
+			LaunchHow::Open
+		);
+	}
+
+	#[test]
+	fn another_game_with_trusted_mods_stays_confined_unless_outside() {
+		let open = Standing::Trusted { sandboxed: false };
+		let build = || {
+			vec![PathBuf::from(
+				"mod-builds/games/github-dev-a-000000000000.sdd",
+			)]
+		};
+		assert_eq!(
+			how_to_launch(
+				std::slice::from_ref(&open),
+				true,
+				build(),
+				&mcl(),
+				false,
+				Addr::Public
+			),
+			LaunchHow::Confined(sandbox::Network::Outbound)
+		);
+		assert_eq!(
+			how_to_launch(
+				std::slice::from_ref(&open),
+				true,
+				build(),
+				&mcl(),
+				true,
+				Addr::Public
+			),
+			LaunchHow::Trusted(build())
+		);
+		assert_eq!(
+			how_to_launch(&[], false, Vec::new(), &mcl(), true, Addr::Public),
+			LaunchHow::Open
+		);
 	}
 
 	/// The notices the view was told of, newest last, once one says `text`.

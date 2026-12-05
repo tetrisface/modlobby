@@ -2,6 +2,7 @@
 //! someone else and runs in the sandbox like a set of mods.
 
 use std::future::Future;
+use std::net::IpAddr;
 use std::pin::Pin;
 use std::sync::Arc;
 
@@ -31,16 +32,55 @@ pub enum GameIs {
 	},
 }
 
+/// What another game's settings are kept under, and the name shown for
+/// it: its `modinfo.lua` `name` without the version, so its settings
+/// survive an update; the full name when the archive cannot say.
+pub fn game_key(base_name: Option<String>, full_name: &str) -> (String, String) {
+	let label = base_name.unwrap_or_else(|| full_name.to_owned());
+	(label.to_lowercase(), label)
+}
+
+/// The `name` in the `modinfo.lua` of the game the engine finds by
+/// `full_name`: read out of its rapid package or unpacked checkout, else out
+/// of its archive under `games/`.
+fn base_name(dirs: &content::DataDirs, full_name: &str) -> Option<String> {
+	let library = content::Library::new(dirs.clone());
+	if let Some(bytes) = library.game_file(full_name, "modinfo.lua") {
+		return content::map_name::game_base_name_in(&String::from_utf8_lossy(&bytes));
+	}
+	content::map_name::game_base_name(&library.game_archive(full_name)?)
+}
+
+/// Where a lobby's game server is, as the sandbox's network sees it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Addr {
+	Public,
+	/// A private range: the local network, which a sandboxed game reaches
+	/// only with the private-network permission.
+	Private,
+	/// This machine: a server the player runs, which a sandboxed game cannot
+	/// reach at all.
+	Loopback,
+}
+
+/// The class of `ip`; a host name is public, since it is resolved outside.
+pub fn addr_of(ip: &str) -> Addr {
+	match ip.trim().parse::<IpAddr>() {
+		Ok(ip) if ip.is_loopback() => Addr::Loopback,
+		Ok(IpAddr::V4(v4)) if v4.is_private() || v4.is_link_local() => Addr::Private,
+		Ok(IpAddr::V6(v6)) if v6.is_unique_local() || v6.is_unicast_link_local() => Addr::Private,
+		_ => Addr::Public,
+	}
+}
+
 /// BAR only when the check says so; a game it cannot vouch for is another
 /// game, so a check that fails keeps the game in the sandbox.
 pub async fn game_is(check: &BarCheck, name: &str, dirs: &content::DataDirs) -> GameIs {
 	if check(name.to_owned(), dirs.clone()).await == Some(true) {
 		return GameIs::Bar;
 	}
-	GameIs::Other {
-		key: name.to_lowercase(),
-		label: name.to_owned(),
-	}
+	let (key, label) = game_key(base_name(dirs, name), name);
+	GameIs::Other { key, label }
 }
 
 #[cfg(test)]
@@ -56,6 +96,51 @@ mod tests {
 	}
 
 	const NAME: &str = "Beyond All Reason test-31115-21dbf79";
+
+	#[test]
+	fn a_game_without_modinfo_keys_on_its_full_name() {
+		assert_eq!(
+			game_key(None, "MechCommander: Legacy test-3916-d2ca10c"),
+			(
+				"mechcommander: legacy test-3916-d2ca10c".to_owned(),
+				"MechCommander: Legacy test-3916-d2ca10c".to_owned()
+			)
+		);
+	}
+
+	#[test]
+	fn a_game_keys_on_its_name_without_the_version() {
+		let modinfo = "local modinfo = {
+	name = \"MechCommander: Legacy\",
+	version = \"test-3916-d2ca10c\",
+}
+return modinfo
+";
+		assert_eq!(
+			game_key(
+				content::map_name::game_base_name_in(modinfo),
+				"MechCommander: Legacy test-3916-d2ca10c"
+			),
+			(
+				"mechcommander: legacy".to_owned(),
+				"MechCommander: Legacy".to_owned()
+			)
+		);
+	}
+
+	#[test]
+	fn addr_of_classifies() {
+		assert_eq!(addr_of("192.168.1.4"), Addr::Private);
+		assert_eq!(addr_of("10.0.0.1"), Addr::Private);
+		assert_eq!(addr_of("172.20.0.9"), Addr::Private);
+		assert_eq!(addr_of("169.254.3.3"), Addr::Private);
+		assert_eq!(addr_of("fd00::1"), Addr::Private);
+		assert_eq!(addr_of("fe80::1"), Addr::Private);
+		assert_eq!(addr_of("127.0.0.1"), Addr::Loopback);
+		assert_eq!(addr_of("::1"), Addr::Loopback);
+		assert_eq!(addr_of("8.8.8.8"), Addr::Public);
+		assert_eq!(addr_of("server.pve.bar"), Addr::Public);
+	}
 
 	#[tokio::test]
 	async fn listed_is_bar() {

@@ -22,6 +22,7 @@ const AT = new Date(Date.now() - 2 * 3_600_000).toISOString()
 function sphereAndTiny(): ModSetView {
 	return {
 		id: '0123456789abcdef',
+		game: null,
 		repos: ['dev/sphere', 'dev/tiny'],
 		order: ['dev/tiny', 'dev/sphere'],
 		at: AT,
@@ -120,11 +121,11 @@ describe('the modded games section', () => {
 		await vi.waitFor(() =>
 			expect(section(container).textContent).toContain('dev/sphere'),
 		)
-		const [page, row] = [
-			...section(container).querySelectorAll('button'),
-		].filter((candidate) => candidate.textContent?.trim() === 'Open folder')
-		fireEvent.click(page)
-		fireEvent.click(row)
+		const folders = [...section(container).querySelectorAll('button')].filter(
+			(candidate) => candidate.textContent?.trim() === 'Open folder',
+		)
+		expect(folders).toHaveLength(2)
+		for (const folder of folders) fireEvent.click(folder)
 		expect(calls('open_mod_settings_dir')).toEqual([
 			{ id: undefined },
 			{ id: '0123456789abcdef' },

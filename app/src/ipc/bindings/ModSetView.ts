@@ -15,6 +15,10 @@ export type ModSetView = {
 	 */
 	id: string
 	/**
+	 * The game it ran on, by name, when that is not BAR.
+	 */
+	game: string | null
+	/**
 	 * The repositories, sorted; a mod with none as `name:<name>`.
 	 */
 	repos: Array<string>

@@ -979,6 +979,8 @@ pub enum WhyView {
 pub struct ModSetView {
 	/// The set's directory name: what a fold-in or a discard names.
 	pub id: String,
+	/// The game it ran on, by name, when that is not BAR.
+	pub game: Option<String>,
 	/// The repositories, sorted; a mod with none as `name:<name>`.
 	pub repos: Vec<String>,
 	/// The mods as the host loaded them last time, in its order.
