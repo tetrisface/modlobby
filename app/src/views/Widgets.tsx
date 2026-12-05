@@ -413,7 +413,11 @@ export function Widgets() {
 			} else if (action === 'enable') {
 				await api.widgetEnable(widget.name)
 			} else {
-				const deleted = await api.widgetDelete(fork.key)
+				// The record's own key: one filed under an older key is found by
+				// its file (`installedEntry`), and Rust knows it by that key.
+				const deleted = await api.widgetDelete(
+					installedEntry(fork.key)?.key ?? fork.key,
+				)
 				setNote(
 					deleted.residue.length > 0
 						? `${widget.name} removed. Left alone, because nothing records which widget wrote them: ${deleted.residue.join('; ')}.`

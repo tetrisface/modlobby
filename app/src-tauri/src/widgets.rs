@@ -132,7 +132,7 @@ pub async fn widget_install(
 		.map_err(manage_error)?;
 	// Read again: another change may have been recorded during the download.
 	let mut ledger = Ledger::load(&write_dir).map_err(manage_error)?;
-	ledger.widgets.insert(key, entry.clone());
+	ledger.record(key, entry.clone());
 	ledger.write(&write_dir).map_err(manage_error)?;
 	tracing::info!(name, files = entry.files.len(), "widget installed");
 	Ok(entry)

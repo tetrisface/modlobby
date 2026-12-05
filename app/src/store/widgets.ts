@@ -3,6 +3,7 @@ import { api } from '../ipc/client'
 import { sticky } from '../lib/sticky'
 import type { Fork } from '../ipc/bindings/Fork'
 import type { Install } from '../ipc/bindings/Install'
+import type { InstalledWidget } from '../ipc/bindings/InstalledWidget'
 import type { LocalWidget } from '../ipc/bindings/LocalWidget'
 import type { Usage } from '../ipc/bindings/Usage'
 import type { WidgetState } from '../ipc/bindings/WidgetState'
@@ -54,6 +55,41 @@ const lookup = createRoot(() =>
 			),
 			local,
 		}
+	}),
+)
+
+/**
+ * Install records filed under a key the document no longer has, by the
+ * version they belong to.
+ *
+ * Usage keys changed shape once: a widget installed from a document with one
+ * row per name was filed under that row (`widget:gui_buildwatch`), and the
+ * same file is now one publisher's version
+ * (`github:Arginou57/BAR-widgets:BuildWatch`). Matched by the repository and
+ * file its download named -- never by its bytes, which stop matching exactly
+ * when an update exists. Rust files it under the new key on its next update.
+ */
+const adopted = createRoot(() =>
+	createMemo(() => {
+		const found = new Map<string, InstalledWidget>()
+		const held = lookup()
+		const document = usage()
+		if (!held || !document) return found
+		const forks = document.widgets.flatMap((widget) =>
+			forksOf(widget).filter((fork) => fork.kind === 'lineage'),
+		)
+		const keys = new Set(forks.map((fork) => fork.key))
+		for (const entry of held.installed.values()) {
+			if (keys.has(entry.key)) continue
+			const match = forks.find(
+				(fork) =>
+					!held.installed.has(fork.key) &&
+					!found.has(fork.key) &&
+					sameFile(entry, fork),
+			)
+			if (match) found.set(match.key, entry)
+		}
+		return found
 	}),
 )
 
@@ -476,8 +512,43 @@ export function firstPublished(widget: WidgetUsage): string | null {
 export type Action = 'install' | 'update' | 'disable' | 'enable' | 'delete'
 
 /** Modlobby's record of installing a version, by its lineage key. */
-export function installedEntry(key: string) {
-	return lookup()?.installed.get(key) ?? null
+export function installedEntry(key: string): InstalledWidget | null {
+	return lookup()?.installed.get(key) ?? adopted().get(key) ?? null
+}
+
+/**
+ * The repository (or gist, or hub entry) and file a download names, without
+ * the revision: every update moves the commit, none moves the file. `null`
+ * for a copy pve.bar hosts, which is addressed by its bytes alone.
+ */
+export function fileOf(url: string): string | null {
+	let parsed: URL
+	try {
+		parsed = new URL(url)
+	} catch {
+		return null
+	}
+	const parts = parsed.pathname.split('/').filter(Boolean)
+	if (parsed.hostname === 'raw.githubusercontent.com' && parts.length >= 4)
+		return (
+			`github.com/${parts[0]}/${parts[1]}`.toLowerCase() +
+			`/${parts.slice(3).join('/')}`
+		)
+	if (parsed.hostname === 'gist.githubusercontent.com') {
+		// `/raw/<id>/<rev>/<file>` as the pipeline writes it, `/<owner>/<id>/raw/<rev>/<file>` as GitHub does.
+		const file = parts[parts.length - 1]
+		if (parts[1] && file) return `gist ${parts[1]}/${file}`
+	}
+	if (parts[0] === 'distributions' && parts[1]) return `hub ${parts[1]}`
+	return null
+}
+
+/** Whether an install record is this version's file, at whatever revision. */
+function sameFile(entry: InstalledWidget, fork: Fork): boolean {
+	const installed = fileOf(entry.source)
+	if (installed !== null) return installed === fileOf(fork.install.url)
+	const hashes = new Set(entry.hashes)
+	return fork.install.files.some((file) => hashes.has(file.content_hash))
 }
 
 /** What BAR's config says about a widget name, whoever installed it. */

@@ -674,3 +674,55 @@ fn install_paths_are_validated_not_flattened() {
 		assert_eq!(file(refused).install_path(), None, "{refused}");
 	}
 }
+
+fn recorded(key: &str, files: &[&str]) -> widgets::manage::InstalledWidget {
+	widgets::manage::InstalledWidget {
+		key: key.into(),
+		name: "BuildWatch".into(),
+		files: files.iter().map(|file| (*file).into()).collect(),
+		hashes: files.iter().map(|_| "abc".into()).collect(),
+		source:
+			"https://raw.githubusercontent.com/Arginou57/BAR-widgets/38208d3/gui_buildwatch.lua"
+				.into(),
+		installed_at: 1,
+		settings_before: Vec::new(),
+	}
+}
+
+#[test]
+fn an_update_files_an_old_keyed_record_under_the_current_key() {
+	// Installed from a document with one row per name; the list now names the
+	// publisher's version. The update writes the same widget file again.
+	let mut ledger = Ledger::default();
+	let old = "widget:gui_buildwatch";
+	let current = "github:Arginou57/BAR-widgets:BuildWatch";
+	ledger.record(
+		old.into(),
+		recorded(old, &["LuaUI/Widgets/gui_buildwatch.lua"]),
+	);
+	ledger.record(
+		current.into(),
+		recorded(current, &["LuaUI/Widgets/gui_buildwatch.lua"]),
+	);
+	assert_eq!(ledger.widgets.keys().collect::<Vec<_>>(), vec![current]);
+}
+
+#[test]
+fn a_widget_sharing_only_a_helper_keeps_its_record() {
+	let mut ledger = Ledger::default();
+	ledger.record(
+		"a".into(),
+		recorded(
+			"a",
+			&["LuaUI/Widgets/a.lua", "LuaUI/Widgets/common/util.lua"],
+		),
+	);
+	ledger.record(
+		"b".into(),
+		recorded(
+			"b",
+			&["LuaUI/Widgets/b.lua", "LuaUI/Widgets/common/util.lua"],
+		),
+	);
+	assert_eq!(ledger.widgets.keys().collect::<Vec<_>>(), vec!["a", "b"]);
+}
