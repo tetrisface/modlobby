@@ -788,6 +788,7 @@ pub fn run() {
 			commands::open_data_dir,
 			commands::open_maps_dir,
 			commands::open_replays_dir,
+			commands::open_mod_settings_dir,
 			commands::open_widgets_dir,
 			commands::player_files,
 			commands::import_player_files,

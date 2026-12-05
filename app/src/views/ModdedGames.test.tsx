@@ -114,6 +114,23 @@ describe('the modded games section', () => {
 		)
 	})
 
+	test('the page and each set open their own folder', async () => {
+		sets = [sphereAndTiny()]
+		const { container } = open()
+		await vi.waitFor(() =>
+			expect(section(container).textContent).toContain('dev/sphere'),
+		)
+		const [page, row] = [
+			...section(container).querySelectorAll('button'),
+		].filter((candidate) => candidate.textContent?.trim() === 'Open folder')
+		fireEvent.click(page)
+		fireEvent.click(row)
+		expect(calls('open_mod_settings_dir')).toEqual([
+			{ id: undefined },
+			{ id: '0123456789abcdef' },
+		])
+	})
+
 	test('a set lists its changes, greys a text key, and folds the chosen kinds in', async () => {
 		sets = [sphereAndTiny()]
 		const { container } = open()

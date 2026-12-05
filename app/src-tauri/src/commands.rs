@@ -3,7 +3,7 @@
 
 use std::future::Future;
 use std::io::Write;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
 use lobby_runtime::{ClientError, launch, player_files};
@@ -1619,6 +1619,34 @@ pub fn open_replays_dir(app: State<'_, App>) -> Result<()> {
 	open(demos)
 }
 
+/// The folder captured game settings are kept in, or one set's folder in
+/// it. The id comes from the webview, so it must be what
+/// `ModSet::id` makes -- sixteen lowercase hex digits -- and name a folder
+/// that is there: never a path of the webview's choosing.
+fn mod_settings_dir(root: &Path, id: Option<&str>) -> Option<PathBuf> {
+	let Some(id) = id else {
+		return Some(root.to_path_buf());
+	};
+	let well_formed = id.len() == 16
+		&& id
+			.bytes()
+			.all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b));
+	let dir = root.join(id);
+	(well_formed && dir.is_dir()).then_some(dir)
+}
+
+/// Where modlobby keeps what each sandboxed game left of the player's
+/// settings, for a player who repairs or merges those files by hand.
+#[tauri::command]
+pub fn open_mod_settings_dir(app: State<'_, App>, id: Option<String>) -> Result<()> {
+	let root = lobby_runtime::mods::layout(&data_dirs(&app)?.write).settings;
+	std::fs::create_dir_all(&root)
+		.map_err(|err| ApiError::new("io", format!("making the settings folder: {err}")))?;
+	let dir = mod_settings_dir(&root, id.as_deref())
+		.ok_or_else(|| ApiError::new("input", "not a set of mods"))?;
+	open(dir)
+}
+
 /// One data directory's widgets folder; BAR loads every one of them.
 ///
 /// Only a directory the engine is given: the path comes from the webview, and
@@ -2150,6 +2178,27 @@ pub struct SkirmishOptions {
 
 #[cfg(test)]
 mod tests {
+	#[test]
+	fn mod_settings_dir_takes_only_an_existing_id() {
+		use super::mod_settings_dir;
+		let dir = tempfile::tempdir().unwrap();
+		let root = dir.path();
+		let id = "0123456789abcdef";
+		std::fs::create_dir(root.join(id)).unwrap();
+		assert_eq!(mod_settings_dir(root, Some(id)), Some(root.join(id)));
+		assert_eq!(mod_settings_dir(root, None), Some(root.to_path_buf()));
+		for crafted in [
+			"..\\x",
+			"C:\\Windows",
+			"0123456789abcde",
+			"0123456789abcdef0",
+			"0123456789ABCDEF",
+			"fedcba9876543210",
+		] {
+			assert_eq!(mod_settings_dir(root, Some(crafted)), None, "{crafted}");
+		}
+	}
+
 	#[test]
 	fn a_login_that_never_left_is_not_counted_against_the_server() {
 		use super::{ClientError, reached_the_server};

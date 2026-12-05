@@ -31,6 +31,15 @@ export function ModdedGamesRows() {
 	})
 	return (
 		<Show when={!sets.loading}>
+			<Row>
+				<button
+					type='button'
+					title="The folder modlobby keeps each set's settings in"
+					onClick={() => void openFolder()}
+				>
+					Open folder
+				</button>
+			</Row>
 			<For
 				each={sets() ?? []}
 				fallback={
@@ -47,6 +56,15 @@ export function ModdedGamesRows() {
 			</For>
 		</Show>
 	)
+}
+
+/** The settings folder, or one set's in it, for editing the files by hand. */
+async function openFolder(id?: string) {
+	try {
+		await api.openModSettingsDir(id)
+	} catch (error) {
+		pushNotice('warning', describeError(error))
+	}
 }
 
 /** Which kinds a set has changes of: the ones worth a checkbox. */
@@ -105,6 +123,13 @@ function ModSet(props: {
 				<For each={props.set.repos}>{(repo) => <Repo repo={repo} />}</For>
 				<span class='muted'>loaded as {props.set.order.join(', ')}</span>
 				<span class='muted'>played {age(props.set.at)}</span>
+				<button
+					type='button'
+					title='after/ is what the next game of this set starts from; before/ is what its first game was given. A file modlobby cannot read is left out, never run.'
+					onClick={() => void openFolder(props.set.id)}
+				>
+					Open folder
+				</button>
 			</div>
 			<Show
 				when={anything()}
