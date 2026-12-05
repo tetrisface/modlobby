@@ -1141,23 +1141,27 @@ function family(): WidgetUsage {
 				},
 				windows: combined({ '30d': stats({ players: 12 }) }),
 			}),
-			fork({
-				key: 'other',
-				kind: 'other',
-				author: '',
-				install: noSource(),
-				windows: combined({
-					'30d': stats({
-						withheld: true,
-						players: 0,
-						players_active: 0,
-						players_still_using: 0,
-					}),
-				}),
-			}),
+			otherVersions(stats({ players: 7 })),
 		],
 	})
 }
+
+function otherVersions(counted: WindowStats): Fork {
+	return fork({
+		key: 'other',
+		kind: 'other',
+		author: '',
+		install: noSource(),
+		windows: combined({ '30d': counted }),
+	})
+}
+
+const WITHHELD = stats({
+	withheld: true,
+	players: 0,
+	players_active: 0,
+	players_still_using: 0,
+})
 
 const forkRows = (container: HTMLElement) => [
 	...container.querySelectorAll('tbody tr.widget-fork'),
@@ -1298,16 +1302,36 @@ describe('versions under a name', () => {
 	})
 
 	test('a withheld version reads a dash that says why, not zero', async () => {
-		serve(published([family()]))
+		const withheld = family()
+		withheld.forks[1] = {
+			...withheld.forks[1]!,
+			windows: combined({ '30d': WITHHELD }),
+		}
+		serve(published([withheld]))
 		const Widgets = await fresh()
 		const { container, getByLabelText } = render(() => <Widgets />)
 		await drawn(container)
 		fireEvent.click(getByLabelText(/Show the 3 versions/))
-		const other = forkRows(container)[2]!
-		expect(other.querySelector('td.num')?.textContent).toBe('—')
-		expect(other.querySelector<HTMLElement>('td.num span')?.title).toMatch(
+		const bob = forkRows(container)[1]!
+		expect(bob.querySelector('td.num')?.textContent).toBe('—')
+		expect(bob.querySelector<HTMLElement>('td.num span')?.title).toMatch(
 			/^Fewer than 5/,
 		)
+	})
+
+	test('other versions with nothing to count here are left out', async () => {
+		// No source, picture or author: without numbers it is a line of dashes.
+		const quiet = family()
+		quiet.forks[2] = otherVersions(WITHHELD)
+		serve(published([quiet]))
+		const Widgets = await fresh()
+		const { container, getByLabelText } = render(() => <Widgets />)
+		await drawn(container)
+		fireEvent.click(getByLabelText(/Show the 2 versions/))
+		const kinds = forkRows(container).map(
+			(row) => row.querySelector('.widget-fork-kind')?.textContent,
+		)
+		expect(kinds).toEqual(['Main version', 'Version'])
 	})
 
 	test('switching on and off lives on the name, never on a version', async () => {

@@ -469,6 +469,25 @@ export function forksOf(widget: WidgetUsage): [Fork, ...Fork[]] {
 }
 
 /**
+ * The versions a row opens to in this audience and window.
+ *
+ * "Other versions" has no source, picture or author, only its numbers; where
+ * those are withheld or absent it would be a line of dashes, so it is left
+ * out. A publisher's version is listed either way, since its source is public.
+ */
+export function listedForks(
+	widget: WidgetUsage,
+	audience: string,
+	window: string,
+): Fork[] {
+	return forksOf(widget).filter((fork) => {
+		if (fork.kind !== 'other') return true
+		const stats = statsFor(fork, audience, window)
+		return stats !== undefined && !stats.withheld
+	})
+}
+
+/**
  * Every picture of a row or a fork, best first. A document from before
  * galleries has only `image`, which is then the one picture.
  */

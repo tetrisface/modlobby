@@ -36,13 +36,13 @@ import {
 	configuredState,
 	forkActions,
 	firstPublished,
-	forksOf,
 	hasSource,
 	hasUpdate,
 	installedEntry,
 	isEnabled,
 	isInstalled,
 	isRepresentative,
+	listedForks,
 	loadWidgetUsage,
 	localFor,
 	localForFork,
@@ -624,7 +624,7 @@ export function Widgets() {
 										onAct={act}
 									/>
 									<Show when={expanded().has(widget.key)}>
-										<For each={forksOf(widget)}>
+										<For each={listedForks(widget, shownAudience(), shown())}>
 											{(fork) => (
 												<ForkRow
 													widget={widget}
@@ -701,8 +701,14 @@ function Empty(props: {
 }
 
 /** How many versions a row opens to, counting the player's own files. */
-function versionCount(widget: WidgetUsage): number {
-	return forksOf(widget).length + yourVersions(widget).length
+function versionCount(
+	widget: WidgetUsage,
+	audience: string,
+	window: string,
+): number {
+	return (
+		listedForks(widget, audience, window).length + yourVersions(widget).length
+	)
 }
 
 /**
@@ -725,7 +731,8 @@ function Row(props: {
 	const stats = () => statsFor(props.widget, props.audience, props.window)
 	const configured = () => configuredState(props.widget)
 	const main = () => mainFork(props.widget)
-	const versions = () => versionCount(props.widget)
+	const versions = () =>
+		versionCount(props.widget, props.audience, props.window)
 
 	/**
 	 * A click anywhere in the row opens it, except on the things that already do
