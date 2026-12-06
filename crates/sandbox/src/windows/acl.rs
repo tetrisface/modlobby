@@ -9,8 +9,9 @@ use windows::Win32::Security::Authorization::{
 	TRUSTEE_IS_WELL_KNOWN_GROUP, TRUSTEE_W,
 };
 use windows::Win32::Security::{
-	ACL, DACL_SECURITY_INFORMATION, NO_INHERITANCE, NO_PROPAGATE_INHERIT_ACE, OBJECT_INHERIT_ACE,
-	PSECURITY_DESCRIPTOR, PSID, SUB_CONTAINERS_AND_OBJECTS_INHERIT,
+	ACCESS_ALLOWED_ACE, ACL, DACL_SECURITY_INFORMATION, EqualSid, GetAce, NO_INHERITANCE,
+	NO_PROPAGATE_INHERIT_ACE, OBJECT_INHERIT_ACE, PSECURITY_DESCRIPTOR, PSID,
+	SUB_CONTAINERS_AND_OBJECTS_INHERIT,
 };
 use windows::core::{HSTRING, PWSTR};
 
@@ -66,6 +67,54 @@ pub(crate) fn grant(path: &Path, sid: PSID, access: u32, inherit: Inherit) -> Re
 		Trustee: trustee(sid),
 	};
 	apply(path, entry)
+}
+
+/// Whether `path` itself carries the entry [`grant`] makes for `sid` with
+/// `access` and `inherit`: exactly that, explicit, not inherited from above.
+pub(crate) fn holds(path: &Path, sid: PSID, access: u32, inherit: Inherit) -> bool {
+	/// `ACCESS_ALLOWED_ACE_TYPE`.
+	const ALLOWED: u8 = 0;
+	/// The inheritance bits of an entry, `INHERITED_ACE` among them.
+	const INHERITANCE: u32 = 0x1F;
+	let wanted = match inherit {
+		Inherit::Tree => SUB_CONTAINERS_AND_OBJECTS_INHERIT,
+		Inherit::Files => OBJECT_INHERIT_ACE | NO_PROPAGATE_INHERIT_ACE,
+		Inherit::This => NO_INHERITANCE,
+	}
+	.0;
+	let name = HSTRING::from(path.as_os_str());
+	unsafe {
+		let mut dacl: *mut ACL = std::ptr::null_mut();
+		let mut descriptor = PSECURITY_DESCRIPTOR::default();
+		if GetNamedSecurityInfoW(
+			&name,
+			SE_FILE_OBJECT,
+			DACL_SECURITY_INFORMATION,
+			None,
+			None,
+			Some(&mut dacl),
+			None,
+			&mut descriptor,
+		)
+		.is_err()
+		{
+			return false;
+		}
+		let found = !dacl.is_null()
+			&& (0..u32::from((*dacl).AceCount)).any(|index| {
+				let mut ace: *mut core::ffi::c_void = std::ptr::null_mut();
+				if GetAce(dacl, index, &mut ace).is_err() {
+					return false;
+				}
+				let ace = &*(ace as *const ACCESS_ALLOWED_ACE);
+				ace.Header.AceType == ALLOWED
+					&& u32::from(ace.Header.AceFlags) & INHERITANCE == wanted
+					&& ace.Mask == access
+					&& EqualSid(PSID(&ace.SidStart as *const u32 as *mut _), sid).is_ok()
+			});
+		LocalFree(Some(HLOCAL(descriptor.0)));
+		found
+	}
 }
 
 /// Removes every entry for `sid` on `path`.
@@ -153,6 +202,61 @@ mod tests {
 				.unwrap();
 			LocalFree(Some(HLOCAL(descriptor.0)));
 			rights
+		}
+	}
+
+	/// Only the exact entry a grant makes counts as holding: another access,
+	/// another reach, or a copy inherited from above is not it.
+	#[test]
+	fn holds_is_the_entry_a_grant_makes_and_no_other() {
+		let sid = super::super::sid::Sid::profile(super::super::PROFILE).unwrap();
+		let sid = sid.as_psid();
+		let dir = tempfile::tempdir().unwrap();
+		let root = dir.path().join("games");
+		let child = root.join("game.sdd");
+		std::fs::create_dir_all(&child).unwrap();
+		assert!(
+			!holds(&root, sid, READ, Inherit::Tree),
+			"nothing before the grant"
+		);
+		grant(&root, sid, READ, Inherit::Tree).unwrap();
+		assert!(holds(&root, sid, READ, Inherit::Tree));
+		assert!(
+			!holds(&root, sid, READ | EXECUTE, Inherit::Tree),
+			"another access"
+		);
+		assert!(!holds(&root, sid, READ, Inherit::Files), "another reach");
+		assert!(
+			!holds(&child, sid, READ, Inherit::Tree),
+			"inherited, not granted"
+		);
+		revoke(&root, sid).unwrap();
+		assert!(
+			!holds(&root, sid, READ, Inherit::Tree),
+			"nothing after the revoke"
+		);
+
+		// Every grant a plan makes reads back as written: one Windows stored
+		// otherwise would never hold, and would be made again at every start.
+		for (index, (access, inherit)) in [
+			(READ, Inherit::Tree),
+			(READ | EXECUTE, Inherit::Tree),
+			(ALL, Inherit::Tree),
+			(MODIFY, Inherit::Tree),
+			(MODIFY & !DELETE_CHILD, Inherit::Files),
+			(LIST, Inherit::This),
+		]
+		.into_iter()
+		.enumerate()
+		{
+			let place = dir.path().join(index.to_string());
+			std::fs::create_dir(&place).unwrap();
+			grant(&place, sid, access, inherit).unwrap();
+			assert!(
+				holds(&place, sid, access, inherit),
+				"{access:#x} {inherit:?}"
+			);
+			revoke(&place, sid).unwrap();
 		}
 	}
 

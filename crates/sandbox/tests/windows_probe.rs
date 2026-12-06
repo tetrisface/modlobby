@@ -78,3 +78,102 @@ async fn the_real_container_cannot_write_a_read_only_place() {
 		.unwrap();
 	assert!(!engine.join("sandbox-probe.txt").exists());
 }
+
+/// `path`'s own modified time, through a handle with the right to set it,
+/// which a directory opens only with backup semantics.
+fn set_modified(path: &std::path::Path, at: std::time::SystemTime) {
+	use std::os::windows::fs::OpenOptionsExt;
+	const FILE_WRITE_ATTRIBUTES: u32 = 0x0100;
+	const FILE_FLAG_BACKUP_SEMANTICS: u32 = 0x0200_0000;
+	std::fs::OpenOptions::new()
+		.access_mode(FILE_WRITE_ATTRIBUTES)
+		.custom_flags(FILE_FLAG_BACKUP_SEMANTICS)
+		.open(path)
+		.unwrap()
+		.set_modified(at)
+		.unwrap();
+}
+
+/// What `cmd /c type <file>` inside the real container exits with: 0 when
+/// the file could be read.
+async fn read_inside(
+	container: &std::sync::Arc<dyn sandbox::Confinement>,
+	policy: &Policy,
+	file: &std::path::Path,
+) -> Option<i32> {
+	let mut command = std::process::Command::new("cmd");
+	command
+		.arg("/c")
+		.arg("type")
+		.arg(file)
+		.current_dir(&policy.write);
+	let container = std::sync::Arc::clone(container);
+	let policy = policy.clone();
+	let confined = tokio::task::spawn_blocking(move || container.spawn(&command, &policy))
+		.await
+		.unwrap()
+		.unwrap();
+	std::sync::Arc::new(confined).wait().await
+}
+
+/// A grant reaches the files that are there when it is made; one moved in
+/// later from elsewhere on the drive keeps the permissions it came with.
+/// The next start has to see that and grant again, or the game cannot
+/// read what was just put in its content.
+#[tokio::test]
+async fn a_file_moved_into_granted_content_is_readable_at_the_next_start() {
+	let _turn = ONE_AT_A_TIME.lock().await;
+	let container: std::sync::Arc<dyn sandbox::Confinement> =
+		std::sync::Arc::new(sandbox::windows::AppContainer::new().unwrap());
+	let dir = tempfile::tempdir().unwrap();
+	let content = dir.path().join("content");
+	let deep = content.join("pool").join("ab");
+	std::fs::create_dir_all(&deep).unwrap();
+	std::fs::write(deep.join("there.txt"), "there").unwrap();
+	let write = dir.path().join("write");
+	std::fs::create_dir(&write).unwrap();
+	// Content that was there well before the first start, as content is.
+	let hour_ago = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
+	for held in [&content, &content.join("pool"), &deep, &write] {
+		set_modified(held, hour_ago);
+	}
+	let policy = Policy {
+		exe_dirs: Vec::new(),
+		roots: vec![sandbox::Root {
+			dir: content.clone(),
+			subdirs: Vec::new(),
+		}],
+		write,
+		read_only: Vec::new(),
+		network: Network::None,
+		env: sandbox::scrubbed_env(std::env::vars_os()),
+		grants_file: dir.path().join("grants.json"),
+		profile: sandbox::Profile::Mods,
+	};
+	assert_eq!(
+		read_inside(&container, &policy, &deep.join("there.txt")).await,
+		Some(0)
+	);
+	// Nothing arrived: the next start grants nothing again, so the record
+	// of when each grant was made stays as it was.
+	let record = std::fs::read_to_string(&policy.grants_file).unwrap();
+	assert_eq!(
+		read_inside(&container, &policy, &deep.join("there.txt")).await,
+		Some(0)
+	);
+	assert_eq!(
+		std::fs::read_to_string(&policy.grants_file).unwrap(),
+		record
+	);
+
+	let elsewhere = dir.path().join("downloads");
+	std::fs::create_dir(&elsewhere).unwrap();
+	std::fs::write(elsewhere.join("moved.txt"), "moved").unwrap();
+	std::fs::rename(elsewhere.join("moved.txt"), deep.join("moved.txt")).unwrap();
+
+	assert_eq!(
+		read_inside(&container, &policy, &deep.join("moved.txt")).await,
+		Some(0),
+		"the file moved in is reachable at the next start"
+	);
+}

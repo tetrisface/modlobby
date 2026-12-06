@@ -50,14 +50,23 @@ impl AppContainer {
 		let sid = sid.as_psid();
 		let plan = plan(policy);
 		let wanted: Vec<PathBuf> = plan.iter().map(|(path, _, _)| path.clone()).collect();
+		let planned = |path: &Path| {
+			plan.iter()
+				.find(|(planned, _, _)| planned == path)
+				.map(|(_, access, inherit)| (*access, *inherit))
+				.expect("a wanted path is a planned one")
+		};
 		Grants::load(&policy.grants_file).reconcile(
 			&wanted,
+			// The entry is still exactly the one planned, and nothing has
+			// arrived under it that the last grant could not have reached.
+			|path, since| {
+				let (access, inherit) = planned(path);
+				acl::holds(path, sid, access, inherit) && !changed_since(path, inherit, since)
+			},
 			|path| {
-				let (_, access, inherit) = plan
-					.iter()
-					.find(|(planned, _, _)| planned == path)
-					.expect("a wanted path is a planned one");
-				acl::grant(path, sid, *access, *inherit)
+				let (access, inherit) = planned(path);
+				acl::grant(path, sid, access, inherit)
 			},
 			|path| {
 				// A directory that is gone has nothing left to revoke.
@@ -144,6 +153,49 @@ fn add_parents(policy: &Policy, plan: &mut Vec<(PathBuf, u32, acl::Inherit)>) {
 			continue;
 		}
 		plan.push((parent, acl::LIST, acl::Inherit::This));
+	}
+}
+
+/// Whether anything may have arrived under `path` since `since` that a grant
+/// reaching as far as `inherit` would not have reached.
+///
+/// Whatever arrives in a folder -- created, moved or renamed in -- changes
+/// that folder's modified time, so a grant's whole reach is checked by
+/// walking its folders without opening a file. Each folder's time is read
+/// from the folder itself: the copy in its parent's listing is updated
+/// lazily. Links are not followed: a grant stops at a link, and its target
+/// is granted, and checked, on its own. Anything unreadable counts as a
+/// change, which costs a grant.
+fn changed_since(path: &Path, inherit: acl::Inherit, since: std::time::SystemTime) -> bool {
+	let changed = |dir: &Path| {
+		std::fs::symlink_metadata(dir)
+			.and_then(|meta| meta.modified())
+			.map_or(true, |at| at >= since)
+	};
+	match inherit {
+		acl::Inherit::This => false,
+		acl::Inherit::Files => changed(path),
+		acl::Inherit::Tree => {
+			let mut pending = vec![path.to_path_buf()];
+			while let Some(dir) = pending.pop() {
+				if changed(&dir) {
+					return true;
+				}
+				let Ok(entries) = std::fs::read_dir(&dir) else {
+					return true;
+				};
+				for entry in entries {
+					let Ok(entry) = entry else { return true };
+					let Ok(kind) = entry.file_type() else {
+						return true;
+					};
+					if kind.is_dir() && !kind.is_symlink() {
+						pending.push(entry.path());
+					}
+				}
+			}
+			false
+		}
 	}
 }
 
@@ -433,6 +485,64 @@ mod tests {
 		assert_eq!(
 			of(&engine),
 			Some((acl::READ | acl::EXECUTE, acl::Inherit::Tree))
+		);
+	}
+
+	/// `path`'s own modified time, through a handle with the right to set it,
+	/// which a directory opens only with backup semantics.
+	fn set_modified(path: &Path, at: std::time::SystemTime) {
+		use std::os::windows::fs::OpenOptionsExt;
+		const FILE_WRITE_ATTRIBUTES: u32 = 0x0100;
+		const FILE_FLAG_BACKUP_SEMANTICS: u32 = 0x0200_0000;
+		std::fs::OpenOptions::new()
+			.access_mode(FILE_WRITE_ATTRIBUTES)
+			.custom_flags(FILE_FLAG_BACKUP_SEMANTICS)
+			.open(path)
+			.unwrap()
+			.set_modified(at)
+			.unwrap();
+	}
+
+	/// Whatever arrives in a folder -- created, moved or renamed in --
+	/// changes that folder's own modified time, however deep it is; when
+	/// nothing has, the last grant still reaches everything under it.
+	#[test]
+	fn a_tree_has_changed_when_anything_arrived_anywhere_in_it() {
+		use std::time::{Duration, SystemTime};
+		let dir = tempfile::tempdir().unwrap();
+		let top = dir.path().join("pool");
+		let deep = top.join("ab").join("cd");
+		std::fs::create_dir_all(&deep).unwrap();
+		std::fs::write(deep.join("old.gz"), "").unwrap();
+		let hour_ago = SystemTime::now() - Duration::from_secs(3600);
+		for held in [&top, &top.join("ab"), &deep] {
+			set_modified(held, hour_ago);
+		}
+		let since = SystemTime::now() - Duration::from_secs(60);
+		assert!(
+			!changed_since(&top, acl::Inherit::Tree, since),
+			"nothing arrived"
+		);
+
+		let outside = dir.path().join("new.gz");
+		std::fs::write(&outside, "").unwrap();
+		std::fs::rename(&outside, deep.join("new.gz")).unwrap();
+		assert!(
+			changed_since(&top, acl::Inherit::Tree, since),
+			"moved in two levels down"
+		);
+		assert!(
+			!changed_since(&top, acl::Inherit::Files, since),
+			"deeper than the files a Files grant reaches"
+		);
+		assert!(
+			!changed_since(&top, acl::Inherit::This, since),
+			"the folder alone"
+		);
+		std::fs::write(top.join("direct.gz"), "").unwrap();
+		assert!(
+			changed_since(&top, acl::Inherit::Files, since),
+			"one of its own files"
 		);
 	}
 
