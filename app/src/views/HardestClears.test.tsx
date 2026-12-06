@@ -40,6 +40,7 @@ const LISTS: Lists = {
 					playedAt: '2026-08-24T03:17:52Z',
 					teamSize: 1,
 					map: 'Mithril Mountain',
+					confidenceLevel: 'high',
 					winners: ['LucyGoesAir'],
 				},
 			],
@@ -54,9 +55,82 @@ const LISTS: Lists = {
 					playedAt: '2024-04-15T10:00:00Z',
 					teamSize: 3,
 					map: 'Ancient Bastion Remake',
+					confidenceLevel: 'high',
 					winners: ['A', 'tetrisface', 'C'],
 				},
 			],
+		},
+	],
+	// A service from before families: the mode's own lists only.
+	families: [],
+}
+
+const SMART_GAME = '5ac20d6a7d9db350c5752e9c35cde7ff'
+const BARB_GAME = '5dc0cf697b77bba8cd80e7f92ad96090'
+
+/** The skirmish answer of a service with families: BARb, SMRTBARb on a tab, Apex under Others. */
+const SKIRMISH: Lists = {
+	mode: 'Barbarian',
+	lists: [],
+	families: [
+		{
+			family: 'BARb',
+			placement: 'tab',
+			progress: null,
+			lists: [
+				{
+					key: 'recent',
+					clears: [
+						{
+							rank: 1,
+							gameId: BARB_GAME,
+							challenge: 32.807,
+							playedAt: '2026-10-31T16:48:44Z',
+							teamSize: 1,
+							map: 'The Tartar Steppe',
+							confidenceLevel: 'low',
+							winners: ['Go_Ten'],
+						},
+					],
+				},
+			],
+		},
+		{
+			family: 'SMRTBARb',
+			placement: 'tab',
+			progress: null,
+			lists: [
+				{
+					key: 'recent',
+					clears: [
+						{
+							rank: 1,
+							gameId: SMART_GAME,
+							challenge: 27.73,
+							playedAt: '2026-11-03T07:04:44Z',
+							teamSize: 8,
+							map: 'All That Glitters',
+							confidenceLevel: 'high',
+							winners: ['Someone'],
+						},
+					],
+				},
+			],
+		},
+		{
+			family: 'Apex',
+			placement: 'others',
+			progress: {
+				family: 'Apex',
+				stage: 'collecting',
+				placement: 'others',
+				recentGames: 767,
+				games: 760,
+				needed: 1498,
+				expectedDay: '2027-01-17',
+				asOf: '2026-12-05',
+			},
+			lists: [],
 		},
 	],
 }
@@ -70,13 +144,16 @@ const LOADED: Plan = {
 	botOptionsUnsent: false,
 }
 
-function answering(lists: Lists | null | Error) {
-	invoke.mockImplementation(async (command: string) => {
-		if (command.endsWith('remote_replay_apply')) return LOADED
-		if (command !== 'pve_hardest_clears') return undefined
-		if (lists instanceof Error) throw lists
-		return lists
-	})
+function answering(lists: Lists | null | Error, skirmish?: Lists) {
+	invoke.mockImplementation(
+		async (command: string, args?: { mode?: string }) => {
+			if (command.endsWith('remote_replay_apply')) return LOADED
+			if (command !== 'pve_hardest_clears') return undefined
+			if (skirmish && args?.mode === 'Barbarian') return skirmish
+			if (lists instanceof Error) throw lists
+			return lists
+		},
+	)
 }
 
 /** The Load menu's choices, drawn over the page rather than in the list. */
@@ -90,6 +167,8 @@ function mine(): Row {
 		playedAt: '2024-10-05T00:58:55Z',
 		teamSize: 4,
 		map: 'To Kill The Middle',
+		confidenceLevel: 'high',
+		aiFamily: null,
 	}
 	return {
 		name: 'tetrisface',
@@ -324,13 +403,97 @@ describe('hardest clears', () => {
 	})
 
 	test('a mode with no lists yet says that', async () => {
-		answering({ mode: 'Raptors', lists: [] })
+		answering({ mode: 'Raptors', lists: [], families: [] })
 		const { container } = open()
 
 		await waitFor(() =>
 			expect(container.textContent).toContain(
-				'No hardest clears for this mode yet.',
+				'No hardest clears for this opponent yet.',
 			),
 		)
+	})
+})
+
+describe('one AI at a time', () => {
+	const tabs = (container: HTMLElement) =>
+		[...container.querySelectorAll('[aria-label="Which opponent"] button')].map(
+			(button) => button.textContent,
+		)
+	const others = (container: HTMLElement) =>
+		container.querySelector(
+			'select[aria-label="Other opponents"]',
+		) as HTMLSelectElement | null
+
+	test('a busy AI has a tab of its own and the rarer ones are under Others', async () => {
+		answering(LISTS, SKIRMISH)
+		const { container } = open()
+		await waitFor(() =>
+			expect(tabs(container)).toEqual([
+				'Raptors',
+				'Scavengers',
+				'Barbarian',
+				'SMRTBARb',
+			]),
+		)
+		expect(
+			[...(others(container)?.options ?? [])].map((option) => option.text),
+		).toEqual(['Others', 'Apex'])
+
+		click(container, 'SMRTBARb')
+
+		await waitFor(() =>
+			expect(container.textContent).toContain('All That Glitters'),
+		)
+		expect(container.textContent).not.toContain('The Tartar Steppe')
+	})
+
+	test('an AI with no win chance yet says how far it is from one', async () => {
+		answering(LISTS, SKIRMISH)
+		const { container } = open()
+		await waitFor(() => expect(others(container)).not.toBeNull())
+
+		const menu = others(container)!
+		menu.value = 'Barbarian/Apex'
+		fireEvent.change(menu)
+
+		await waitFor(() =>
+			expect(container.textContent).toContain(
+				'No win chance for Apex yet: 760 of the 1,498 games it needs (50%), about January 2027 at the current pace.',
+			),
+		)
+		const line = [...container.querySelectorAll('p.pve-line')].find((p) =>
+			p.textContent?.startsWith('No win chance for Apex'),
+		)
+		expect(line?.getAttribute('title')).toContain('a test, not a number')
+	})
+
+	test('a lobby against SMRTBARb opens on its tab', async () => {
+		answering(LISTS, SKIRMISH)
+		const { container } = render(() => (
+			<HardestClears mode='Barbarian' family='SMRTBARb' rows={[]} me={null} />
+		))
+
+		await waitFor(() =>
+			expect(container.textContent).toContain('All That Glitters'),
+		)
+	})
+
+	test('a challenge that rests on fewer games says so; a solid one says nothing', async () => {
+		answering(LISTS, SKIRMISH)
+		const { container } = render(() => (
+			<HardestClears mode='Barbarian' rows={[]} me={null} />
+		))
+		await waitFor(() =>
+			expect(container.textContent).toContain('The Tartar Steppe'),
+		)
+
+		const mark = container.querySelector('tbody .pve-tier')
+		expect(mark?.textContent).toBe('low')
+		expect(mark?.getAttribute('title')).toMatch(/^Low confidence/)
+		click(container, 'SMRTBARb')
+		await waitFor(() =>
+			expect(container.textContent).toContain('All That Glitters'),
+		)
+		expect(container.querySelector('tbody .pve-tier')).toBeNull()
 	})
 })

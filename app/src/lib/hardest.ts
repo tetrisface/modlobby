@@ -1,5 +1,6 @@
 import type { DownloadStatus } from '../ipc/bindings/DownloadStatus'
 import type { EngineProgress } from '../ipc/bindings/EngineProgress'
+import type { FamilyClears } from '../ipc/bindings/FamilyClears'
 import type { ListedClear } from '../ipc/bindings/ListedClear'
 import type { Row } from './pve'
 import { type WatchStep, watchStep } from './watch'
@@ -15,6 +16,80 @@ export const LOBBY = 'lobby'
 
 /** The opponents the service keeps lists for, by its names for them. */
 export const MODES = ['Raptors', 'Scavengers', 'Barbarian'] as const
+
+/** The mode whose AIs come in families of their own (BARb, SMRTBARb, Apex, ...). */
+export const SKIRMISH = 'Barbarian'
+
+/** Each mode's own AI: the family its name stands for. */
+const OWN_FAMILIES: Record<string, string | undefined> = {
+	Barbarian: 'BARb',
+	Raptors: 'RaptorsAI',
+	Scavengers: 'ScavengersAI',
+}
+
+/** The family a mode's name stands for; the mode itself for one this list lacks. */
+export function ownFamily(mode: string): string {
+	return OWN_FAMILIES[mode] ?? mode
+}
+
+/** An opponent the tab can show: a mode, or one AI family of the skirmish mode. */
+export type Opponent = {
+	/** `Raptors`, or `Barbarian/SMRTBARb` for a family that is not the mode's own. */
+	key: string
+	mode: string
+	family: string
+	label: string
+}
+
+/** The key of a mode's family; the mode's own AI is the mode itself. */
+export function opponentKey(
+	mode: string,
+	family: string | null | undefined,
+): string {
+	return family && family !== ownFamily(mode) ? `${mode}/${family}` : mode
+}
+
+/**
+ * The opponents on their own tabs, then those under "Others", from the
+ * skirmish mode's families: the service decides which AI is busy enough for a
+ * tab of its own. A service from before families gives the three modes only.
+ */
+export function opponents(families: readonly FamilyClears[]): {
+	tabs: Opponent[]
+	others: Opponent[]
+} {
+	const tabs: Opponent[] = MODES.map((mode) => ({
+		key: mode,
+		mode,
+		family: ownFamily(mode),
+		label: mode,
+	}))
+	const others: Opponent[] = []
+	for (const held of families) {
+		if (held.family === ownFamily(SKIRMISH)) continue
+		const opponent = {
+			key: opponentKey(SKIRMISH, held.family),
+			mode: SKIRMISH,
+			family: held.family,
+			label: held.family,
+		}
+		if (held.placement === 'others') others.push(opponent)
+		else tabs.push(opponent)
+	}
+	return { tabs, others }
+}
+
+/** The word a challenge carries when it rests on fewer games: `medium`, `low`, or none. */
+export function tierMark(level: string | null | undefined): string | null {
+	return level === 'medium' || level === 'low' ? level : null
+}
+
+/** Why a challenge carries its word, for a tooltip. */
+export function tierHelp(level: string): string {
+	return level === 'low'
+		? 'Low confidence: this setup is rarely played, so its challenge could be off by several points either way.'
+		: 'Medium confidence: this setup is played less than most, so its challenge is less certain.'
+}
 
 /** A BAR replay id: 32 lowercase hex digits, safe in an address. */
 export function isReplayId(text: string): boolean {
@@ -46,12 +121,15 @@ export function playedOn(playedAt: string): string {
 	return /^\d{4}-\d{2}-\d{2}/.test(playedAt) ? playedAt.slice(0, 10) : ''
 }
 
+/** A clear as a row shows it: a lobby's own may be against another family. */
+export type ShownClear = ListedClear & { aiFamily?: string | null }
+
 /**
  * The best clears of everyone in the lobby as one list: each game once,
  * hardest first, with the people here who won it in the lobby's order.
  */
-export function lobbyClears(rows: readonly Row[]): ListedClear[] {
-	const games = new Map<string, Omit<ListedClear, 'rank'>>()
+export function lobbyClears(rows: readonly Row[]): ShownClear[] {
+	const games = new Map<string, Omit<ShownClear, 'rank'>>()
 	for (const row of rows) {
 		for (const clear of row.player?.accomplishments.challenges.bestClears ??
 			[]) {

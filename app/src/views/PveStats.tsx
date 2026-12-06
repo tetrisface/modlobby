@@ -708,6 +708,7 @@ export function PveStats(props: {
 						<div class='pve-board'>
 							<HardestClears
 								mode={ai()}
+								family={props.score?.aiFamily ?? null}
 								rows={[
 									...groups().players,
 									...(spectators() ? groups().watchers : []),

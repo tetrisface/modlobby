@@ -35,8 +35,8 @@ mod hardest;
 mod listing;
 
 pub use hardest::{
-	BestClear, ClearList, HARDEST_CLEARS_ENDPOINT, Hardest, HardestClears, ListedClear,
-	is_replay_id,
+	BestClear, ClearList, FamilyClears, FamilyProgress, HARDEST_CLEARS_ENDPOINT, Hardest,
+	HardestClears, ListedClear, is_family_name, is_replay_id,
 };
 pub use listing::{HOLD_FOR, LIVE_GAMES_ENDPOINT, Listed, ListedScore, Listings, Room};
 
@@ -585,6 +585,9 @@ pub struct Degradation {
 	/// The AI names the service could not place, when the reason is
 	/// `unknown_ai_family`.
 	pub unknown_ai_names: Vec<String>,
+	/// How far the room's AI is from a win chance of its own, when the reason
+	/// is `unsupported_ai_family` and the service counts it.
+	pub ai_family_progress: Option<FamilyProgress>,
 }
 
 /// How much of the service's setting catalogue the request covered.

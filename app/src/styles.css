@@ -4717,7 +4717,7 @@ input[type='checkbox'].v-edit {
 .map-card-facts .map-absent {
 	margin-left: auto;
 	font-family: var(--sans, inherit);
-	color: var(--warn, var(--muted));
+	color: var(--warn);
 }
 
 /* The other way to look at the same maps: columns you can sort by, for when
@@ -6766,6 +6766,28 @@ input[type='checkbox'].v-edit {
 	margin-top: 0.125rem;
 	font-size: 0.6875rem;
 	color: var(--muted);
+}
+
+/* A challenge that rests on fewer games: its tier, small, under the figure,
+   so the column's numbers stay aligned. */
+.pve-challenge .pve-tier {
+	display: block;
+	font-size: 0.625rem;
+	font-weight: 500;
+	line-height: 1;
+	letter-spacing: 0.02em;
+	color: var(--muted);
+	cursor: help;
+}
+
+.pve-challenge .pve-tier[data-tier='low'] {
+	color: var(--warn);
+}
+
+/* The opponent menu sits with the tabs, lit when one of its AIs is shown. */
+.pve-hardest-head .select.on {
+	border-color: var(--accent);
+	color: var(--text);
 }
 
 .pve-clears tbody td.pve-played {

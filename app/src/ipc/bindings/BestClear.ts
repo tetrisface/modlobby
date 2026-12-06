@@ -15,4 +15,13 @@ export type BestClear = {
 	playedAt: string
 	teamSize: number
 	map: string | null
+	/**
+	 * `high`, `medium` or `low`: how much evidence the rating rests on.
+	 * None from a service without tiers.
+	 */
+	confidenceLevel: string | null
+	/**
+	 * The AI family the game was against, when it is not the mode's own.
+	 */
+	aiFamily: string | null
 }

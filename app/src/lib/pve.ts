@@ -1,6 +1,7 @@
 import type { Player } from '../ipc/bindings/Player'
 import type { Score } from '../ipc/bindings/Score'
 import { age } from './age'
+import { progressClause } from './familyProgress'
 
 /**
  * What the pve.bar widget draws from a stats answer, as plain functions.
@@ -864,11 +865,20 @@ export function declinedText(score: Score): string {
 	switch (held.reason) {
 		case 'unsupported_ai_family': {
 			const family = score.aiFamily ?? 'this opponent'
+			// How far the AI is from a win chance, when the service counts it.
+			const progress = held.aiFamilyProgress
+			const clause = progress ? progressClause(progress) : ''
+			const why =
+				progress?.stage === 'not_passed'
+					? `the model for ${family} did not pass the service’s accuracy test this release`
+					: progress?.stage === 'tracking'
+						? `the service does not track ${family} yet${clause ? ` (${clause})` : ''}`
+						: `the service has no model for ${family} yet${clause ? ` (${clause})` : ''}`
 			// An exact match means the service knows this family's settings
 			// and measured this one; only the model-derived figures are absent.
 			if (score.matched.status === 'exact')
-				return `No win chance or challenge: the service has no model for ${family} yet. The exact-setting figures are measured from recorded ${family} games; the lifetime records are each person's own.`
-			return `No win chance or challenge: the service has no model for ${family} yet. The records below are each person's lifetime record against ${enemyNoun(score.aiType, 2)}.`
+				return `No win chance or challenge: ${why}. The exact-setting figures are measured from recorded ${family} games; the lifetime records are each person's own.`
+			return `No win chance or challenge: ${why}. The records below are each person's lifetime record against ${enemyNoun(score.aiType, 2)}.`
 		}
 		case 'mixed_ai_families':
 			return 'No win chance or challenge: this room mixes AI families, which the service does not score.'

@@ -10,5 +10,9 @@ export type ListedClear = {
 	playedAt: string
 	teamSize: number
 	map: string | null
+	/**
+	 * `high`, `medium` or `low`; None from a service without tiers.
+	 */
+	confidenceLevel: string | null
 	winners: Array<string>
 }

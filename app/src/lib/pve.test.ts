@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'vitest'
 import type { Player } from '../ipc/bindings/Player'
 import type { Bar } from './pve'
+import type { FamilyProgress } from '../ipc/bindings/FamilyProgress'
 import type { Score } from '../ipc/bindings/Score'
 import {
 	BY_NAME,
@@ -410,6 +411,7 @@ describe('pve view logic', () => {
 					unknownSettingNames: ['x'],
 					unsupportedSettingNames: [],
 					unknownAiNames: [],
+					aiFamilyProgress: null,
 				},
 			}),
 		).toMatch(/^This lobby uses 1 option this server/)
@@ -422,6 +424,7 @@ describe('pve view logic', () => {
 					unknownSettingNames: [],
 					unsupportedSettingNames: ['a', 'b', '__unseen_tweak_profile__'],
 					unknownAiNames: [],
+					aiFamilyProgress: null,
 				},
 			}),
 		).toMatch(
@@ -442,12 +445,47 @@ describe('pve view logic', () => {
 				unknownSettingNames: [],
 				unsupportedSettingNames: [],
 				unknownAiNames: [],
+				aiFamilyProgress: null,
 			},
 			...over,
 		})
 		expect(declinedText(SCORE)).toBe('')
 		expect(declinedText(declined('unsupported_ai_family'))).toBe(
 			"No win chance or challenge: the service has no model for SMRTBARb yet. The records below are each person's lifetime record against Barbarian AIs.",
+		)
+		// How far the AI is from a win chance, when the service counts it.
+		const counted = (progress: Partial<FamilyProgress>): Score => {
+			const score = declined('unsupported_ai_family', { aiFamily: 'Apex' })
+			score.degradation!.aiFamilyProgress = {
+				family: 'Apex',
+				stage: 'collecting',
+				placement: 'others',
+				recentGames: 767,
+				games: 760,
+				needed: 1498,
+				expectedDay: '2027-01-17',
+				asOf: '2026-12-05',
+				...progress,
+			}
+			return score
+		}
+		expect(declinedText(counted({}))).toBe(
+			"No win chance or challenge: the service has no model for Apex yet (760 of the 1,498 games it needs (50%), about January 2027 at the current pace). The records below are each person's lifetime record against Barbarian AIs.",
+		)
+		expect(
+			declinedText(
+				counted({
+					stage: 'tracking',
+					games: 163,
+					needed: 500,
+					expectedDay: null,
+				}),
+			),
+		).toMatch(
+			/^No win chance or challenge: the service does not track Apex yet \(163 of the 500 games it needs \(32%\), with too few games lately to tell when\)\./,
+		)
+		expect(declinedText(counted({ stage: 'not_passed' }))).toMatch(
+			/^No win chance or challenge: the model for Apex did not pass the service’s accuracy test this release\./,
 		)
 		// A release that knows the family measures its exact setting.
 		expect(

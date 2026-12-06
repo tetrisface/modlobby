@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vitest'
 import type { BestClear } from '../ipc/bindings/BestClear'
+import type { FamilyClears } from '../ipc/bindings/FamilyClears'
 import type { Player } from '../ipc/bindings/Player'
 import {
 	LOBBY,
@@ -7,9 +8,13 @@ import {
 	listHelp,
 	listLabel,
 	lobbyClears,
+	opponentKey,
+	opponents,
 	playedOn,
 	remoteWatchStep,
 	replayPage,
+	tierHelp,
+	tierMark,
 } from './hardest'
 import type { Row } from './pve'
 
@@ -23,6 +28,8 @@ function clear(gameId: string, challenge: number): BestClear {
 		playedAt: '2024-10-05T00:58:55Z',
 		teamSize: 4,
 		map: 'To Kill The Middle',
+		confidenceLevel: 'high',
+		aiFamily: null,
 	}
 }
 
@@ -112,5 +119,54 @@ describe('a Watch of somebody else’s replay', () => {
 		).toMatchObject({
 			label: 'Starting',
 		})
+	})
+})
+
+describe('opponents', () => {
+	const family = (name: string, placement: string): FamilyClears => ({
+		family: name,
+		placement,
+		progress: null,
+		lists: [],
+	})
+
+	test('the modes first, then each busy skirmish AI, the rarer ones under Others', () => {
+		const held = opponents([
+			family('BARb', 'tab'),
+			family('SMRTBARb', 'tab'),
+			family('Apex', 'others'),
+			family('Devil(Bot)', 'others'),
+		])
+
+		expect(held.tabs.map((opponent) => opponent.key)).toEqual([
+			'Raptors',
+			'Scavengers',
+			'Barbarian',
+			'Barbarian/SMRTBARb',
+		])
+		expect(held.others.map((opponent) => opponent.label)).toEqual([
+			'Apex',
+			'Devil(Bot)',
+		])
+		expect(opponents([]).tabs).toHaveLength(3)
+		expect(opponents([]).others).toEqual([])
+	})
+
+	test('a mode’s own AI is the mode itself', () => {
+		expect(opponentKey('Barbarian', 'BARb')).toBe('Barbarian')
+		expect(opponentKey('Barbarian', null)).toBe('Barbarian')
+		expect(opponentKey('Barbarian', 'SMRTBARb')).toBe('Barbarian/SMRTBARb')
+		expect(opponentKey('Raptors', 'RaptorsAI')).toBe('Raptors')
+	})
+})
+
+describe('confidence on a list', () => {
+	test('only a challenge on fewer games carries a word', () => {
+		expect(tierMark('high')).toBeNull()
+		expect(tierMark(null)).toBeNull()
+		expect(tierMark('medium')).toBe('medium')
+		expect(tierMark('low')).toBe('low')
+		expect(tierHelp('low')).toMatch(/^Low confidence/)
+		expect(tierHelp('medium')).toMatch(/^Medium confidence/)
 	})
 })

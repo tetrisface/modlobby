@@ -14,6 +14,7 @@ import { Ask } from '../components/Ask'
 import { openExternal } from '../components/Linkify'
 import { MapPicture } from '../components/MapPicture'
 import { Segmented } from '../components/Segmented'
+import { Select } from '../components/Select'
 import { Thinking } from '../components/Thinking'
 import { WatchButton } from '../components/WatchButton'
 import { Glyph } from '../components/icons'
@@ -22,16 +23,24 @@ import type { ListedClear } from '../ipc/bindings/ListedClear'
 import type { Plan } from '../ipc/bindings/Plan'
 import { api, describeError } from '../ipc/client'
 import { tenths } from '../lib/challenge'
+import { progressHelp, progressText } from '../lib/familyProgress'
 import {
 	LOBBY,
-	MODES,
+	type Opponent,
 	RECENT,
+	SKIRMISH,
+	type ShownClear,
 	listHelp,
 	listLabel,
 	lobbyClears,
+	opponentKey,
+	opponents,
+	ownFamily,
 	playedOn,
 	remoteWatchStep,
 	replayPage,
+	tierHelp,
+	tierMark,
 } from '../lib/hardest'
 import { CLEAR_TILE } from '../lib/maps'
 import { GAME_SECTIONS, loadOutcome, startBoxesKept } from '../lib/presets'
@@ -48,27 +57,54 @@ import { LoadClear, type LoadTarget } from './LoadClear'
  * The service keeps one list for the last 365 days and one per calendar
  * year, and never ranks one year against another: the game changes, and the
  * hardest lobbies of 2024 were won far more often than today's at the same
- * challenge. A list holds only challenges that rest on plenty of games. The
+ * challenge. Each skirmish AI has lists of its own: BARb and the busy ones on
+ * tabs, the rarer ones under Others, and one with no win chance yet says how
+ * far it is from one. A challenge that rests on fewer games says so. The
  * lobby's list comes from its people's records, which are against the
  * lobby's own opponent only.
  */
 export function HardestClears(props: {
 	/** The service's name for the lobby's opponent: Raptors, Scavengers or Barbarian. */
 	mode: string
+	/** The lobby's AI family when the service named one (`SMRTBARb`). */
+	family?: string | null
 	/** The people whose own best clears make the lobby's list, in the lobby's order. */
 	rows: readonly Row[]
 	me: string | null
 }) {
-	const own = () => MODES.find((mode) => mode === props.mode)
+	// The skirmish answer names its families, so it decides the tabs whatever is shown.
+	const [skirmish] = createResource(() => api.pveHardestClears(SKIRMISH))
+	const choices = createMemo(() =>
+		opponents(skirmish.error ? [] : (skirmish()?.families ?? [])),
+	)
+	const all = () => [...choices().tabs, ...choices().others]
+	const own = () =>
+		all().find((held) => held.key === opponentKey(props.mode, props.family)) ??
+		all().find((held) => held.key === props.mode)
 	const [picked, setPicked] = createSignal<string | null>(null)
 	/** The opponent picked, else the lobby's, else the first the service knows. */
-	const mode = () => picked() ?? own() ?? MODES[0]
+	const opponent = (): Opponent =>
+		all().find((held) => held.key === picked()) ??
+		own() ??
+		choices().tabs[0] ?? {
+			key: 'Raptors',
+			mode: 'Raptors',
+			family: ownFamily('Raptors'),
+			label: 'Raptors',
+		}
+	const mode = () => opponent().mode
 	const [clears] = createResource(mode, (mode) => api.pveHardestClears(mode))
 	/** The answer, or nothing while there is none: a failed resource throws on reading. */
 	const answer = () => (clears.error ? undefined : clears())
-	const lists = () => answer()?.lists ?? []
+	const family = () =>
+		answer()?.families.find((held) => held.family === opponent().family)
+	/** The family's lists; a service from before families has the mode's own only. */
+	const lists = () =>
+		family()?.lists ??
+		(opponent().family === ownFamily(mode()) ? (answer()?.lists ?? []) : [])
+	const progress = () => family()?.progress ?? null
 	const [chosen, setChosen] = createSignal(RECENT)
-	const lobbyShown = () => chosen() === LOBBY && mode() === own()
+	const lobbyShown = () => chosen() === LOBBY && opponent().key === own()?.key
 	const list = createMemo(
 		() => lists().find((held) => held.key === chosen()) ?? lists()[0],
 	)
@@ -78,10 +114,10 @@ export function HardestClears(props: {
 			value: LOBBY,
 			label: listLabel(LOBBY),
 			title:
-				mode() === own()
+				opponent().key === own()?.key
 					? listHelp(LOBBY)
-					: `This lobby’s records are against ${own() ?? 'its own opponent'} only`,
-			disabled: mode() !== own(),
+					: `This lobby’s records are against ${own()?.label ?? 'its own opponent'} only`,
+			disabled: opponent().key !== own()?.key,
 		},
 		...lists().map((held) => ({
 			value: held.key,
@@ -194,7 +230,7 @@ export function HardestClears(props: {
 		</td>
 	)
 
-	const Clears = (held: { clears: readonly ListedClear[] }) => (
+	const Clears = (held: { clears: readonly ShownClear[] }) => (
 		<table class='widget-table pve-table pve-clears'>
 			<thead>
 				<tr>
@@ -223,7 +259,20 @@ export function HardestClears(props: {
 									{clear.rank}
 								</span>
 							</td>
-							<td class='num pve-challenge'>{tenths(clear.challenge)}</td>
+							<td class='num pve-challenge'>
+								{tenths(clear.challenge)}
+								<Show when={tierMark(clear.confidenceLevel)}>
+									{(mark) => (
+										<span
+											class='pve-tier'
+											data-tier={mark()}
+											title={tierHelp(mark())}
+										>
+											{mark()}
+										</span>
+									)}
+								</Show>
+							</td>
 							<td class='pve-thumb'>
 								<MapPicture
 									mapName={clear.map ?? ''}
@@ -245,7 +294,12 @@ export function HardestClears(props: {
 										)}
 									</For>
 								</div>
-								<div class='pve-map'>{clear.map ?? ''}</div>
+								<div class='pve-map'>
+									{clear.map ?? ''}
+									<Show when={clear.aiFamily}>
+										{(other) => <span class='pve-family'> · {other()}</span>}
+									</Show>
+								</div>
 							</td>
 							<td class='num'>{clear.teamSize}</td>
 							<td class='pve-played'>{playedOn(clear.playedAt)}</td>
@@ -262,14 +316,36 @@ export function HardestClears(props: {
 			<div class='pve-hardest-head'>
 				<Segmented
 					label='Which opponent'
-					value={mode()}
-					options={MODES.map((held) => ({
-						value: held,
-						label: held,
-						title: `The hardest games won against ${held}`,
+					value={opponent().key}
+					options={choices().tabs.map((held) => ({
+						value: held.key,
+						label: held.label,
+						title: `The hardest games won against ${held.label}`,
 					}))}
 					onChange={setPicked}
 				/>
+				<Show when={choices().others.length > 0}>
+					<Select
+						aria-label='Other opponents'
+						title='The rarer AIs, each with its own lists once it has a win chance'
+						classList={{
+							on: choices().others.some((held) => held.key === opponent().key),
+						}}
+						value={
+							choices().others.some((held) => held.key === opponent().key)
+								? opponent().key
+								: ''
+						}
+						onChange={(event) => setPicked(event.currentTarget.value || null)}
+					>
+						<option value='' disabled>
+							Others
+						</option>
+						<For each={choices().others}>
+							{(held) => <option value={held.key}>{held.label}</option>}
+						</For>
+					</Select>
+				</Show>
 				<span class='spacer' />
 				<Segmented
 					label='Which list'
@@ -305,8 +381,15 @@ export function HardestClears(props: {
 					<Match when={list()} keyed>
 						{(shown) => <Clears clears={shown.clears} />}
 					</Match>
+					<Match when={progress() && progressText(progress()!)}>
+						<p class='pve-line muted' title={progressHelp(progress()!)}>
+							{progressText(progress()!)}
+						</p>
+					</Match>
 					<Match when={answer() !== undefined}>
-						<p class='pve-line muted'>No hardest clears for this mode yet.</p>
+						<p class='pve-line muted'>
+							No hardest clears for this opponent yet.
+						</p>
 					</Match>
 				</Switch>
 			</div>
@@ -324,7 +407,7 @@ export function HardestClears(props: {
 			</Show>
 			<p class='pve-caption'>
 				Challenge is today’s rating of the setup. Each list ranks its own period
-				only, and holds only challenges that rest on plenty of games.
+				only; medium and low mark challenges that rest on fewer games.
 			</p>
 		</div>
 	)
