@@ -1,6 +1,6 @@
-import type { BestClear } from '../ipc/bindings/BestClear'
 import type { DownloadStatus } from '../ipc/bindings/DownloadStatus'
 import type { EngineProgress } from '../ipc/bindings/EngineProgress'
+import type { ListedClear } from '../ipc/bindings/ListedClear'
 import type { Row } from './pve'
 import { type WatchStep, watchStep } from './watch'
 
@@ -9,6 +9,12 @@ export const REPLAY_PAGE = 'https://www.beyondallreason.info/replays?gameId='
 
 /** The service's list of the last 365 days. */
 export const RECENT = 'recent'
+
+/** The list of what the people in the lobby have won, ahead of the service's. */
+export const LOBBY = 'lobby'
+
+/** The opponents the service keeps lists for, by its names for them. */
+export const MODES = ['Raptors', 'Scavengers', 'Barbarian'] as const
 
 /** A BAR replay id: 32 lowercase hex digits, safe in an address. */
 export function isReplayId(text: string): boolean {
@@ -20,13 +26,16 @@ export function replayPage(gameId: string): string | null {
 	return isReplayId(gameId) ? `${REPLAY_PAGE}${gameId}` : null
 }
 
-/** A list's name on its button: `Last 365 days`, or its year. */
+/** A list's name on its button: `This lobby`, `Last 365 days`, or its year. */
 export function listLabel(key: string): string {
+	if (key === LOBBY) return 'This lobby'
 	return key === RECENT ? 'Last 365 days' : key
 }
 
 /** What a list holds, for its button's tooltip. */
 export function listHelp(key: string): string {
+	if (key === LOBBY)
+		return 'The hardest games the people in this lobby have won'
 	return key === RECENT
 		? 'The hardest games won in the last 365 days'
 		: `The hardest games won in ${key}, ranked against ${key} only: the game changes, so no year is ranked against another`
@@ -37,31 +46,24 @@ export function playedOn(playedAt: string): string {
 	return /^\d{4}-\d{2}-\d{2}/.test(playedAt) ? playedAt.slice(0, 10) : ''
 }
 
-/** `Won by A`, `Won by A and B`, `Won by A, B and C`. */
-export function winnersText(winners: readonly string[]): string {
-	if (winners.length === 0) return ''
-	if (winners.length === 1) return `Won by ${winners[0]}`
-	return `Won by ${winners.slice(0, -1).join(', ')} and ${winners[winners.length - 1]}`
-}
-
-/** One of a room member's best clears, as the room's own table shows it. */
-export type OwnClear = {
-	name: string
-	clear: BestClear
-	/** The first of the person's rows, which carries their name. */
-	first: boolean
-}
-
 /**
- * The best clears of everyone in the room, in the order the room lists
- * them, hardest first within each. Anyone without one is left out.
+ * The best clears of everyone in the lobby as one list: each game once,
+ * hardest first, with the people here who won it in the lobby's order.
  */
-export function roomBest(rows: readonly Row[]): OwnClear[] {
-	return rows.flatMap((row) =>
-		(row.player?.accomplishments.challenges.bestClears ?? [])
-			.filter((clear) => isReplayId(clear.gameId))
-			.map((clear, index) => ({ name: row.name, clear, first: index === 0 })),
-	)
+export function lobbyClears(rows: readonly Row[]): ListedClear[] {
+	const games = new Map<string, Omit<ListedClear, 'rank'>>()
+	for (const row of rows) {
+		for (const clear of row.player?.accomplishments.challenges.bestClears ??
+			[]) {
+			if (!isReplayId(clear.gameId)) continue
+			const held = games.get(clear.gameId)
+			if (held) held.winners.push(row.name)
+			else games.set(clear.gameId, { ...clear, winners: [row.name] })
+		}
+	}
+	return [...games.values()]
+		.sort((a, b) => b.challenge - a.challenge)
+		.map((clear, index) => ({ rank: index + 1, ...clear }))
 }
 
 /**

@@ -2,14 +2,14 @@ import { describe, expect, test } from 'vitest'
 import type { BestClear } from '../ipc/bindings/BestClear'
 import type { Player } from '../ipc/bindings/Player'
 import {
+	LOBBY,
 	isReplayId,
 	listHelp,
 	listLabel,
+	lobbyClears,
 	playedOn,
 	remoteWatchStep,
 	replayPage,
-	roomBest,
-	winnersText,
 } from './hardest'
 import type { Row } from './pve'
 
@@ -56,6 +56,7 @@ describe('list names', () => {
 	test('the recent list is named for its window and a year for itself', () => {
 		expect(listLabel('recent')).toBe('Last 365 days')
 		expect(listLabel('2024')).toBe('2024')
+		expect(listLabel(LOBBY)).toBe('This lobby')
 		expect(listHelp('2024')).toContain('ranked against 2024 only')
 	})
 })
@@ -65,40 +66,34 @@ describe('what a row says', () => {
 		expect(playedOn('2026-08-24T03:17:52Z')).toBe('2026-08-24')
 		expect(playedOn('soon')).toBe('')
 	})
-
-	test('winners read as a sentence', () => {
-		expect(winnersText([])).toBe('')
-		expect(winnersText(['A'])).toBe('Won by A')
-		expect(winnersText(['A', 'B'])).toBe('Won by A and B')
-		expect(winnersText(['A', 'B', 'C'])).toBe('Won by A, B and C')
-	})
 })
 
-describe('the room’s own best', () => {
-	test('each person’s clears in the room’s order, their name on the first only', () => {
+describe('the lobby’s own list', () => {
+	test('each game the lobby won once, hardest first, with who here won it', () => {
+		const SHARED = '871d9c66d6b61cc6e66f708d70e7b7f0'
+		const THIRD = 'ca471967d2efdb45634ae5b541b189b7'
 		const rows = [
-			row('tetrisface', [
-				clear(GAME, 32.7),
-				clear('871d9c66d6b61cc6e66f708d70e7b7f0', 32.6),
-			]),
+			row('tetrisface', [clear(GAME, 32.7), clear(SHARED, 32.6)]),
 			row('newcomer', []),
 			{ name: 'unasked', player: null },
 			row('other', [
 				clear('not-a-replay', 33.9),
-				clear('ca471967d2efdb45634ae5b541b189b7', 30),
+				clear(SHARED, 32.6),
+				clear(THIRD, 30),
 			]),
 		]
 
 		expect(
-			roomBest(rows).map((held) => [
-				held.name,
-				held.first,
-				held.clear.challenge,
+			lobbyClears(rows).map((held) => [
+				held.rank,
+				held.gameId,
+				held.challenge,
+				held.winners,
 			]),
 		).toEqual([
-			['tetrisface', true, 32.7],
-			['tetrisface', false, 32.6],
-			['other', true, 30],
+			[1, GAME, 32.7, ['tetrisface']],
+			[2, SHARED, 32.6, ['tetrisface', 'other']],
+			[3, THIRD, 30, ['other']],
 		])
 	})
 })

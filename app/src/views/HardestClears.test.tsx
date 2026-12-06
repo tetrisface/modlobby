@@ -9,6 +9,8 @@ import { HardestClears } from './HardestClears'
 const invoke = vi.fn()
 vi.mock('@tauri-apps/api/core', () => ({
 	invoke: (...args: unknown[]) => invoke(...args),
+	convertFileSrc: (path: string, scheme: string) =>
+		`${scheme}://${encodeURIComponent(path)}`,
 }))
 vi.mock('@tauri-apps/api/event', () => ({
 	listen: vi.fn(async () => () => {}),
@@ -97,8 +99,12 @@ function click(container: HTMLElement, label: string, nth = 0) {
 	fireEvent.click(found[nth])
 }
 
+/** Who won the first clear on show: its main line, over the map. */
+const winners = (container: HTMLElement) =>
+	container.querySelector('tbody tr .pve-game .pve-winners')?.textContent
+
 describe('hardest clears', () => {
-	test('asks for the room’s mode and shows the last 365 days first', async () => {
+	test('asks for the lobby’s opponent and shows the last 365 days first, its players heading each clear', async () => {
 		answering(LISTS)
 		const { container } = open()
 
@@ -111,8 +117,31 @@ describe('hardest clears', () => {
 		expect(container.textContent).toContain('33.1')
 		expect(container.textContent).toContain('2026-08-24')
 		expect(container.textContent).not.toContain('Ancient Bastion Remake')
-		const row = container.querySelector('tbody tr')
-		expect(row?.getAttribute('title')).toBe('Won by LucyGoesAir')
+		expect(winners(container)).toBe('LucyGoesAir')
+		const game = container.querySelector('tbody .pve-game')
+		expect([...(game?.children ?? [])].map((line) => line.className)).toEqual([
+			'pve-winners',
+			'pve-map',
+		])
+		expect(container.querySelector('tbody [title^="Won by"]')).toBeNull()
+		expect(container.querySelectorAll('tbody tr')).toHaveLength(1)
+		// The map's picture between the challenge and who won it.
+		const cells = [...container.querySelectorAll('tbody tr > td')]
+		expect(cells.map((cell) => cell.className)).toEqual([
+			'pve-place',
+			'num pve-challenge',
+			'pve-thumb',
+			'pve-game',
+			'num',
+			'pve-played',
+			'pve-actions',
+		])
+		expect(cells[2]?.querySelector('img')?.getAttribute('src')).toContain(
+			'Mithril%20Mountain',
+		)
+		expect(
+			container.querySelector('tbody .pve-rank')?.getAttribute('data-medal'),
+		).toBe('1')
 	})
 
 	test('a year is its own list, and a game the viewer won is marked', async () => {
@@ -129,7 +158,10 @@ describe('hardest clears', () => {
 		)
 		const row = container.querySelector('tbody tr')
 		expect(row?.classList.contains('own')).toBe(true)
-		expect(row?.getAttribute('title')).toBe('Won by A, tetrisface and C')
+		expect(winners(container)).toBe('A · tetrisface · C')
+		expect(row?.querySelector('.pve-winners .me')?.textContent).toBe(
+			'tetrisface',
+		)
 	})
 
 	test('Watch fetches and plays the replay by its id; the link opens its page', async () => {
@@ -153,21 +185,51 @@ describe('hardest clears', () => {
 		)
 	})
 
-	test('the room’s own best clears come first, each a Watch away', async () => {
+	test('This lobby, ahead of the periods, lists what the lobby won, each a Watch away', async () => {
 		answering(LISTS)
 		const { container } = open([mine()])
 		await waitFor(() =>
-			expect(container.textContent).toContain('This room’s hardest clears'),
+			expect(container.textContent).toContain('Mithril Mountain'),
 		)
+		const periods = container.querySelector('[aria-label="Which list"]')
+		expect(periods?.querySelector('button')?.textContent).toBe('This lobby')
+
+		click(container, 'This lobby')
 
 		expect(container.textContent).toContain('To Kill The Middle')
 		expect(container.textContent).toContain('32.7')
+		expect(winners(container)).toBe('tetrisface')
 		click(container, 'Watch', 0)
 		await waitFor(() =>
 			expect(invoke).toHaveBeenCalledWith('play_remote_replay', {
 				gameId: MINE,
 			}),
 		)
+	})
+
+	test('another opponent is asked for, and This lobby stays the lobby’s own', async () => {
+		answering(LISTS)
+		const { container } = open([mine()])
+		await waitFor(() =>
+			expect(container.textContent).toContain('Mithril Mountain'),
+		)
+		click(container, 'This lobby')
+
+		click(container, 'Scavengers')
+
+		await waitFor(() =>
+			expect(invoke).toHaveBeenCalledWith('pve_hardest_clears', {
+				mode: 'Scavengers',
+			}),
+		)
+		await waitFor(() =>
+			expect(container.textContent).toContain('Mithril Mountain'),
+		)
+		const lobby = [...container.querySelectorAll('button')].find(
+			(button) => button.textContent === 'This lobby',
+		)
+		expect(lobby?.disabled).toBe(true)
+		expect(lobby?.title).toContain('Raptors')
 	})
 
 	test('a service without the lists says so rather than showing nothing', async () => {
@@ -179,7 +241,6 @@ describe('hardest clears', () => {
 				'The hardest clears are unavailable right now.',
 			),
 		)
-		expect(container.textContent).not.toContain('This room’s')
 	})
 
 	test('a mode with no lists yet says that', async () => {

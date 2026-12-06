@@ -28,6 +28,10 @@ function panel() {
 }
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }))
+// The leaderboard follows engine downloads for its Watch.
+vi.mock('@tauri-apps/api/event', () => ({
+	listen: vi.fn(async () => () => {}),
+}))
 
 /** A promise answered from the test, standing in for a slow service. */
 function deferred<T>() {
@@ -898,6 +902,37 @@ describe('PveScore', () => {
 			sheet.querySelector('header button:last-child') as HTMLButtonElement
 		).click()
 		expect(container.querySelector('.pve-stats')).toBeNull()
+	})
+
+	test('Leaderboard, before Spectators, lays the hardest clears over the panel', async () => {
+		asked.mockResolvedValue(scored)
+		enter([bot('RaptorsAI')])
+		const { getByLabelText } = render(panel)
+		vi.advanceTimersByTime(0)
+		await settle()
+		;(getByLabelText('Open PvE stats') as HTMLButtonElement).click()
+		const sheet = document.querySelector('.pve-stats')!
+		expect(
+			[...sheet.querySelectorAll('header button')].map((button) =>
+				button.textContent?.trim(),
+			),
+		).toEqual(['Leaderboard', 'Spectators', 'Close'])
+		expect(
+			[...sheet.querySelectorAll('[role=tab]')].map((tab) => tab.textContent),
+		).not.toContain('Hardest clears')
+
+		const board = sheet.querySelector('header button') as HTMLButtonElement
+		board.click()
+
+		expect(board.classList.contains('on')).toBe(true)
+		expect(asked).toHaveBeenCalledWith('pve_hardest_clears', {
+			mode: 'Raptors',
+		})
+		// Over the panel, which stays laid out beneath so the card keeps its size.
+		expect(sheet.querySelector('.pve-under.board > .pve-board')).not.toBeNull()
+		expect(sheet.querySelector('.pve-under .pve-summary')).not.toBeNull()
+		board.click()
+		expect(sheet.querySelector('.pve-board')).toBeNull()
 	})
 
 	test('the spectators toggle is remembered the next time the panel is drawn', async () => {

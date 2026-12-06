@@ -6159,7 +6159,7 @@ input[type='checkbox'].v-edit {
 
 /* Prose wraps at the width the tables settle on instead of asking for its
    own: one long sentence would widen the card to its cap. */
-.pve-stats > p,
+.pve-page > p,
 .pve-line,
 .pve-caption {
 	contain: inline-size;
@@ -6596,42 +6596,174 @@ input[type='checkbox'].v-edit {
 	font-weight: 600;
 }
 
-/* The hardest clears: the room's own, then a period's list, each row a
-   Watch away. Headings in the group style, so the view reads as the record
-   tabs do. */
-.pve-hardest {
-	padding-bottom: 0.5rem;
+/* The panel's body and the leaderboard over it. The body stays laid out
+   under the board, unseen, so the card keeps the size it had; the floor is
+   for a body that is only a line while the service is asked. */
+.pve-under {
+	position: relative;
 }
 
-.pve-subhead {
+.pve-under.board {
+	min-height: 24rem;
+}
+
+.pve-page {
+	display: flex;
+	flex-direction: column;
+	gap: 0.625rem;
+}
+
+.pve-under.board > .pve-page {
+	visibility: hidden;
+}
+
+.pve-board {
+	position: absolute;
+	inset: 0;
+	display: flex;
+	flex-direction: column;
+}
+
+/* The hardest clears: an opponent and a list to pick, then the list, each
+   game a Watch away with its winners on the line under it. Only the list
+   scrolls. */
+.pve-hardest {
+	display: flex;
+	flex: 1;
+	flex-direction: column;
+	gap: 0.375rem;
+	min-height: 0;
+}
+
+.pve-hardest-head {
 	display: flex;
 	align-items: center;
 	gap: 0.75rem;
-	margin: 0.75rem 0 0.25rem;
 }
 
-.pve-subhead h3,
-h3.pve-subhead {
-	margin: 0;
+.pve-hardest-scroll {
+	flex: 1;
+	min-height: 0;
+	overflow-y: auto;
+	scrollbar-gutter: stable;
+}
+
+/* A leaderboard row: the place, the challenge as the headline figure, the
+   map's picture, who won it over the map's name, then when, and the Watch.
+   Every cell starts on the players' first line, however many lines they
+   wrap to. */
+.pve-clears td {
+	border-bottom-color: var(--line-soft);
+}
+
+.pve-clears tbody td {
+	padding-top: 0.5rem;
+	padding-bottom: 0.5rem;
+}
+
+.pve-clears tbody tr:hover td {
+	background: var(--raised);
+}
+
+/* A game you won: an accent edge and a tint, your name lit in the players,
+   the rest of the row in its usual colours. */
+.pve-clears tr.own td {
+	color: inherit;
+	font-weight: inherit;
+	background: rgb(88 196 255 / 6%);
+}
+
+.pve-clears tr.own td:first-child {
+	box-shadow: inset 2px 0 var(--accent);
+}
+
+.pve-clears .pve-place {
+	width: 1%;
+	text-align: center;
+}
+
+.pve-rank {
+	display: inline-grid;
+	place-items: center;
+	min-width: 1.625rem;
+	height: 1.625rem;
+	padding: 0 0.3rem;
+	border-radius: 999px;
 	font-family: var(--display);
-	font-size: 0.625rem;
-	letter-spacing: 0.04em;
-	text-transform: uppercase;
+	font-size: 0.8125rem;
+	font-weight: 700;
 	color: var(--faint);
 }
 
-.pve-clears td.pve-map {
-	max-width: 14rem;
+/* The first three wear medals. */
+.pve-rank[data-medal] {
+	color: var(--bg);
+}
+
+.pve-rank[data-medal='1'] {
+	background: var(--gold);
+	box-shadow: 0 0 0.75rem rgb(232 189 82 / 35%);
+}
+
+.pve-rank[data-medal='2'] {
+	background: var(--silver);
+}
+
+.pve-rank[data-medal='3'] {
+	background: #c98a54;
+}
+
+.pve-clears tbody td.pve-challenge {
+	font-size: 1rem;
+	font-weight: 600;
+	color: var(--text);
+}
+
+/* The map, cut to a small landscape tile (`CLEAR_TILE`), its frame showing
+   where a map has no picture. */
+.pve-clears td.pve-thumb {
+	width: 1%;
+	padding-right: 0;
+}
+
+.pve-thumb .map-pic {
+	width: 3.5rem;
+	height: 2.5rem;
+	border-radius: 3px;
+	background-color: var(--sunken);
+	box-shadow: inset 0 0 0 1px var(--line);
 	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
 }
 
-.pve-clears td.pve-played {
-	white-space: nowrap;
+/* Takes the width the figures leave, so a long list of winners wraps here
+   rather than pushing the figures apart. */
+.pve-clears td.pve-game {
+	width: 100%;
 }
 
-.pve-clears td.pve-actions {
+.pve-game .pve-winners {
+	font-weight: 600;
+	color: var(--text);
+	line-height: 1.35;
+}
+
+.pve-winners .me {
+	color: var(--accent);
+}
+
+.pve-game .pve-map {
+	margin-top: 0.125rem;
+	font-size: 0.6875rem;
+	color: var(--muted);
+}
+
+.pve-clears tbody td.pve-played {
+	white-space: nowrap;
+	font-family: var(--mono);
+	color: var(--muted);
+}
+
+.pve-clears td.pve-actions > div {
 	display: flex;
 	align-items: center;
 	justify-content: flex-end;
@@ -8321,23 +8453,24 @@ button.link:hover {
 }
 
 /* Narrow: the columns a reader can reconstruct from the widget itself go
-   first, so what is left is the name, the headline number and the buttons. */
+   first, so what is left is the name, the headline number and the buttons.
+   The hardest clears borrow the table's look, not its columns. */
 @media (max-width: 62rem) {
-	.widget-table th:nth-child(6),
-	.widget-table td:nth-child(6),
-	.widget-table th:nth-child(7),
-	.widget-table td:nth-child(7),
-	.widget-table th:nth-child(8),
-	.widget-table td:nth-child(8) {
+	.widget-table:not(.pve-clears) th:nth-child(6),
+	.widget-table:not(.pve-clears) td:nth-child(6),
+	.widget-table:not(.pve-clears) th:nth-child(7),
+	.widget-table:not(.pve-clears) td:nth-child(7),
+	.widget-table:not(.pve-clears) th:nth-child(8),
+	.widget-table:not(.pve-clears) td:nth-child(8) {
 		display: none;
 	}
 }
 
 @media (max-width: 46rem) {
-	.widget-table th:nth-child(5),
-	.widget-table td:nth-child(5),
-	.widget-table th:nth-child(9),
-	.widget-table td:nth-child(9) {
+	.widget-table:not(.pve-clears) th:nth-child(5),
+	.widget-table:not(.pve-clears) td:nth-child(5),
+	.widget-table:not(.pve-clears) th:nth-child(9),
+	.widget-table:not(.pve-clears) td:nth-child(9) {
 		display: none;
 	}
 }

@@ -6,6 +6,8 @@ export type Segment<T extends string> = {
 	title?: string
 	/** Classes of its own, where a segment says something about itself. */
 	classList?: Record<string, boolean>
+	/** Greyed alone where only it does not apply, with `title` saying why. */
+	disabled?: boolean
 }
 
 /**
@@ -45,7 +47,7 @@ export function Segmented<T extends string>(props: {
 							on: lit(option().value),
 						}}
 						aria-pressed={lit(option().value)}
-						disabled={props.disabled}
+						disabled={props.disabled || option().disabled}
 						title={option().title}
 						onClick={() => props.onChange(option().value)}
 					>

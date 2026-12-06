@@ -100,10 +100,10 @@ export function PveStats(props: {
 	onClose: () => void
 }) {
 	const room = useRoom()
-	/** The record tabs, plus the hardest clears and the widget's Diagnostics as views of their own. */
-	const [view, setView] = createSignal<Tab | 'hardest' | 'diagnostics'>(
-		'achievements',
-	)
+	/** The record tabs, plus the widget's Diagnostics as a view of its own. */
+	const [view, setView] = createSignal<Tab | 'diagnostics'>('achievements')
+	/** The hardest clears, laid over the panel while on. */
+	const [board, setBoard] = createSignal(false)
 	const [tab, setTab] = createSignal<Tab>('achievements')
 	/** The column clicked, while one has been since the tab opened. */
 	const [chosen, setChosen] = createSignal<number | typeof BY_NAME | null>(null)
@@ -171,9 +171,9 @@ export function PveStats(props: {
 			),
 	)
 
-	const pick = (next: Tab | 'hardest' | 'diagnostics') => {
+	const pick = (next: Tab | 'diagnostics') => {
 		setView(next)
-		if (next === 'hardest' || next === 'diagnostics') return
+		if (next === 'diagnostics') return
 		setTab(next)
 		setChosen(null)
 		setDescending(true)
@@ -331,6 +331,15 @@ export function PveStats(props: {
 					<span class='spacer' />
 					<button
 						type='button'
+						classList={{ on: board() }}
+						aria-pressed={board()}
+						title='The hardest games won against each opponent, and this lobby’s own, each with its replay'
+						onClick={() => setBoard(!board())}
+					>
+						Leaderboard
+					</button>
+					<button
+						type='button'
 						classList={{ on: spectators() }}
 						title='Records of the people watching, under the players'
 						onClick={() => setSpectators(!spectators())}
@@ -342,370 +351,372 @@ export function PveStats(props: {
 					</button>
 				</header>
 
-				<Show
-					when={props.score}
-					fallback={
+				{/* The leaderboard lies over the panel, which stays laid out
+				    beneath it, so the card keeps its size either way. */}
+				<div class='pve-under' classList={{ board: board() }}>
+					<div class='pve-page'>
 						<Show
-							when={!props.waiting && props.failure}
+							when={props.score}
 							fallback={
-								<Thinking still title='asking how hard this setup is' />
+								<Show
+									when={!props.waiting && props.failure}
+									fallback={
+										<Thinking still title='asking how hard this setup is' />
+									}
+								>
+									{(why) => <p class='muted'>Unavailable: {why()}</p>}
+								</Show>
 							}
 						>
-							{(why) => <p class='muted'>Unavailable: {why()}</p>}
-						</Show>
-					}
-				>
-					{(score) => (
-						<>
-							<div class='pve-summary'>
-								<Figure
-									label='Win chance'
-									value={paired(
-										score().winChance,
-										score().full?.winChance,
-										chance,
-										'—',
-									)}
-									help={`Estimated chance a representative current BAR human team wins this map and setup. The people in this room are not part of that estimate.${seats()}`}
-								/>
-								<Figure
-									label='Challenge'
-									value={paired(
-										score().challenge,
-										score().full?.challenge,
-										tenths,
-										'Unplaced',
-									)}
-									help={`Absolute difficulty on a 0-34 scale. 17 is an estimated even game for a representative human team; higher is harder. Harder than is its place among played games.${seats()}`}
-								/>
-								<Figure
-									label='Harder than'
-									value={paired(
-										score().percentile,
-										score().full?.percentile,
-										percentRank,
-										'Unplaced',
-									)}
-									help={`Share of eligible played ${ai()} games whose setup had a lower Challenge than this one. A relative placement, not the Challenge score itself.${seats()}`}
-								/>
-								<Figure
-									label='Confidence'
-									value={confidenceText(score())}
-									help={confidenceHelp(score(), ai())}
-									class={
-										score().confidence
-											? `confidence-${score().confidence!.level}`
-											: ''
-									}
-								/>
-								<Figure
-									label='Match'
-									value={matchText(score())}
-									help={matchHelp(score())}
-									class={
-										score().matched.status === 'exact'
-											? 'exact'
-											: bestEffortText(score())
-												? 'best-effort'
-												: ''
-									}
-								/>
-							</div>
+							{(score) => (
+								<>
+									<div class='pve-summary'>
+										<Figure
+											label='Win chance'
+											value={paired(
+												score().winChance,
+												score().full?.winChance,
+												chance,
+												'—',
+											)}
+											help={`Estimated chance a representative current BAR human team wins this map and setup. The people in this room are not part of that estimate.${seats()}`}
+										/>
+										<Figure
+											label='Challenge'
+											value={paired(
+												score().challenge,
+												score().full?.challenge,
+												tenths,
+												'Unplaced',
+											)}
+											help={`Absolute difficulty on a 0-34 scale. 17 is an estimated even game for a representative human team; higher is harder. Harder than is its place among played games.${seats()}`}
+										/>
+										<Figure
+											label='Harder than'
+											value={paired(
+												score().percentile,
+												score().full?.percentile,
+												percentRank,
+												'Unplaced',
+											)}
+											help={`Share of eligible played ${ai()} games whose setup had a lower Challenge than this one. A relative placement, not the Challenge score itself.${seats()}`}
+										/>
+										<Figure
+											label='Confidence'
+											value={confidenceText(score())}
+											help={confidenceHelp(score(), ai())}
+											class={
+												score().confidence
+													? `confidence-${score().confidence!.level}`
+													: ''
+											}
+										/>
+										<Figure
+											label='Match'
+											value={matchText(score())}
+											help={matchHelp(score())}
+											class={
+												score().matched.status === 'exact'
+													? 'exact'
+													: bestEffortText(score())
+														? 'best-effort'
+														: ''
+											}
+										/>
+									</div>
 
-							<Show when={score().histogram.length > 0}>
-								<div class='pve-hist'>
-									<div
-										class='pve-bars'
-										classList={{ rate: measure() === 'winrate' }}
-										onMouseLeave={() => setHovered(null)}
-									>
-										<Show when={measure() === 'winrate'}>
-											<i class='pve-half' />
-											<Show
-												when={
-													lead()?.winChance != null && lead()?.challenge != null
-												}
+									<Show when={score().histogram.length > 0}>
+										<div class='pve-hist'>
+											<div
+												class='pve-bars'
+												classList={{ rate: measure() === 'winrate' }}
+												onMouseLeave={() => setHovered(null)}
 											>
-												<i
-													class='pve-predicted'
-													style={{
-														left: `${(Math.min(lead()!.challenge!, TOP) / TOP) * 100}%`,
-														bottom: `${lead()!.winChance! * 100}%`,
-													}}
-												/>
-											</Show>
-										</Show>
-										<For each={shown()}>
-											{(bar, index) => (
-												<div
-													class='pve-bar'
-													classList={{
-														current: bar.current,
-														// Near an edge the panel opens inward, so it is never
-														// cut off by the card.
-														start: bar.left + bar.width / 2 < 1 / 3,
-														end: bar.left + bar.width / 2 > 2 / 3,
-													}}
-													style={{
-														left: `${bar.left * 100}%`,
-														width: `${bar.width * 100}%`,
-													}}
-													onMouseEnter={() => setHovered(index())}
-												>
-													<i
-														class='pop'
-														style={{
-															height: `${bar.popHeight}%`,
-															'--sure': bar.sure,
-														}}
-													/>
-													<Show when={bar.ownHeight > 0}>
+												<Show when={measure() === 'winrate'}>
+													<i class='pve-half' />
+													<Show
+														when={
+															lead()?.winChance != null &&
+															lead()?.challenge != null
+														}
+													>
 														<i
-															class='own'
-															style={{ height: `${bar.ownHeight}%` }}
+															class='pve-predicted'
+															style={{
+																left: `${(Math.min(lead()!.challenge!, TOP) / TOP) * 100}%`,
+																bottom: `${lead()!.winChance! * 100}%`,
+															}}
 														/>
 													</Show>
-													{/* The bin's place on the axis, over the ticks while
-													    hovered, then the widget's panel below the axis:
-													    instant and styled, unlike a native title. */}
-													<span class='pve-at'>{bar.mid}</span>
-													<span class='pve-tip' role='tooltip'>
-														{bar.help}
-													</span>
-												</div>
-											)}
-										</For>
-										{/* Reading lines for the hovered bar: from each of its
-										    bars' tops to the quieter edge, the value written there. */}
-										<Show when={reading()}>
-											{(read) => (
-												<For each={read().lines}>
-													{(line) => (
+												</Show>
+												<For each={shown()}>
+													{(bar, index) => (
 														<div
-															class='pve-guide'
+															class='pve-bar'
 															classList={{
-																own: line.own,
-																below: line.below,
-																right: read().side === 'right',
+																current: bar.current,
+																// Near an edge the panel opens inward, so it is never
+																// cut off by the card.
+																start: bar.left + bar.width / 2 < 1 / 3,
+																end: bar.left + bar.width / 2 > 2 / 3,
 															}}
 															style={{
-																left: `${read().from * 100}%`,
-																width: `${(read().to - read().from) * 100}%`,
-																bottom: `${line.height}%`,
+																left: `${bar.left * 100}%`,
+																width: `${bar.width * 100}%`,
 															}}
+															onMouseEnter={() => setHovered(index())}
 														>
-															<span>{line.text}</span>
+															<i
+																class='pop'
+																style={{
+																	height: `${bar.popHeight}%`,
+																	'--sure': bar.sure,
+																}}
+															/>
+															<Show when={bar.ownHeight > 0}>
+																<i
+																	class='own'
+																	style={{ height: `${bar.ownHeight}%` }}
+																/>
+															</Show>
+															{/* The bin's place on the axis, over the ticks while
+													    hovered, then the widget's panel below the axis:
+													    instant and styled, unlike a native title. */}
+															<span class='pve-at'>{bar.mid}</span>
+															<span class='pve-tip' role='tooltip'>
+																{bar.help}
+															</span>
 														</div>
 													)}
 												</For>
-											)}
-										</Show>
-									</div>
-									<div class='pve-scale'>
-										<For each={TICKS}>
-											{(at) => (
-												<span
-													class='pve-tick'
-													style={{ left: `${(at / TOP) * 100}%` }}
+												{/* Reading lines for the hovered bar: from each of its
+										    bars' tops to the quieter edge, the value written there. */}
+												<Show when={reading()}>
+													{(read) => (
+														<For each={read().lines}>
+															{(line) => (
+																<div
+																	class='pve-guide'
+																	classList={{
+																		own: line.own,
+																		below: line.below,
+																		right: read().side === 'right',
+																	}}
+																	style={{
+																		left: `${read().from * 100}%`,
+																		width: `${(read().to - read().from) * 100}%`,
+																		bottom: `${line.height}%`,
+																	}}
+																>
+																	<span>{line.text}</span>
+																</div>
+															)}
+														</For>
+													)}
+												</Show>
+											</div>
+											<div class='pve-scale'>
+												<For each={TICKS}>
+													{(at) => (
+														<span
+															class='pve-tick'
+															style={{ left: `${(at / TOP) * 100}%` }}
+														>
+															{at}
+														</span>
+													)}
+												</For>
+											</div>
+											<div class='pve-legend-row'>
+												<div
+													class='pve-legend'
+													title={histogramHelp(lead()!, me(), measure())}
 												>
-													{at}
-												</span>
-											)}
-										</For>
-									</div>
-									<div class='pve-legend-row'>
-										<div
-											class='pve-legend'
-											title={histogramHelp(lead()!, me(), measure())}
-										>
-											<Show
-												when={measure() === 'winrate'}
-												fallback={
-													<>
+													<Show
+														when={measure() === 'winrate'}
+														fallback={
+															<>
+																<span>
+																	<i class='pve-swatch pop' />
+																	Everyone's played games
+																</span>
+																<span>
+																	<i class='pve-swatch own' />
+																	Your clears
+																</span>
+															</>
+														}
+													>
 														<span>
 															<i class='pve-swatch pop' />
-															Everyone's played games
+															Human win rate
 														</span>
-														<span>
-															<i class='pve-swatch own' />
-															Your clears
-														</span>
-													</>
-												}
-											>
-												<span>
-													<i class='pve-swatch pop' />
-													Human win rate
-												</span>
-												<Show
-													when={
-														(me()?.accomplishments.challenges.playHistogram
-															.length ?? 0) > 0
-													}
-												>
+														<Show
+															when={
+																(me()?.accomplishments.challenges.playHistogram
+																	.length ?? 0) > 0
+															}
+														>
+															<span>
+																<i class='pve-swatch own' />
+																Your win rate
+															</span>
+														</Show>
+														<Show
+															when={
+																lead()?.winChance != null &&
+																lead()?.challenge != null
+															}
+														>
+															<span>
+																<i class='pve-swatch predicted' />
+																Predicted
+															</span>
+														</Show>
+													</Show>
 													<span>
-														<i class='pve-swatch own' />
-														Your win rate
+														<i class='pve-swatch current' />
+														Current
 													</span>
-												</Show>
-												<Show
-													when={
-														lead()?.winChance != null &&
-														lead()?.challenge != null
-													}
-												>
-													<span>
-														<i class='pve-swatch predicted' />
-														Predicted
-													</span>
-												</Show>
-											</Show>
-											<span>
-												<i class='pve-swatch current' />
-												Current
-											</span>
+												</div>
+												<Segmented
+													label='Bar height'
+													value={measure()}
+													options={MEASURES}
+													onChange={setMeasure}
+												/>
+											</div>
+											<p class='pve-caption'>{caption(lead()!, me())}</p>
 										</div>
-										<Segmented
-											label='Bar height'
-											value={measure()}
-											options={MEASURES}
-											onChange={setMeasure}
+									</Show>
+
+									<Show when={dataWindow(score())}>
+										{(window) => (
+											<div
+												class='pve-line'
+												title='The games the service rests on: the oldest to how long ago the newest was played. Games after that are not part of these numbers yet.'
+											>
+												<span class='pve-label'>Data</span>
+												<span>{window()}</span>
+											</div>
+										)}
+									</Show>
+									<Show when={matchLine(score())}>
+										{(line) => <p class='pve-line muted'>{line()}</p>}
+									</Show>
+									<Show when={bestEffortText(score())}>
+										{(text) => <p class='pve-line warn'>{text()}</p>}
+									</Show>
+
+									<section class='pve-players'>
+										<TabStrip
+											tabs={[
+												...TABS.map((held) => ({ ...held })),
+												{
+													key: 'diagnostics',
+													label: 'Diagnostics',
+													title:
+														'Field differences, request coverage, match details and ids',
+												},
+											]}
+											active={view()}
+											onSelect={(key) => pick(key as Tab | 'diagnostics')}
 										/>
-									</div>
-									<p class='pve-caption'>{caption(lead()!, me())}</p>
-								</div>
-							</Show>
-
-							<Show when={dataWindow(score())}>
-								{(window) => (
-									<div
-										class='pve-line'
-										title='The games the service rests on: the oldest to how long ago the newest was played. Games after that are not part of these numbers yet.'
-									>
-										<span class='pve-label'>Data</span>
-										<span>{window()}</span>
-									</div>
-								)}
-							</Show>
-							<Show when={matchLine(score())}>
-								{(line) => <p class='pve-line muted'>{line()}</p>}
-							</Show>
-							<Show when={bestEffortText(score())}>
-								{(text) => <p class='pve-line warn'>{text()}</p>}
-							</Show>
-
-							<section class='pve-players'>
-								<TabStrip
-									tabs={[
-										...TABS.map((held) => ({ ...held })),
-										{
-											key: 'hardest',
-											label: 'Hardest clears',
-											title:
-												'The hardest games won against this opponent, and this room’s own, each with its replay',
-										},
-										{
-											key: 'diagnostics',
-											label: 'Diagnostics',
-											title:
-												'Field differences, request coverage, match details and ids',
-										},
-									]}
-									active={view()}
-									onSelect={(key) =>
-										pick(key as Tab | 'hardest' | 'diagnostics')
-									}
-								/>
-								<div class='pve-frame'>
-									{/* Every record tab with everyone in it, laid out but never
+										<div class='pve-frame'>
+											{/* Every record tab with everyone in it, laid out but never
 									    seen: the frame takes the biggest one's size up front, so
 									    no tab or spectator row resizes it later. */}
-									<div class='pve-sizer' aria-hidden='true'>
-										<For each={everyTab()}>
-											{(tabColumns) => (
-												<table class='widget-table pve-table'>
-													<thead>
-														<Heads columns={tabColumns} />
-													</thead>
-													<Body
-														columns={tabColumns}
-														groups={split()}
-														spectators
-													/>
-												</table>
-											)}
-										</For>
-									</div>
-									<div class='pve-scroll'>
-										<Switch
-											fallback={
-												<table class='widget-table pve-table'>
-													<thead>
-														<Heads columns={cols()} />
-													</thead>
-													<Body
-														columns={cols()}
-														groups={groups()}
-														spectators={spectators()}
-													/>
-												</table>
-											}
-										>
-											<Match when={view() === 'hardest'}>
-												<HardestClears
-													mode={ai()}
-													rows={[
-														...groups().players,
-														...(spectators() ? groups().watchers : []),
-													]}
-													me={room.me()}
-												/>
-											</Match>
-											<Match when={view() === 'diagnostics'}>
-												<div class='pve-diag'>
-													<For each={diagnosticRows(score())}>
-														{(row) => (
-															<div class='pve-diag-row'>
-																<span class='pve-label'>{row.label}</span>
-																<span>{row.value}</span>
-															</div>
-														)}
-													</For>
-													<Show when={score().matched.diffs.length > 0}>
-														<table class='widget-table pve-table pve-diffs'>
+											<div class='pve-sizer' aria-hidden='true'>
+												<For each={everyTab()}>
+													{(tabColumns) => (
+														<table class='widget-table pve-table'>
 															<thead>
-																<tr>
-																	<th>Field</th>
-																	<th>Current</th>
-																	<th>
-																		{score().matched.method === 'raw_fallback'
-																			? 'Fallback'
-																			: 'Similar'}
-																	</th>
-																</tr>
+																<Heads columns={tabColumns} />
 															</thead>
-															<tbody>
-																<For each={score().matched.diffs}>
-																	{(diff) => (
-																		<tr>
-																			<td>{diff.column}</td>
-																			<td>{diff.current}</td>
-																			<td>{diff.closest}</td>
-																		</tr>
-																	)}
-																</For>
-															</tbody>
+															<Body
+																columns={tabColumns}
+																groups={split()}
+																spectators
+															/>
 														</table>
-													</Show>
-												</div>
-											</Match>
-										</Switch>
-									</div>
-								</div>
-							</section>
-						</>
-					)}
-				</Show>
+													)}
+												</For>
+											</div>
+											<div class='pve-scroll'>
+												<Switch
+													fallback={
+														<table class='widget-table pve-table'>
+															<thead>
+																<Heads columns={cols()} />
+															</thead>
+															<Body
+																columns={cols()}
+																groups={groups()}
+																spectators={spectators()}
+															/>
+														</table>
+													}
+												>
+													<Match when={view() === 'diagnostics'}>
+														<div class='pve-diag'>
+															<For each={diagnosticRows(score())}>
+																{(row) => (
+																	<div class='pve-diag-row'>
+																		<span class='pve-label'>{row.label}</span>
+																		<span>{row.value}</span>
+																	</div>
+																)}
+															</For>
+															<Show when={score().matched.diffs.length > 0}>
+																<table class='widget-table pve-table pve-diffs'>
+																	<thead>
+																		<tr>
+																			<th>Field</th>
+																			<th>Current</th>
+																			<th>
+																				{score().matched.method ===
+																				'raw_fallback'
+																					? 'Fallback'
+																					: 'Similar'}
+																			</th>
+																		</tr>
+																	</thead>
+																	<tbody>
+																		<For each={score().matched.diffs}>
+																			{(diff) => (
+																				<tr>
+																					<td>{diff.column}</td>
+																					<td>{diff.current}</td>
+																					<td>{diff.closest}</td>
+																				</tr>
+																			)}
+																		</For>
+																	</tbody>
+																</table>
+															</Show>
+														</div>
+													</Match>
+												</Switch>
+											</div>
+										</div>
+									</section>
+								</>
+							)}
+						</Show>
+					</div>
+					<Show when={board()}>
+						<div class='pve-board'>
+							<HardestClears
+								mode={ai()}
+								rows={[
+									...groups().players,
+									...(spectators() ? groups().watchers : []),
+								]}
+								me={room.me()}
+							/>
+						</div>
+					</Show>
+				</div>
 			</div>
 		</div>
 	)

@@ -11,57 +11,80 @@ import {
 	onMount,
 } from 'solid-js'
 import { openExternal } from '../components/Linkify'
+import { MapPicture } from '../components/MapPicture'
 import { Segmented } from '../components/Segmented'
 import { Thinking } from '../components/Thinking'
 import { WatchButton } from '../components/WatchButton'
 import { Glyph } from '../components/icons'
-import type { BestClear } from '../ipc/bindings/BestClear'
 import type { EngineProgress } from '../ipc/bindings/EngineProgress'
+import type { ListedClear } from '../ipc/bindings/ListedClear'
 import { api, describeError } from '../ipc/client'
 import { tenths } from '../lib/challenge'
 import {
+	LOBBY,
+	MODES,
 	RECENT,
 	listHelp,
 	listLabel,
+	lobbyClears,
 	playedOn,
 	remoteWatchStep,
 	replayPage,
-	roomBest,
-	winnersText,
 } from '../lib/hardest'
+import { CLEAR_TILE } from '../lib/maps'
 import type { Row } from '../lib/pve'
 import { pushNotice } from '../store/chat'
 import { lobby } from '../store/lobby'
 
 /**
- * The hardest games won against the room's opponent, and the room's own
- * best, each one a Watch away.
+ * The hardest games won against each opponent the service keeps lists for,
+ * and the lobby's own best, each one a Watch away; who won a game is on the
+ * line under it.
  *
  * The service keeps one list for the last 365 days and one per calendar
  * year, and never ranks one year against another: the game changes, and the
  * hardest lobbies of 2024 were won far more often than today's at the same
- * challenge. A list holds only challenges that rest on plenty of games.
- * Winners' names are in each row's tooltip.
+ * challenge. A list holds only challenges that rest on plenty of games. The
+ * lobby's list comes from its people's records, which are against the
+ * lobby's own opponent only.
  */
 export function HardestClears(props: {
-	/** The service's name for the room's mode: Raptors, Scavengers or Barbarian. */
+	/** The service's name for the lobby's opponent: Raptors, Scavengers or Barbarian. */
 	mode: string
-	/** The people whose own best clears are shown, in the room's order. */
+	/** The people whose own best clears make the lobby's list, in the lobby's order. */
 	rows: readonly Row[]
 	me: string | null
 }) {
-	const [clears] = createResource(
-		() => props.mode || undefined,
-		(mode) => api.pveHardestClears(mode),
-	)
+	const own = () => MODES.find((mode) => mode === props.mode)
+	const [picked, setPicked] = createSignal<string | null>(null)
+	/** The opponent picked, else the lobby's, else the first the service knows. */
+	const mode = () => picked() ?? own() ?? MODES[0]
+	const [clears] = createResource(mode, (mode) => api.pveHardestClears(mode))
 	/** The answer, or nothing while there is none: a failed resource throws on reading. */
 	const answer = () => (clears.error ? undefined : clears())
 	const lists = () => answer()?.lists ?? []
 	const [chosen, setChosen] = createSignal(RECENT)
+	const lobbyShown = () => chosen() === LOBBY && mode() === own()
 	const list = createMemo(
 		() => lists().find((held) => held.key === chosen()) ?? lists()[0],
 	)
-	const own = createMemo(() => roomBest(props.rows))
+	const ours = createMemo(() => lobbyClears(props.rows))
+	const periods = () => [
+		{
+			value: LOBBY,
+			label: listLabel(LOBBY),
+			title:
+				mode() === own()
+					? listHelp(LOBBY)
+					: `This lobby’s records are against ${own() ?? 'its own opponent'} only`,
+			disabled: mode() !== own(),
+		},
+		...lists().map((held) => ({
+			value: held.key,
+			label: listLabel(held.key),
+			title: listHelp(held.key),
+		})),
+	]
 
 	// A Watch is the replay from BAR's archive, then its engine, game and map.
 	const [watching, setWatching] = createSignal<string | null>(null)
@@ -85,133 +108,151 @@ export function HardestClears(props: {
 		}
 	}
 
-	const Actions = (held: { clear: BestClear }) => (
+	const Actions = (held: { gameId: string }) => (
 		<td class='pve-actions'>
-			<WatchButton
-				step={
-					watching() === held.clear.gameId
-						? remoteWatchStep(engine(), lobby.download)
-						: null
-				}
-				disabled={lobby.engine.state === 'running' || watching() !== null}
-				onClick={() => void watch(held.clear.gameId)}
-			/>
-			<Show when={replayPage(held.clear.gameId)}>
-				{(page) => (
-					<button
-						type='button'
-						class='link-button'
-						title='This replay on beyondallreason.info'
-						aria-label='Open the replay page'
-						onClick={() => void openExternal(page())}
-					>
-						<Glyph id='act-external' />
-					</button>
-				)}
-			</Show>
+			<div>
+				<WatchButton
+					step={
+						watching() === held.gameId
+							? remoteWatchStep(engine(), lobby.download)
+							: null
+					}
+					disabled={lobby.engine.state === 'running' || watching() !== null}
+					onClick={() => void watch(held.gameId)}
+				/>
+				<Show when={replayPage(held.gameId)}>
+					{(page) => (
+						<button
+							type='button'
+							class='link-button'
+							title='This replay on beyondallreason.info'
+							aria-label='Open the replay page'
+							onClick={() => void openExternal(page())}
+						>
+							<Glyph id='act-external' />
+						</button>
+					)}
+				</Show>
+			</div>
 		</td>
 	)
 
-	const Game = (held: { clear: BestClear }) => (
-		<>
-			<td class='num'>{tenths(held.clear.challenge)}</td>
-			<td class='pve-map'>{held.clear.map ?? ''}</td>
-			<td class='num'>{held.clear.teamSize}</td>
-			<td class='pve-played'>{playedOn(held.clear.playedAt)}</td>
-			<Actions clear={held.clear} />
-		</>
+	const Clears = (held: { clears: readonly ListedClear[] }) => (
+		<table class='widget-table pve-table pve-clears'>
+			<thead>
+				<tr>
+					<th class='pve-place'>#</th>
+					<th class='num'>Challenge</th>
+					<th />
+					<th>Players</th>
+					<th class='num'>Team</th>
+					<th>Played</th>
+					<th />
+				</tr>
+			</thead>
+			<tbody>
+				<For each={held.clears}>
+					{(clear) => (
+						<tr
+							classList={{
+								own: props.me !== null && clear.winners.includes(props.me),
+							}}
+						>
+							<td class='pve-place'>
+								<span
+									class='pve-rank'
+									data-medal={clear.rank <= 3 ? clear.rank : undefined}
+								>
+									{clear.rank}
+								</span>
+							</td>
+							<td class='num pve-challenge'>{tenths(clear.challenge)}</td>
+							<td class='pve-thumb'>
+								<MapPicture
+									mapName={clear.map ?? ''}
+									width={CLEAR_TILE.width}
+									height={CLEAR_TILE.height}
+									lazy
+								/>
+							</td>
+							<td class='pve-game'>
+								<div class='pve-winners'>
+									<For each={clear.winners}>
+										{(name, index) => (
+											<>
+												{index() > 0 ? ' · ' : ''}
+												<span classList={{ me: name === props.me }}>
+													{name}
+												</span>
+											</>
+										)}
+									</For>
+								</div>
+								<div class='pve-map'>{clear.map ?? ''}</div>
+							</td>
+							<td class='num'>{clear.teamSize}</td>
+							<td class='pve-played'>{playedOn(clear.playedAt)}</td>
+							<Actions gameId={clear.gameId} />
+						</tr>
+					)}
+				</For>
+			</tbody>
+		</table>
 	)
 
 	return (
 		<div class='pve-hardest'>
-			<Show when={own().length > 0}>
-				<h3 class='pve-subhead'>This room’s hardest clears</h3>
-				<table class='widget-table pve-table pve-clears'>
-					<thead>
-						<tr>
-							<th>Player</th>
-							<th class='num'>Challenge</th>
-							<th>Map</th>
-							<th class='num'>Team</th>
-							<th>Played</th>
-							<th />
-						</tr>
-					</thead>
-					<tbody>
-						<For each={own()}>
-							{(held) => (
-								<tr classList={{ own: held.name === props.me }}>
-									<td class='pve-name'>{held.first ? held.name : ''}</td>
-									<Game clear={held.clear} />
-								</tr>
-							)}
-						</For>
-					</tbody>
-				</table>
-			</Show>
-
-			<div class='pve-subhead pve-hardest-head'>
-				<h3>Hardest clears</h3>
-				<Show when={lists().length > 1}>
-					<Segmented
-						label='Which period'
-						value={list()?.key ?? RECENT}
-						options={lists().map((held) => ({
-							value: held.key,
-							label: listLabel(held.key),
-							title: listHelp(held.key),
-						}))}
-						onChange={setChosen}
-					/>
-				</Show>
+			<div class='pve-hardest-head'>
+				<Segmented
+					label='Which opponent'
+					value={mode()}
+					options={MODES.map((held) => ({
+						value: held,
+						label: held,
+						title: `The hardest games won against ${held}`,
+					}))}
+					onChange={setPicked}
+				/>
+				<span class='spacer' />
+				<Segmented
+					label='Which list'
+					value={lobbyShown() ? LOBBY : (list()?.key ?? RECENT)}
+					options={periods()}
+					onChange={setChosen}
+				/>
 			</div>
-			<Switch>
-				<Match when={clears.loading}>
-					<p class='pve-line'>
-						<Thinking title='asking for the hardest clears' />
-					</p>
-				</Match>
-				<Match when={clears.error}>
-					<p class='pve-line muted'>
-						The hardest clears are unavailable right now.
-					</p>
-				</Match>
-				<Match when={list()} keyed>
-					{(shown) => (
-						<table class='widget-table pve-table pve-clears'>
-							<thead>
-								<tr>
-									<th class='num'>#</th>
-									<th class='num'>Challenge</th>
-									<th>Map</th>
-									<th class='num'>Team</th>
-									<th>Played</th>
-									<th />
-								</tr>
-							</thead>
-							<tbody>
-								<For each={shown.clears}>
-									{(held) => (
-										<tr
-											classList={{
-												own:
-													props.me !== null && held.winners.includes(props.me),
-											}}
-											title={winnersText(held.winners)}
-										>
-											<td class='num'>{held.rank}</td>
-											<Game clear={held} />
-										</tr>
-									)}
-								</For>
-							</tbody>
-						</table>
-					)}
-				</Match>
-				<Match when={answer() !== undefined}>
-					<p class='pve-line muted'>No hardest clears for this mode yet.</p>
-				</Match>
-			</Switch>
+			<div class='pve-hardest-scroll'>
+				<Switch>
+					<Match when={lobbyShown()}>
+						<Show
+							when={ours().length > 0}
+							fallback={
+								<p class='pve-line muted'>
+									Nobody in this lobby has a clear on record yet.
+								</p>
+							}
+						>
+							<Clears clears={ours()} />
+						</Show>
+					</Match>
+					<Match when={clears.loading}>
+						<p class='pve-line'>
+							<Thinking title='asking for the hardest clears' />
+						</p>
+					</Match>
+					<Match when={clears.error}>
+						<p class='pve-line muted'>
+							The hardest clears are unavailable right now.
+						</p>
+					</Match>
+					<Match when={list()} keyed>
+						{(shown) => <Clears clears={shown.clears} />}
+					</Match>
+					<Match when={answer() !== undefined}>
+						<p class='pve-line muted'>No hardest clears for this mode yet.</p>
+					</Match>
+				</Switch>
+			</div>
 			<p class='pve-caption'>
 				Challenge is today’s rating of the setup. Each list ranks its own period
 				only, and holds only challenges that rest on plenty of games.
