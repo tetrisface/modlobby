@@ -165,7 +165,28 @@ pub struct Launched {
 	/// The mods a confined game loads, as the key what it leaves of the
 	/// player's settings is kept under; `None` for an open game or a replay.
 	pub set: Option<crate::modsettings::ModSet>,
+	/// For BAR in the sandbox, the settings copy it runs on and what went
+	/// into it: what it changed goes back into the player's own file at exit.
+	pub home: Option<HomeCopy>,
 }
+
+/// A sandboxed BAR game's settings copy and what it was given.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HomeCopy {
+	pub copy: PathBuf,
+	pub before: PathBuf,
+}
+
+/// The settings copy a sandboxed BAR game runs on, in the data directory,
+/// the one place it may write.
+pub const SANDBOX_CONFIG: &str = "springsettings.sandbox.cfg";
+
+/// Made in the data directory before BAR runs in the sandbox. The sandbox's
+/// grant reaches the files in the data directory and the directories there
+/// at launch, never one made during the game, so the ones BAR writes in --
+/// replays, screenshots, saves, its cache, widget settings -- are there
+/// first. `engine` is made so the game cannot make it and fill it.
+const HOME_DIRS: &[&str] = &["engine", "demos", "screenshots", "Saves", "cache", "LuaUI"];
 
 /// How an engine is started: as any game; as any game but reading the mod
 /// builds too, because the player trusts every mod it loads with their own
@@ -193,6 +214,22 @@ pub enum Mode<'a> {
 		/// under; `None` for a replay, which has none to keep.
 		set: Option<crate::modsettings::ModSet>,
 	},
+	/// BAR in the sandbox, by the player's choice: writing the normal data
+	/// directory, `engine/` aside, on a copy of their settings.
+	Home(Home<'a>),
+}
+
+/// What [`Mode::Home`] runs with.
+pub struct Home<'a> {
+	pub confinement: Arc<dyn sandbox::Confinement>,
+	/// Where the views of the other installs are made.
+	pub mods: &'a ModsLayout,
+	pub network: sandbox::Network,
+	pub self_exe: PathBuf,
+	pub probe_cache: PathBuf,
+	pub grants_file: PathBuf,
+	/// Where what went into the settings copy is kept, outside the sandbox.
+	pub before: PathBuf,
 }
 
 /// What a launch writes ahead of the engine: the in-game Escape widget and the
@@ -303,6 +340,9 @@ fn prepare_open(
 	files: &[(PathBuf, String)],
 ) -> Result<Prepared, String> {
 	let engine = find_engine(dirs, engine_version, &target)?;
+	// A sandboxed BAR game that never got to clear it must not tell this
+	// one it is in the sandbox.
+	let _ = std::fs::remove_file(dirs.write.join(crate::mods::CONFINED_MARK));
 	player_files::seed(dirs);
 	// Neither failure below is worth refusing to play over: without the
 	// snapshot a loss goes unnoticed, without the config the overlay cannot
@@ -366,6 +406,7 @@ fn start_open(prepared: Prepared) -> Result<Launched, String> {
 		snapshot,
 		config,
 		set: None,
+		home: None,
 	})
 }
 
@@ -405,6 +446,18 @@ pub async fn spawn(
 				Some(&view),
 				&files.open,
 			)?);
+		}
+		Mode::Home(home) => {
+			return spawn_home(
+				dirs,
+				engine_version,
+				target,
+				overlay_config_dir.is_some(),
+				menu,
+				files,
+				home,
+			)
+			.await;
 		}
 		Mode::Confined {
 			confinement,
@@ -522,6 +575,116 @@ pub async fn spawn(
 		snapshot: None,
 		config: None,
 		set,
+		home: None,
+	})
+}
+
+/// BAR in the sandbox: the normal data directory its one writable place,
+/// with `engine/` read-only, since engines and pr-downloader there run
+/// outside it later; the other installs read through views; and the
+/// player's settings handed over as a copy, the way an open launch would
+/// resolve them, kept beside what went in so the changes go back at exit.
+/// No reset, seed or capture: BAR's files stay where BAR keeps them.
+async fn spawn_home(
+	dirs: &DataDirs,
+	engine_version: &str,
+	target: String,
+	overlay: bool,
+	menu: Option<recoil::MenuArchive>,
+	files: &LaunchFiles,
+	home: Home<'_>,
+) -> Result<Launched, String> {
+	if let Some(reason) = home.confinement.unavailable() {
+		return Err(reason);
+	}
+	let engine = find_engine(dirs, engine_version, &target)?;
+	let failed = |what: &str, err: std::io::Error| format!("{what}: {err}");
+	player_files::seed(dirs);
+	let snapshot = player_files::snapshot(&dirs.write, SystemTime::now())
+		.inspect_err(|err| tracing::warn!(%err, "player's files not snapshotted"))
+		.ok()
+		.flatten();
+	write_for_launch(&dirs.write, &files.confined);
+	for made in HOME_DIRS {
+		std::fs::create_dir_all(dirs.write.join(made))
+			.map_err(|err| failed("preparing the data directory", err))?;
+	}
+	std::fs::write(
+		dirs.write.join(crate::mods::CONFINED_MARK),
+		"This game runs inside modlobby's sandbox.\n",
+	)
+	.map_err(|err| failed("marking the data directory", err))?;
+
+	let data_dirs = settings_dirs(dirs, &engine);
+	let data_dirs: Vec<&Path> = data_dirs.iter().map(PathBuf::as_path).collect();
+	let borderless =
+		overlay && !recoil::window_mode::window_mode(&data_dirs, engine_version).can_be_covered();
+	let text = recoil::window_mode::settings_copy(&data_dirs, engine_version, borderless);
+	let copy = dirs.write.join(SANDBOX_CONFIG);
+	std::fs::write(&copy, &text).map_err(|err| failed("writing the settings copy", err))?;
+	if let Some(parent) = home.before.parent() {
+		std::fs::create_dir_all(parent).map_err(|err| failed("keeping the settings copy", err))?;
+	}
+	std::fs::write(&home.before, &text).map_err(|err| failed("keeping the settings copy", err))?;
+
+	// A replay kept in another install is outside every grant: watched from
+	// a copy in the data directory's own replays.
+	let target = match Path::new(&target) {
+		replay if replay.is_file() && !replay.starts_with(&dirs.write) => {
+			let name = replay.file_name().ok_or("a replay with no file name")?;
+			let copy = dirs.write.join("demos").join(name);
+			std::fs::copy(replay, &copy).map_err(|err| failed("copying the replay", err))?;
+			copy.to_string_lossy().into_owned()
+		}
+		_ => target,
+	};
+
+	let views = crate::mods::views(home.mods, dirs.read.iter().cloned())
+		.map_err(|err| failed("making the content views", err))?;
+	let launch = recoil::Launch {
+		engine,
+		data_dir: dirs.write.clone(),
+		read_dirs: views.iter().map(|view| view.dir.clone()).collect(),
+		target,
+		config: Some(copy.clone()),
+		menu,
+	};
+	let mut policy = crate::mods::policy(
+		&launch.engine,
+		&views,
+		home.mods,
+		home.network,
+		home.grants_file,
+	);
+	policy.write = dirs.write.clone();
+	policy.read_only = vec![dirs.write.join("engine")];
+	policy.profile = sandbox::Profile::Bar;
+	sandbox::probe::ensure(
+		&home.confinement,
+		&policy,
+		&home.self_exe,
+		&home.probe_cache,
+		&os_build(),
+		env!("CARGO_PKG_VERSION"),
+	)
+	.await?;
+	tracing::info!(engine = %launch.engine.engine().display(), "launching BAR in the sandbox");
+	let confined = {
+		let command = launch.command();
+		let confinement = home.confinement;
+		tokio::task::spawn_blocking(move || confinement.spawn(&command, &policy))
+			.await
+			.map_err(|err| format!("the launch task: {err}"))??
+	};
+	Ok(Launched {
+		child: Started::Confined(Arc::new(confined)),
+		snapshot,
+		config: None,
+		set: None,
+		home: Some(HomeCopy {
+			copy,
+			before: home.before,
+		}),
 	})
 }
 
@@ -966,6 +1129,7 @@ mod confined {
 			.clone()
 			.expect("the confinement was asked");
 		assert_eq!(policy.write, mods.write);
+		assert_eq!(policy.profile, sandbox::Profile::Mods);
 		assert!(
 			policy
 				.roots
@@ -991,6 +1155,164 @@ mod confined {
 			mods.write.join(crate::mods::CONFINED_MARK).is_file(),
 			"the mods directory is marked as the sandbox's for the game's Lua"
 		);
+	}
+
+	#[tokio::test]
+	async fn home_writes_the_data_dir_and_keeps_engine_read_only() {
+		let dir = tempfile::tempdir().unwrap();
+		let dirs = engine_in(dir.path());
+		std::fs::write(
+			dirs.write.join("springsettings.cfg"),
+			"XResolution = 2560\n",
+		)
+		.unwrap();
+		let mods = crate::mods::layout(&dirs.write);
+		let seen = Arc::new(Mutex::new(None));
+		let recording = Recording { seen: seen.clone() };
+		std::fs::write(dir.path().join("modlobby.exe"), b"").unwrap();
+		let err = spawn(
+			&dirs,
+			"0.0.0",
+			"script.txt".into(),
+			None,
+			None,
+			&escape_files(),
+			Mode::Home(Home {
+				confinement: Arc::new(recording),
+				mods: &mods,
+				network: sandbox::Network::Outbound,
+				self_exe: dir.path().join("modlobby.exe"),
+				probe_cache: dir.path().join("probe.json"),
+				grants_file: dir.path().join("grants.json"),
+				before: dir.path().join("before.cfg"),
+			}),
+		)
+		.await
+		.err()
+		.expect("refused");
+		assert!(err.contains("recorded, not started"), "{err}");
+		let policy = seen
+			.lock()
+			.unwrap()
+			.clone()
+			.expect("the confinement was asked");
+		assert_eq!(policy.write, dirs.write);
+		assert_eq!(policy.read_only, [dirs.write.join("engine")]);
+		assert_eq!(
+			policy.profile,
+			sandbox::Profile::Bar,
+			"BAR's grants are never another game's"
+		);
+		let copy = dirs.write.join(SANDBOX_CONFIG);
+		assert!(
+			std::fs::read_to_string(&copy)
+				.unwrap()
+				.contains("XResolution = 2560"),
+			"the copy carries the player's settings"
+		);
+		assert_eq!(
+			std::fs::read_to_string(dir.path().join("before.cfg")).unwrap(),
+			std::fs::read_to_string(&copy).unwrap(),
+			"what went in is kept to compare at exit"
+		);
+		assert!(!mods.write.exists(), "the mods directory is not touched");
+		assert!(dirs.write.join(crate::mods::CONFINED_MARK).is_file());
+		assert_eq!(
+			std::fs::read_to_string(dirs.write.join(MENU_MAIN)).unwrap(),
+			"-- no socket",
+			"the sandbox's copy of the launch files"
+		);
+	}
+
+	/// What BAR makes later in its data directory would carry no grant for
+	/// the sandbox, and an `engine/` it made itself would be its own to fill:
+	/// both are made before the launch.
+	#[tokio::test]
+	async fn home_makes_the_dirs_bar_writes_and_the_engine_dir_first() {
+		let dir = tempfile::tempdir().unwrap();
+		let elsewhere = engine_in(dir.path());
+		let mine = dir.path().join("mine");
+		std::fs::create_dir_all(&mine).unwrap();
+		let dirs = DataDirs {
+			write: mine.clone(),
+			read: vec![elsewhere.write],
+		};
+		let mods = crate::mods::layout(&dirs.write);
+		let seen = Arc::new(Mutex::new(None));
+		std::fs::write(dir.path().join("modlobby.exe"), b"").unwrap();
+		let _ = spawn(
+			&dirs,
+			"0.0.0",
+			"script.txt".into(),
+			None,
+			None,
+			&escape_files(),
+			Mode::Home(Home {
+				confinement: Arc::new(Recording { seen: seen.clone() }),
+				mods: &mods,
+				network: sandbox::Network::None,
+				self_exe: dir.path().join("modlobby.exe"),
+				probe_cache: dir.path().join("probe.json"),
+				grants_file: dir.path().join("grants.json"),
+				before: dir.path().join("before.cfg"),
+			}),
+		)
+		.await;
+		for made in ["engine", "demos", "screenshots", "Saves", "cache", "LuaUI"] {
+			assert!(mine.join(made).is_dir(), "{made}");
+		}
+		let policy = seen
+			.lock()
+			.unwrap()
+			.clone()
+			.expect("the confinement was asked");
+		assert_eq!(policy.read_only, [mine.join("engine")]);
+	}
+
+	#[tokio::test]
+	async fn home_copies_in_a_replay_kept_in_another_install() {
+		let dir = tempfile::tempdir().unwrap();
+		let dirs = engine_in(dir.path());
+		let theirs = dir.path().join("launcher").join("demos");
+		std::fs::create_dir_all(&theirs).unwrap();
+		let replay = theirs.join("2026-12-05_game.sdfz");
+		std::fs::write(&replay, b"demo").unwrap();
+		let mods = crate::mods::layout(&dirs.write);
+		std::fs::write(dir.path().join("modlobby.exe"), b"").unwrap();
+		let _ = spawn(
+			&dirs,
+			"0.0.0",
+			replay.to_string_lossy().into_owned(),
+			None,
+			None,
+			&escape_files(),
+			Mode::Home(Home {
+				confinement: Arc::new(Recording {
+					seen: Arc::new(Mutex::new(None)),
+				}),
+				mods: &mods,
+				network: sandbox::Network::None,
+				self_exe: dir.path().join("modlobby.exe"),
+				probe_cache: dir.path().join("probe.json"),
+				grants_file: dir.path().join("grants.json"),
+				before: dir.path().join("before.cfg"),
+			}),
+		)
+		.await;
+		assert_eq!(
+			std::fs::read(dirs.write.join("demos").join("2026-12-05_game.sdfz")).unwrap(),
+			b"demo"
+		);
+	}
+
+	#[tokio::test]
+	async fn an_open_launch_takes_away_a_leftover_sandbox_mark() {
+		let dir = tempfile::tempdir().unwrap();
+		let dirs = engine_in(dir.path());
+		let mark = dirs.write.join(crate::mods::CONFINED_MARK);
+		std::fs::write(&mark, "left by a sandboxed BAR that crashed").unwrap();
+		let _ = spawn_open(&dirs, "0.0.0", "script.txt".into(), None, None, &[]);
+		assert!(!mark.exists());
 	}
 
 	#[tokio::test]

@@ -103,6 +103,10 @@ pub fn args(
 		flag(&mut out, "--ro-bind", &[path, path]);
 	}
 	flag(&mut out, "--bind", &[&policy.write, &policy.write]);
+	// After the write directory, so these are mounted over it read-only.
+	for path in &policy.read_only {
+		flag(&mut out, "--ro-bind", &[path, path]);
+	}
 	flag(&mut out, "--chdir", &[&policy.write]);
 	out.push("--clearenv".into());
 	for (key, value) in env {
@@ -155,9 +159,11 @@ mod tests {
 				subdirs: vec!["/data/games".into(), "/data/maps".into()],
 			}],
 			write: "/cfg/mods-data".into(),
+			read_only: Vec::new(),
 			network,
 			env: Vec::new(),
 			grants_file: "/cfg/sandbox-grants.json".into(),
+			profile: crate::Profile::Mods,
 		}
 	}
 
@@ -281,6 +287,27 @@ mod tests {
 	fn a_game_without_the_network_unshares_it() {
 		assert!(built(Network::None).contains(&"--unshare-net".to_owned()));
 		assert!(!built(Network::Outbound).contains(&"--unshare-net".to_owned()));
+	}
+
+	#[test]
+	fn a_read_only_place_is_bound_after_the_write_dir() {
+		let mut held = policy(Network::None);
+		held.read_only = vec!["/cfg/mods-data/engine".into()];
+		let args: Vec<String> = args(&held, &session(), Path::new("/h/helper"), &[], &[], &[])
+			.iter()
+			.map(|arg| arg.to_string_lossy().into_owned())
+			.collect();
+		let at = |flag: &str, path: &str| {
+			args.windows(3)
+				.position(|w| w[0] == flag && w[1] == path && w[2] == path)
+				.unwrap_or_else(|| panic!("no {flag} {path}: {args:?}"))
+		};
+		assert!(at("--ro-bind", "/cfg/mods-data/engine") > at("--bind", "/cfg/mods-data"));
+	}
+
+	#[test]
+	fn a_private_game_shares_the_network() {
+		assert!(!built(Network::Private).contains(&"--unshare-net".to_owned()));
 	}
 
 	/// A new session, so the game cannot type into the terminal modlobby

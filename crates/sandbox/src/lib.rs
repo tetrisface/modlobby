@@ -21,8 +21,8 @@ pub mod wayland;
 pub mod windows;
 
 pub use policy::{
-	CONTENT_SUBDIRS, KEPT_ENV, Network, Os, Policy, Root, kept_env, same_key, scrubbed_env,
-	scrubbed_env_on, this_os,
+	CONTENT_SUBDIRS, KEPT_ENV, Network, Os, Policy, Profile, Root, kept_env, same_key,
+	scrubbed_env, scrubbed_env_on, this_os,
 };
 pub use refuse::Refuse;
 

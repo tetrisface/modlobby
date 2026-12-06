@@ -55,6 +55,14 @@ const MOST_LINES: usize = 100;
 pub struct ModSet {
 	pub repos: BTreeSet<String>,
 	pub order: Vec<String>,
+	/// The game the mods ran on when it is not BAR: another game is kept
+	/// apart from BAR's sets, and from every other game's. Absent in a
+	/// capture made before games were told apart, which was BAR.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub game: Option<String>,
+	/// The game's name as shown.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub game_label: Option<String>,
 }
 
 impl ModSet {
@@ -70,13 +78,34 @@ impl ModSet {
 		Self {
 			repos: mutators.iter().map(key).collect(),
 			order: mutators.iter().map(label).collect(),
+			game: None,
+			game_label: None,
 		}
 	}
 
-	/// Sixteen hex digits over the sorted repositories: a directory name.
+	/// The same mods on another game than BAR, kept under its `key`.
+	pub fn on_game(self, key: &str, label: &str) -> Self {
+		Self {
+			game: Some(key.to_owned()),
+			game_label: Some(label.to_owned()),
+			..self
+		}
+	}
+
+	/// Sixteen hex digits over the sorted repositories, and the game when it
+	/// is not BAR: a directory name. A BAR set's is what it always was.
 	pub fn id(&self) -> String {
-		let joined: Vec<&str> = self.repos.iter().map(String::as_str).collect();
-		content::fetch::sha256_hex(joined.join("\n").as_bytes())[..16].to_owned()
+		let joined = self
+			.repos
+			.iter()
+			.map(String::as_str)
+			.collect::<Vec<_>>()
+			.join("\n");
+		let text = match &self.game {
+			None => joined,
+			Some(game) => format!("game:{game}\n{joined}"),
+		};
+		content::fetch::sha256_hex(text.as_bytes())[..16].to_owned()
 	}
 }
 
@@ -297,12 +326,19 @@ enum Kind {
 /// largest captured strict subset of its repositories (the newest among
 /// equals), else none.
 pub fn find(settings: &Path, set: &ModSet) -> Option<Capture> {
-	let held = captures(settings);
+	let held: Vec<_> = captures(settings)
+		.into_iter()
+		.filter(|(kept, _, _)| kept.game == set.game)
+		.collect();
 	if let Some((_, capture, _)) = held.iter().find(|(kept, _, _)| kept.repos == set.repos) {
 		return Some(capture.clone());
 	}
+	// Another game's own settings, kept with no mods, seed it with mods on
+	// top; BAR's own are the player's, already seeded.
 	held.into_iter()
-		.filter(|(kept, _, _)| !kept.repos.is_empty() && kept.repos.is_subset(&set.repos))
+		.filter(|(kept, _, _)| {
+			(kept.game.is_some() || !kept.repos.is_empty()) && kept.repos.is_subset(&set.repos)
+		})
 		.max_by(|(a, _, at_a), (b, _, at_b)| a.repos.len().cmp(&b.repos.len()).then(at_a.cmp(at_b)))
 		.map(|(_, capture, _)| capture)
 }
@@ -338,6 +374,7 @@ pub fn changes(capture: &Capture) -> Option<lobby_ui::ModSetView> {
 	let (settings, settings_more) = setting_changes(&before, &after);
 	Some(lobby_ui::ModSetView {
 		id: set.id(),
+		game: set.game_label.clone(),
 		repos: set.repos.iter().cloned().collect(),
 		order: set.order.clone(),
 		at,
@@ -590,6 +627,25 @@ pub fn fold_in(
 	Ok(written)
 }
 
+/// The engine keys a sandboxed BAR game changed in its settings copy --
+/// `after` against the `before` it was given -- set into the player's own
+/// `own` file, as an open game would have written them. Never a key the
+/// sandbox pins or one that points at files. How many were written; with
+/// none, `own` is left as it is.
+pub fn write_back(before: &str, after: &str, own: &Path) -> io::Result<usize> {
+	let changed = engine_changes(before, after);
+	if changed.is_empty() {
+		return Ok(0);
+	}
+	let keys: Vec<(&str, &str)> = changed
+		.iter()
+		.map(|change| (change.key.as_str(), change.after.as_str()))
+		.collect();
+	let theirs = std::fs::read_to_string(own).unwrap_or_default();
+	std::fs::write(own, recoil::window_mode::set_keys(&theirs, &keys))?;
+	Ok(keys.len())
+}
+
 /// Forgets the set: nothing is left to show, and its next game starts from
 /// the player's own settings.
 pub fn discard(capture: &Capture) -> io::Result<()> {
@@ -746,6 +802,88 @@ mod tests {
 		let path = dir.join(rel);
 		std::fs::create_dir_all(path.parent().unwrap()).unwrap();
 		std::fs::write(path, text).unwrap();
+	}
+
+	#[test]
+	fn write_back_sets_only_changed_keys() {
+		let dir = tempfile::tempdir().unwrap();
+		let own = dir.path().join("springsettings.cfg");
+		std::fs::write(&own, "B = 5\n").unwrap();
+		let written = write_back("A = 1\nB = 2\n", "A = 1\nB = 3\nC = 4\n", &own).unwrap();
+		assert_eq!(written, 2);
+		let text = std::fs::read_to_string(&own).unwrap();
+		assert!(text.contains("B = 3"), "{text}");
+		assert!(text.contains("C = 4"), "{text}");
+		assert!(!text.contains("A = "), "{text}");
+		assert!(!text.contains("B = 5"), "{text}");
+	}
+
+	#[test]
+	fn an_unchanged_copy_writes_nothing() {
+		let dir = tempfile::tempdir().unwrap();
+		let own = dir.path().join("springsettings.cfg");
+		assert_eq!(write_back("A = 1\n", "A = 1\n", &own).unwrap(), 0);
+		assert!(!own.exists(), "no file made for nothing");
+		std::fs::write(&own, "Z = 9\n").unwrap();
+		assert_eq!(write_back("A = 1\n", "A = 1\n", &own).unwrap(), 0);
+		assert_eq!(std::fs::read_to_string(&own).unwrap(), "Z = 9\n");
+	}
+
+	#[test]
+	fn the_id_of_a_bar_set_is_unchanged() {
+		assert_eq!(ModSet::of(&[pinned("dev/sphere")]).id(), "72dbdee84fa20925");
+	}
+
+	#[test]
+	fn a_game_keeps_its_sets_apart_from_bars() {
+		let bar = ModSet::of(&[pinned("dev/a")]);
+		let mcl = ModSet::of(&[pinned("dev/a")]).on_game("mcl", "MechCommander: Legacy");
+		assert_ne!(bar.id(), mcl.id());
+		assert_eq!(mcl.game.as_deref(), Some("mcl"));
+		assert_eq!(mcl.game_label.as_deref(), Some("MechCommander: Legacy"));
+	}
+
+	#[test]
+	fn an_old_capture_reads_as_bar() {
+		let dir = tempfile::tempdir().unwrap();
+		let set = ModSet::of(&[pinned("dev/a")]);
+		plant(
+			&dir.path().join(set.id()),
+			"set.json",
+			r#"{"repos":["dev/a"],"order":["dev/a"],"at":"2026-10-22T10:00:00Z"}"#,
+		);
+		std::fs::create_dir_all(dir.path().join(set.id()).join("after")).unwrap();
+		let held = captures(dir.path());
+		assert_eq!(held.len(), 1);
+		assert_eq!(held[0].0.game, None);
+		assert_eq!(held[0].0.id(), set.id());
+		assert!(find(dir.path(), &set).is_some());
+	}
+
+	#[test]
+	fn find_never_crosses_games() {
+		let dir = tempfile::tempdir().unwrap();
+		let settings = dir.path().join("mods-settings");
+		let write = dir.path().join("mods-data");
+		std::fs::create_dir_all(&write).unwrap();
+		capture(
+			&settings,
+			&ModSet::of(&[pinned("dev/a")]),
+			&write,
+			"2026-10-20T00:00:00Z",
+		)
+		.unwrap();
+		let mcl =
+			|mods: &[lobby_core::Mutator]| ModSet::of(mods).on_game("mcl", "MechCommander: Legacy");
+		let found = |set: &ModSet| find(&settings, set).map(|c| c.set().unwrap().0);
+		assert_eq!(found(&mcl(&[pinned("dev/a"), pinned("dev/b")])), None);
+		// The game's own settings seed it with mods on top.
+		capture(&settings, &mcl(&[]), &write, "2026-10-21T00:00:00Z").unwrap();
+		assert_eq!(found(&mcl(&[pinned("dev/a")])), Some(mcl(&[])));
+		assert_eq!(
+			found(&ModSet::of(&[pinned("dev/a"), pinned("dev/b")])).map(|set| set.game),
+			Some(None)
+		);
 	}
 
 	#[test]

@@ -8,6 +8,7 @@ import type { ModSetView } from '../ipc/bindings/ModSetView'
 import type { TextChange } from '../ipc/bindings/TextChange'
 import { api, describeError } from '../ipc/client'
 import { age } from '../lib/age'
+import { runOutside } from '../lib/sandbox'
 import { pushNotice } from '../store/chat'
 
 /**
@@ -31,14 +32,23 @@ export function ModdedGamesRows() {
 	})
 	return (
 		<Show when={!sets.loading}>
+			<Row>
+				<button
+					type='button'
+					title="The folder modlobby keeps each set's settings in"
+					onClick={() => void openFolder()}
+				>
+					Open folder
+				</button>
+			</Row>
 			<For
 				each={sets() ?? []}
 				fallback={
 					<Row>
 						<p class='muted'>
-							No modded game has left settings behind yet. Settings changed
-							inside a modded game are kept with that set of mods and listed
-							here.
+							No game in the sandbox has left settings behind yet. Settings
+							changed inside another game or a modded game are kept with it and
+							listed here.
 						</p>
 					</Row>
 				}
@@ -47,6 +57,15 @@ export function ModdedGamesRows() {
 			</For>
 		</Show>
 	)
+}
+
+/** The settings folder, or one set's in it, for editing the files by hand. */
+async function openFolder(id?: string) {
+	try {
+		await api.openModSettingsDir(id)
+	} catch (error) {
+		pushNotice('warning', describeError(error))
+	}
 }
 
 /** Which kinds a set has changes of: the ones worth a checkbox. */
@@ -102,9 +121,32 @@ function ModSet(props: {
 	return (
 		<Row class='mod-set'>
 			<div class='mod-set-head'>
+				<Show when={props.set.game}>
+					{(game) => <span class='mod-set-game'>{game()}</span>}
+				</Show>
 				<For each={props.set.repos}>{(repo) => <Repo repo={repo} />}</For>
-				<span class='muted'>loaded as {props.set.order.join(', ')}</span>
+				<Show when={props.set.order.length > 0}>
+					<span class='muted'>loaded as {props.set.order.join(', ')}</span>
+				</Show>
 				<span class='muted'>played {age(props.set.at)}</span>
+				<button
+					type='button'
+					title='after/ is what the next game of this set starts from; before/ is what its first game was given. A file modlobby cannot read is left out, never run.'
+					onClick={() => void openFolder(props.set.id)}
+				>
+					Open folder
+				</button>
+				<Show when={props.set.game}>
+					{(game) => (
+						<button
+							type='button'
+							title='From its next game on, with the same access as modlobby: for a game the sandbox refuses or breaks. Settings › Mods lists it, with Revoke.'
+							onClick={() => void runOutside(game())}
+						>
+							Run outside the sandbox
+						</button>
+					)}
+				</Show>
 			</div>
 			<Show
 				when={anything()}

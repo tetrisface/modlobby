@@ -83,3 +83,4 @@ export type Delta =
 	| { type: 'ways'; data: { [key in string]: string } }
 	| { type: 'alert'; data: { kind: AlertKind; text: string } }
 	| { type: 'notice'; data: { level: NoticeLevel; text: string } }
+	| { type: 'sandboxRefused'; data: { label: string; text: string } }

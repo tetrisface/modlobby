@@ -19,7 +19,7 @@ function loaded(): Settings {
 		$schema: null,
 		lan: { enabled: false },
 		games: { overrides: [] },
-		mods: { trusted: [], perCommit: false },
+		mods: { trusted: [], perCommit: false, sandboxBar: false, openGames: [] },
 		servers: [
 			{
 				builtin: 'bar',

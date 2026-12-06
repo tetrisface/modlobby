@@ -4,7 +4,8 @@ use windows::Win32::Security::Isolation::{
 	CreateAppContainerProfile, DeriveAppContainerSidFromAppContainerName,
 };
 use windows::Win32::Security::{
-	CreateWellKnownSid, FreeSid, GetLengthSid, PSID, WinCapabilityInternetClientSid,
+	CreateWellKnownSid, FreeSid, GetLengthSid, PSID, WELL_KNOWN_SID_TYPE,
+	WinCapabilityInternetClientSid, WinCapabilityPrivateNetworkClientServerSid,
 };
 use windows::core::HSTRING;
 
@@ -44,16 +45,24 @@ unsafe fn copy(psid: PSID) -> Vec<u8> {
 /// `internetClient`: outbound to the internet, nothing inbound. What a game
 /// on a server needs, and no more.
 pub(crate) fn internet_client() -> Result<Vec<u8>, String> {
+	capability(WinCapabilityInternetClientSid, "internetClient")
+}
+
+/// `privateNetworkClientServer`: the local network, both ways. An
+/// AppContainer with `internetClient` alone cannot reach a private address.
+pub(crate) fn private_network() -> Result<Vec<u8>, String> {
+	capability(
+		WinCapabilityPrivateNetworkClientServerSid,
+		"privateNetworkClientServer",
+	)
+}
+
+fn capability(kind: WELL_KNOWN_SID_TYPE, name: &str) -> Result<Vec<u8>, String> {
 	let mut buffer = vec![0u8; 68];
 	let mut size = buffer.len() as u32;
 	unsafe {
-		CreateWellKnownSid(
-			WinCapabilityInternetClientSid,
-			None,
-			Some(PSID(buffer.as_mut_ptr() as _)),
-			&mut size,
-		)
-		.map_err(|err| format!("the internetClient capability: {err}"))?;
+		CreateWellKnownSid(kind, None, Some(PSID(buffer.as_mut_ptr() as _)), &mut size)
+			.map_err(|err| format!("the {name} capability: {err}"))?;
 	}
 	buffer.truncate(size as usize);
 	Ok(buffer)

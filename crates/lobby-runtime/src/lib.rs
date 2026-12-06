@@ -3,6 +3,7 @@
 //! thin callers of [`Client`].
 
 pub mod client;
+pub mod games;
 pub mod idle;
 mod json_file;
 pub mod latency;

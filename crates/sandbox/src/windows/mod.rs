@@ -24,7 +24,9 @@ use windows::Win32::System::Threading::{GetExitCodeProcess, INFINITE, WaitForSin
 use crate::grants::Grants;
 use crate::{Confined, Confinement, Guard, Network, Policy};
 
-/// The profile's name. Its SID is a hash of this, the same on every machine.
+/// The mods profile's name, made at start to find out whether AppContainers
+/// work here. Its SID is a hash of this, the same on every machine; every
+/// launch runs as its policy's [`crate::Profile`].
 pub const PROFILE: &str = "modlobby.engine";
 
 /// `SE_GROUP_ENABLED`, on a capability in the token.
@@ -44,8 +46,8 @@ impl AppContainer {
 	/// Everything the policy grants, and what was granted last time and is
 	/// not in it any more, reconciled through the record in
 	/// `policy.grants_file`.
-	fn grants(&self, policy: &Policy) -> Result<(), String> {
-		let sid = self.sid.as_psid();
+	fn grants(&self, sid: &sid::Sid, policy: &Policy) -> Result<(), String> {
+		let sid = sid.as_psid();
 		let plan = plan(policy);
 		let wanted: Vec<PathBuf> = plan.iter().map(|(path, _, _)| path.clone()).collect();
 		Grants::load(&policy.grants_file).reconcile(
@@ -72,17 +74,17 @@ impl AppContainer {
 /// the engine's directory read and execute; each root listable and its
 /// content directories readable, with whatever they link to; the write
 /// directory everything.
-fn plan(policy: &Policy) -> Vec<(PathBuf, u32, bool)> {
-	let mut plan: Vec<(PathBuf, u32, bool)> = policy
+fn plan(policy: &Policy) -> Vec<(PathBuf, u32, acl::Inherit)> {
+	let mut plan: Vec<(PathBuf, u32, acl::Inherit)> = policy
 		.exe_dirs
 		.iter()
-		.map(|dir| (dir.clone(), acl::READ | acl::EXECUTE, true))
+		.map(|dir| (dir.clone(), acl::READ | acl::EXECUTE, acl::Inherit::Tree))
 		.collect();
 	for root in &policy.roots {
 		// Inherited: a root holds only links, and a link is opened through
 		// an entry of its own, which has to carry the grant. Propagation
 		// stops at the link; the target gets its own grant below.
-		plan.push((root.dir.clone(), acl::READ, true));
+		plan.push((root.dir.clone(), acl::READ, acl::Inherit::Tree));
 		for dir in &root.subdirs {
 			if !dir.is_dir() {
 				continue;
@@ -90,13 +92,56 @@ fn plan(policy: &Policy) -> Vec<(PathBuf, u32, bool)> {
 			plan.extend(
 				linked_dirs(dir)
 					.into_iter()
-					.map(|target| (target, acl::READ, true)),
+					.map(|target| (target, acl::READ, acl::Inherit::Tree)),
 			);
-			plan.push((dir.clone(), acl::READ, true));
+			plan.push((dir.clone(), acl::READ, acl::Inherit::Tree));
 		}
 	}
-	plan.push((policy.write.clone(), acl::ALL, true));
+	if policy.read_only.is_empty() {
+		plan.push((policy.write.clone(), acl::ALL, acl::Inherit::Tree));
+		return plan;
+	}
+	// No write grant may reach a read-only place: the container's own access
+	// check ignores a deny for its SID. So the write directory is granted
+	// with the files directly in it, each directory in it but the read-only
+	// ones whole, and those only to read. Without the right to delete what
+	// is in the write directory, a read-only place cannot be renamed away
+	// and replaced either.
+	plan.push((
+		policy.write.clone(),
+		acl::MODIFY & !acl::DELETE_CHILD,
+		acl::Inherit::Files,
+	));
+	plan.extend(
+		own_dirs(&policy.write)
+			.into_iter()
+			.filter(|dir| !policy.read_only.contains(dir))
+			.map(|dir| (dir, acl::MODIFY, acl::Inherit::Tree)),
+	);
+	plan.extend(
+		policy
+			.read_only
+			.iter()
+			.map(|place| (place.clone(), acl::READ | acl::EXECUTE, acl::Inherit::Tree)),
+	);
 	plan
+}
+
+/// The directories directly in `dir`, links left out: a grant set through a
+/// link lands on whatever it points at.
+fn own_dirs(dir: &Path) -> Vec<PathBuf> {
+	let Ok(entries) = std::fs::read_dir(dir) else {
+		return Vec::new();
+	};
+	entries
+		.filter_map(Result::ok)
+		.filter(|entry| {
+			entry
+				.file_type()
+				.is_ok_and(|kind| kind.is_dir() && !kind.is_symlink())
+		})
+		.map(|entry| entry.path())
+		.collect()
 }
 
 /// The directories that links in `dir` lead to, and links one level into
@@ -207,20 +252,28 @@ impl Confinement for AppContainer {
 	fn spawn(&self, command: &std::process::Command, policy: &Policy) -> Result<Confined, String> {
 		let env = environment(command, policy);
 		process::check_env(&env)?;
-		self.grants(policy)?;
-		let sid = self.sid.as_psid();
-
-		let mut internet = match policy.network {
-			Network::Outbound => sid::internet_client()?,
-			Network::None => Vec::new(),
+		let profile = if policy.profile.name() == PROFILE {
+			self.sid.clone()
+		} else {
+			sid::Sid::profile(policy.profile.name())?
 		};
-		let mut capabilities = Vec::new();
-		if !internet.is_empty() {
-			capabilities.push(SID_AND_ATTRIBUTES {
-				Sid: PSID(internet.as_mut_ptr() as _),
+		self.grants(&profile, policy)?;
+		let sid = profile.as_psid();
+
+		// Held here until the process is made: the capability list points
+		// into these buffers.
+		let mut held: Vec<Vec<u8>> = match policy.network {
+			Network::None => Vec::new(),
+			Network::Outbound => vec![sid::internet_client()?],
+			Network::Private => vec![sid::internet_client()?, sid::private_network()?],
+		};
+		let mut capabilities: Vec<SID_AND_ATTRIBUTES> = held
+			.iter_mut()
+			.map(|sid| SID_AND_ATTRIBUTES {
+				Sid: PSID(sid.as_mut_ptr() as _),
 				Attributes: SE_GROUP_ENABLED,
-			});
-		}
+			})
+			.collect();
 		let args: Vec<&OsStr> = command.get_args().collect();
 		let mut line = env::command_line(command.get_program(), &args);
 		let block = env::environment_block(&env);
@@ -253,7 +306,7 @@ impl Confinement for AppContainer {
 			Box::new(Guarded {
 				process: Process(started.process),
 				job,
-				sid: self.sid.clone(),
+				sid: profile.clone(),
 			}),
 		))
 	}
@@ -314,6 +367,55 @@ mod tests {
 
 	/// The BAR launcher's dev mode links `games/BYAR-Chobby.sdd` to a checkout
 	/// elsewhere; the engine walks into it, so the target is content too.
+	/// The container's access check ignores a deny for its own SID, so no
+	/// write grant may reach a read-only place at all, by inheritance or by
+	/// renaming it away from the write directory.
+	#[test]
+	fn a_read_only_place_gets_no_write_grant() {
+		let dir = tempfile::tempdir().unwrap();
+		let write = dir.path().join("data");
+		let (games, engine) = (write.join("games"), write.join("engine"));
+		std::fs::create_dir_all(&games).unwrap();
+		std::fs::create_dir_all(&engine).unwrap();
+		std::fs::write(write.join("springsettings.sandbox.cfg"), "").unwrap();
+		let policy = Policy {
+			exe_dirs: Vec::new(),
+			roots: Vec::new(),
+			write: write.clone(),
+			read_only: vec![engine.clone()],
+			network: Network::None,
+			env: Vec::new(),
+			grants_file: dir.path().join("grants.json"),
+			profile: crate::Profile::Mods,
+		};
+		let planned = plan(&policy);
+		let of = |path: &Path| {
+			planned
+				.iter()
+				.find(|(held, _, _)| held == path)
+				.map(|(_, access, inherit)| (*access, *inherit))
+		};
+		assert_eq!(
+			of(&write),
+			Some((acl::MODIFY & !acl::DELETE_CHILD, acl::Inherit::Files))
+		);
+		assert_eq!(of(&games), Some((acl::MODIFY, acl::Inherit::Tree)));
+		// Never the right to change who may do what: an entry the game
+		// added for itself would reach `engine/` at the next grant.
+		const WRITE_DAC: u32 = 0x0004_0000;
+		const WRITE_OWNER: u32 = 0x0008_0000;
+		assert!(
+			planned
+				.iter()
+				.all(|(_, access, _)| access & (WRITE_DAC | WRITE_OWNER) == 0),
+			"{planned:?}"
+		);
+		assert_eq!(
+			of(&engine),
+			Some((acl::READ | acl::EXECUTE, acl::Inherit::Tree))
+		);
+	}
+
 	#[test]
 	fn a_linked_archive_directory_is_granted_at_its_target() {
 		let dir = tempfile::tempdir().unwrap();
@@ -341,9 +443,11 @@ mod tests {
 				subdirs: vec![games.clone()],
 			}],
 			write: dir.path().join("mods"),
+			read_only: Vec::new(),
 			network: Network::None,
 			env: Vec::new(),
 			grants_file: dir.path().join("grants.json"),
+			profile: crate::Profile::Mods,
 		};
 		let planned: Vec<PathBuf> = plan(&policy).into_iter().map(|(path, _, _)| path).collect();
 		let target = std::fs::canonicalize(&elsewhere).unwrap();
@@ -384,9 +488,11 @@ mod tests {
 				subdirs: vec![root.join("games")],
 			}],
 			write: dir.path().join("mods"),
+			read_only: Vec::new(),
 			network: Network::None,
 			env: Vec::new(),
 			grants_file: dir.path().join("grants.json"),
+			profile: crate::Profile::Mods,
 		};
 		let planned: Vec<PathBuf> = plan(&policy).into_iter().map(|(path, _, _)| path).collect();
 		let target = std::fs::canonicalize(&checkout).unwrap();
@@ -443,9 +549,11 @@ mod tests {
 				subdirs: vec![games.clone()],
 			}],
 			write: dir.path().join("mods"),
+			read_only: Vec::new(),
 			network: Network::None,
 			env: Vec::new(),
 			grants_file: dir.path().join("grants.json"),
+			profile: crate::Profile::Mods,
 		};
 		let planned: Vec<PathBuf> = plan(&policy)
 			.into_iter()

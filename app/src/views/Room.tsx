@@ -78,6 +78,7 @@ import {
 import { unclaimedEscape } from '../lib/overlay'
 import { stopwatch } from '../lib/running'
 import { readSkills, teamSkill, type Skill } from '../lib/skill'
+import { refusedBySandbox } from '../lib/sandbox'
 import { chat, pushNotice } from '../store/chat'
 import { joinMilestone } from '../store/join'
 import { lobby, roomServer, roomSession, severalServers } from '../store/lobby'
@@ -749,7 +750,7 @@ export function Room() {
 		try {
 			await room.io.launch()
 		} catch (error) {
-			pushNotice('error', describeError(error))
+			if (!refusedBySandbox(error)) pushNotice('error', describeError(error))
 		} finally {
 			setAsked(false)
 		}

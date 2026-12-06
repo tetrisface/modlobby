@@ -32,9 +32,11 @@ fn policy_in(dir: &Path, network: Network) -> Policy {
 		exe_dirs: vec![bin],
 		roots: Vec::new(),
 		write,
+		read_only: Vec::new(),
 		network,
 		env: sandbox::scrubbed_env(std::env::vars_os()),
 		grants_file: dir.join("grants.json"),
+		profile: sandbox::Profile::Mods,
 	}
 }
 

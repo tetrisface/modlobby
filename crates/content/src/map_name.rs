@@ -140,6 +140,19 @@ pub fn game_of_archive(path: &Path) -> Option<String> {
 	compose(&modinfo(path)?)
 }
 
+/// A game's `name` from its `modinfo.lua`, without the `version` the engine
+/// joins onto it: what stays the same from one release of a game to the
+/// next.
+pub fn game_base_name(path: &Path) -> Option<String> {
+	game_base_name_in(&modinfo(path)?)
+}
+
+/// [`game_base_name`] from a `modinfo.lua` already in hand, as read out of
+/// a rapid package.
+pub fn game_base_name_in(modinfo: &str) -> Option<String> {
+	field(modinfo, "name").filter(|name| !name.trim().is_empty())
+}
+
 /// A game's name as [`game_of_archive`] has it, and the `description` its
 /// `modinfo.lua` gives, where it gives one: what a mod says it does.
 pub fn game_and_description(path: &Path) -> Option<(String, Option<String>)> {

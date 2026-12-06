@@ -9,8 +9,8 @@ use windows::Win32::Security::Authorization::{
 	TRUSTEE_IS_WELL_KNOWN_GROUP, TRUSTEE_W,
 };
 use windows::Win32::Security::{
-	ACL, DACL_SECURITY_INFORMATION, NO_INHERITANCE, PSECURITY_DESCRIPTOR, PSID,
-	SUB_CONTAINERS_AND_OBJECTS_INHERIT,
+	ACL, DACL_SECURITY_INFORMATION, NO_INHERITANCE, NO_PROPAGATE_INHERIT_ACE, OBJECT_INHERIT_ACE,
+	PSECURITY_DESCRIPTOR, PSID, SUB_CONTAINERS_AND_OBJECTS_INHERIT,
 };
 use windows::core::{HSTRING, PWSTR};
 
@@ -20,6 +20,23 @@ pub(crate) const READ: u32 = 0x0012_0089;
 pub(crate) const EXECUTE: u32 = 0x0012_00A0;
 /// `FILE_ALL_ACCESS`, for the one directory the engine writes.
 pub(crate) const ALL: u32 = 0x001F_01FF;
+/// Read, write, run and delete -- `FILE_GENERIC_READ | FILE_GENERIC_WRITE |
+/// FILE_GENERIC_EXECUTE | DELETE` -- but never `WRITE_DAC` or `WRITE_OWNER`:
+/// for a write directory that holds a read-only place, where an entry the
+/// game gave itself would reach that place at the next grant.
+pub(crate) const MODIFY: u32 = READ | EXECUTE | 0x0012_0116 | 0x0001_0000;
+/// `FILE_DELETE_CHILD`: deleting or renaming what is in a directory, without
+/// rights on the thing itself.
+pub(crate) const DELETE_CHILD: u32 = 0x0000_0040;
+
+/// How far a grant reaches.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Inherit {
+	/// The directory and everything under it.
+	Tree,
+	/// The directory and the files directly in it, never its directories.
+	Files,
+}
 
 pub(crate) fn trustee(sid: PSID) -> TRUSTEE_W {
 	TRUSTEE_W {
@@ -31,17 +48,14 @@ pub(crate) fn trustee(sid: PSID) -> TRUSTEE_W {
 	}
 }
 
-/// Adds `access` for `sid` on `path`. With `inherit`, everything under a
-/// directory gets it too; without, the directory object alone does, which
-/// lets the engine list a data root without reading what is in it.
-pub(crate) fn grant(path: &Path, sid: PSID, access: u32, inherit: bool) -> Result<(), String> {
+/// Adds `access` for `sid` on `path`, reaching as far as `inherit` says.
+pub(crate) fn grant(path: &Path, sid: PSID, access: u32, inherit: Inherit) -> Result<(), String> {
 	let entry = EXPLICIT_ACCESS_W {
 		grfAccessPermissions: access,
 		grfAccessMode: GRANT_ACCESS,
-		grfInheritance: if inherit {
-			SUB_CONTAINERS_AND_OBJECTS_INHERIT
-		} else {
-			NO_INHERITANCE
+		grfInheritance: match inherit {
+			Inherit::Tree => SUB_CONTAINERS_AND_OBJECTS_INHERIT,
+			Inherit::Files => OBJECT_INHERIT_ACE | NO_PROPAGATE_INHERIT_ACE,
 		},
 		Trustee: trustee(sid),
 	};
@@ -147,7 +161,7 @@ mod tests {
 			0,
 			"nothing before the grant"
 		);
-		grant(&root, sid.as_psid(), READ, false).unwrap();
+		grant(&root, sid.as_psid(), READ, Inherit::Tree).unwrap();
 		assert_eq!(effective(&root, sid.as_psid()) & READ, READ);
 		revoke(&root, sid.as_psid()).unwrap();
 		assert_eq!(

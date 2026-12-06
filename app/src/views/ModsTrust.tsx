@@ -1,9 +1,10 @@
-import { For, Show, createSignal } from 'solid-js'
+import { For, Show, createSignal, onMount } from 'solid-js'
 import type { SetStoreFunction } from 'solid-js/store'
 import { Select } from '../components/Select'
 import { Row } from '../components/SettingRow'
 import type { Settings } from '../ipc/bindings/Settings'
 import type { Trusted } from '../ipc/bindings/Trusted'
+import { loadSandboxReason, sandboxReason } from '../store/sandbox'
 
 /** How an entry's reach reads: the commit it is for, or the branch it follows. */
 export const reachWords = (entry: Trusted): string =>
@@ -22,6 +23,7 @@ export function ModsTrustRows(props: {
 }) {
 	const [repo, setRepo] = createSignal('')
 	const valid = () => REPO.test(repo().trim())
+	onMount(() => void loadSandboxReason())
 
 	function add() {
 		if (!valid()) return
@@ -39,6 +41,58 @@ export function ModsTrustRows(props: {
 
 	return (
 		<>
+			<Show when={sandboxReason()}>
+				{(reason) => (
+					<Row>
+						<p class='muted'>
+							This machine has no sandbox ({reason()}): games other than BAR run
+							with your own access.
+						</p>
+					</Row>
+				)}
+			</Show>
+			<Show when={sandboxReason() === null}>
+				<Row>
+					<label class='row'>
+						<input
+							type='checkbox'
+							checked={props.draft.mods.sandboxBar}
+							onChange={(e) =>
+								props.setDraft('mods', 'sandboxBar', e.currentTarget.checked)
+							}
+						/>
+						Run BAR in the sandbox too
+					</label>
+					<p class='muted'>
+						BAR keeps its settings, replays and widgets where they are. Paste
+						into chat and BAR's restart after some options changes do not work
+						inside.
+					</p>
+				</Row>
+			</Show>
+			<For each={props.draft.mods.openGames}>
+				{(entry, index) => (
+					<Row>
+						<div class='open-game'>
+							<span class='open-game-name'>{entry.label}</span>
+							<span class='muted'>
+								runs outside the sandbox, with the same access as modlobby
+							</span>
+							<button
+								type='button'
+								class='link'
+								onClick={() =>
+									props.setDraft('mods', 'openGames', (all) =>
+										all.filter((_, at) => at !== index()),
+									)
+								}
+							>
+								Revoke
+							</button>
+						</div>
+					</Row>
+				)}
+			</For>
 			<Row>
 				<label class='row'>
 					<input

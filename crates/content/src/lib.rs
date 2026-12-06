@@ -475,6 +475,42 @@ impl Library {
 			.map(|entry| entry.md5)
 	}
 
+	/// The rapid package the engine loads for `display_name`, installed
+	/// here, by its md5. `None` when no index here lists one, when it is not
+	/// installed, or when a file under `games/` carries the name too: the
+	/// engine finds a game by the name inside it, so no package can vouch
+	/// for what it would load then.
+	pub fn package_of(&self, display_name: &str) -> Option<String> {
+		if self.game_archive(display_name).is_some() {
+			return None;
+		}
+		let md5 = self.rapid_md5(display_name)?;
+		self.any_has(Path::new("packages").join(format!("{md5}.sdp")))
+			.then_some(md5)
+	}
+
+	/// Whether an index kept for `host` (`<data>/rapid/<host>/<repo>/versions.gz`)
+	/// lists `display_name` as the package `md5`: what is known of a
+	/// server's word without asking it.
+	pub fn listed_under(&self, host: &str, display_name: &str, md5: &str) -> bool {
+		self.dirs
+			.all()
+			.filter_map(|dir| std::fs::read_dir(dir.join("rapid").join(host)).ok())
+			.flatten()
+			.filter_map(Result::ok)
+			.filter_map(|repo| std::fs::File::open(repo.path().join("versions.gz")).ok())
+			.flat_map(|file| {
+				BufReader::new(GzDecoder::new(file))
+					.lines()
+					.map_while(Result::ok)
+			})
+			.any(|line| {
+				// tag,md5,depends,name
+				let fields: Vec<&str> = line.splitn(4, ',').map(str::trim).collect();
+				matches!(fields.as_slice(), [_, held, _, name] if *held == md5 && *name == display_name)
+			})
+	}
+
 	/// Every line of every rapid index, read as it is asked for.
 	///
 	/// ponytail: the first index to hold a tag answers for it; the engine
@@ -659,6 +695,52 @@ mod tests {
 
 		let library = Library::new(root);
 		(dir, library)
+	}
+
+	#[test]
+	fn package_of_names_the_rapid_package_the_engine_loads() {
+		let (dir, library) = library();
+		assert_eq!(
+			library.package_of("Beyond All Reason test-31115-21dbf79"),
+			Some("abc12300000000000000000000000000".to_owned())
+		);
+		assert_eq!(
+			library.package_of("Beyond All Reason test-99999-ffffff"),
+			None,
+			"listed, not installed"
+		);
+		assert_eq!(library.package_of("Nothing v1"), None);
+		// A file under games/ carrying the name is what the engine finds by
+		// that name too: no package can vouch for it.
+		std::fs::create_dir_all(dir.path().join("games").join("Shadow.sdd")).unwrap();
+		std::fs::write(
+			dir.path()
+				.join("games")
+				.join("Shadow.sdd")
+				.join("modinfo.lua"),
+			"name = \"Beyond All Reason\"
+version = \"test-31115-21dbf79\"
+",
+		)
+		.unwrap();
+		assert_eq!(
+			library.package_of("Beyond All Reason test-31115-21dbf79"),
+			None
+		);
+	}
+
+	#[test]
+	fn listed_under_reads_the_index_kept_for_that_host() {
+		let (_dir, library) = library();
+		let name = "Beyond All Reason test-31115-21dbf79";
+		let md5 = "abc12300000000000000000000000000";
+		assert!(library.listed_under("repos-cdn.example", name, md5));
+		assert!(!library.listed_under("elsewhere.example", name, md5));
+		assert!(!library.listed_under(
+			"repos-cdn.example",
+			name,
+			"dddddddddddddddddddddddddddddddd"
+		));
 	}
 
 	#[test]

@@ -3,7 +3,7 @@
 
 use std::future::Future;
 use std::io::Write;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
 use lobby_runtime::{ClientError, launch, player_files};
@@ -51,6 +51,7 @@ impl From<ClientError> for ApiError {
 			ClientError::LoginDenied(_) => "loginDenied",
 			ClientError::TooLong(_) => "tooLong",
 			ClientError::Engine(_) => "engine",
+			ClientError::SandboxRefused { .. } => "sandboxRefused",
 			ClientError::Stopped => "stopped",
 			ClientError::NoCredentials => "noCredentials",
 			ClientError::Unverified(_) => "unverified",
@@ -1504,6 +1505,26 @@ pub async fn trust_mods(
 	Ok(written)
 }
 
+/// Runs a game other than BAR outside the sandbox from now on, with the
+/// player's own rights: what the notice offers when the sandbox refused it,
+/// and Settings › Mods lists.
+#[tauri::command]
+pub async fn run_game_outside_sandbox(
+	app: State<'_, App>,
+	overlay: State<'_, std::sync::Arc<crate::overlay::Controller>>,
+	label: String,
+) -> Result<Settings> {
+	let (game, label) = lobby_runtime::games::game_key(Some(label.clone()), &label);
+	let since = lobby_runtime::player_files::rfc3339(std::time::SystemTime::now());
+	let written = app.settings.update(|current| {
+		let games = &mut current.mods.open_games;
+		games.retain(|held| held.game != game);
+		games.push(settings::model::OpenGame { game, label, since });
+	})?;
+	crate::push_settings(&app.client, &overlay, &written).await;
+	Ok(written)
+}
+
 /// Allows mods in one lobby only, for as long as it lasts: those loaded by
 /// name alone, and commits GitHub could not put on a branch. Sandboxed, or
 /// with the player's own rights where no sandbox holds a modded game.
@@ -1642,6 +1663,34 @@ pub fn open_replays_dir(app: State<'_, App>) -> Result<()> {
 	std::fs::create_dir_all(&demos)
 		.map_err(|err| ApiError::new("io", format!("making the replays directory: {err}")))?;
 	open(demos)
+}
+
+/// The folder captured game settings are kept in, or one set's folder in
+/// it. The id comes from the webview, so it must be what
+/// `ModSet::id` makes -- sixteen lowercase hex digits -- and name a folder
+/// that is there: never a path of the webview's choosing.
+fn mod_settings_dir(root: &Path, id: Option<&str>) -> Option<PathBuf> {
+	let Some(id) = id else {
+		return Some(root.to_path_buf());
+	};
+	let well_formed = id.len() == 16
+		&& id
+			.bytes()
+			.all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b));
+	let dir = root.join(id);
+	(well_formed && dir.is_dir()).then_some(dir)
+}
+
+/// Where modlobby keeps what each sandboxed game left of the player's
+/// settings, for a player who repairs or merges those files by hand.
+#[tauri::command]
+pub fn open_mod_settings_dir(app: State<'_, App>, id: Option<String>) -> Result<()> {
+	let root = lobby_runtime::mods::layout(&data_dirs(&app)?.write).settings;
+	std::fs::create_dir_all(&root)
+		.map_err(|err| ApiError::new("io", format!("making the settings folder: {err}")))?;
+	let dir = mod_settings_dir(&root, id.as_deref())
+		.ok_or_else(|| ApiError::new("input", "not a set of mods"))?;
+	open(dir)
 }
 
 /// One data directory's widgets folder; BAR loads every one of them.
@@ -2175,6 +2224,27 @@ pub struct SkirmishOptions {
 
 #[cfg(test)]
 mod tests {
+	#[test]
+	fn mod_settings_dir_takes_only_an_existing_id() {
+		use super::mod_settings_dir;
+		let dir = tempfile::tempdir().unwrap();
+		let root = dir.path();
+		let id = "0123456789abcdef";
+		std::fs::create_dir(root.join(id)).unwrap();
+		assert_eq!(mod_settings_dir(root, Some(id)), Some(root.join(id)));
+		assert_eq!(mod_settings_dir(root, None), Some(root.to_path_buf()));
+		for crafted in [
+			"..\\x",
+			"C:\\Windows",
+			"0123456789abcde",
+			"0123456789abcdef0",
+			"0123456789ABCDEF",
+			"fedcba9876543210",
+		] {
+			assert_eq!(mod_settings_dir(root, Some(crafted)), None, "{crafted}");
+		}
+	}
+
 	#[test]
 	fn a_login_that_never_left_is_not_counted_against_the_server() {
 		use super::{ClientError, reached_the_server};

@@ -5626,8 +5626,10 @@ input[type='checkbox'].v-edit {
 	color: var(--error);
 }
 
-/* Settings > Mods: one allowed repository a row, its warning under it. */
-.mod-trust {
+/* Settings > Mods: one allowed repository a row, its warning under it;
+   a game run outside the sandbox the same. */
+.mod-trust,
+.open-game {
 	display: flex;
 	flex-wrap: wrap;
 	align-items: center;
@@ -5665,6 +5667,11 @@ input[type='checkbox'].v-edit {
 
 .mod-set-repo {
 	font-family: var(--mono);
+}
+
+.mod-set-game,
+.open-game-name {
+	font-weight: 600;
 }
 
 .mod-set-changes {

@@ -353,6 +353,10 @@ export const api = {
 	openDataDir: () => invoke<void>('open_data_dir'),
 	openMapsDir: () => invoke<void>('open_maps_dir'),
 	openReplaysDir: () => invoke<void>('open_replays_dir'),
+	runGameOutsideSandbox: (label: string) =>
+		invoke<Settings>('run_game_outside_sandbox', { label }),
+	openModSettingsDir: (id?: string) =>
+		invoke<void>('open_mod_settings_dir', { id }),
 	openWidgetsDir: (dir: string) => invoke<void>('open_widgets_dir', { dir }),
 	playerFiles: () => invoke<PlayerFilesView>('player_files'),
 	importPlayerFiles: (from: string) =>

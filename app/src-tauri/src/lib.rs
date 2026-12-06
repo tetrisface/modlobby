@@ -123,6 +123,12 @@ fn trust_of(mods: &settings::model::Mods) -> lobby_runtime::trust::Trust {
 			})
 			.collect(),
 		per_commit: mods.per_commit,
+		sandbox_bar: mods.sandbox_bar,
+		open_games: mods
+			.open_games
+			.iter()
+			.map(|entry| entry.game.clone())
+			.collect(),
 	}
 }
 
@@ -472,6 +478,7 @@ pub fn run() {
 			let map_search_handle = handle.clone();
 			let from_host_handle = handle.clone();
 			let sources_handle = handle.clone();
+			let bar_handle = handle.clone();
 			let track_handle = handle.clone();
 			let (adopt_asked, adopted) = tokio::sync::oneshot::channel();
 			tauri::async_runtime::spawn(async move {
@@ -544,6 +551,17 @@ pub fn run() {
 						Box::pin(async move {
 							let app = handle.try_state::<state::App>()?;
 							app.game_from_sources(ask, progress, rapid).await
+						})
+					}))
+					.await;
+				// Who says a game is BAR: every other game runs in the
+				// sandbox, like a set of mods.
+				let _ = client
+					.set_bar_check(std::sync::Arc::new(move |name, dirs| {
+						let handle = bar_handle.clone();
+						Box::pin(async move {
+							let app = handle.try_state::<state::App>()?;
+							app.is_bar(&name, dirs).await
 						})
 					}))
 					.await;
@@ -790,6 +808,8 @@ pub fn run() {
 			commands::open_data_dir,
 			commands::open_maps_dir,
 			commands::open_replays_dir,
+			commands::open_mod_settings_dir,
+			commands::run_game_outside_sandbox,
 			commands::open_widgets_dir,
 			commands::player_files,
 			commands::import_player_files,

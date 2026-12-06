@@ -11,6 +11,7 @@ import {
 	vi,
 } from 'vitest'
 import type { Settings } from '../ipc/bindings/Settings'
+import { setSandboxReason } from '../store/sandbox'
 import { applySettings } from '../store/settings'
 import { blankSettings, SettingsView } from './Settings'
 
@@ -51,7 +52,14 @@ function saved(): Settings['mods'] {
 		([command]) => command === 'update_settings',
 	)
 	const last = calls.at(-1)?.[1] as { settings: Settings } | undefined
-	return last?.settings.mods ?? { trusted: [], perCommit: false }
+	return (
+		last?.settings.mods ?? {
+			trusted: [],
+			perCommit: false,
+			sandboxBar: false,
+			openGames: [],
+		}
+	)
 }
 
 function withTrust() {
@@ -63,6 +71,8 @@ function withTrust() {
 				{ repo: 'dev/tiny', commit: SHA, sandboxed: false, since: SINCE },
 			],
 			perCommit: false,
+			sandboxBar: false,
+			openGames: [],
 		},
 	})
 }
@@ -84,6 +94,43 @@ beforeEach(() => {
 afterEach(() => cleanup())
 
 describe('the mods section', () => {
+	test('lists games run outside the sandbox, each with Revoke', async () => {
+		applySettings({
+			...blankSettings(),
+			mods: {
+				trusted: [],
+				perCommit: false,
+				sandboxBar: false,
+				openGames: [
+					{
+						game: 'mechcommander: legacy',
+						label: 'MechCommander: Legacy',
+						since: SINCE,
+					},
+				],
+			},
+		})
+		const { container } = open()
+		const game = section(container).querySelector<HTMLElement>('.open-game')!
+		expect(game.textContent).toContain('MechCommander: Legacy')
+		expect(game.textContent).toContain('runs outside the sandbox')
+		fireEvent.click(button(game, 'Revoke'))
+		await vi.waitFor(() => expect(saved().openGames).toEqual([]))
+	})
+
+	test('says once when the machine has no sandbox', async () => {
+		asked.mockImplementation(async (command: string) =>
+			command === 'sandbox_unavailable' ? 'this is an X11 session' : null,
+		)
+		setSandboxReason(undefined)
+		const { container } = open()
+		await vi.waitFor(() =>
+			expect(section(container).textContent).toContain(
+				'This machine has no sandbox (this is an X11 session): games other than BAR run with your own access.',
+			),
+		)
+	})
+
 	test('lists each trusted repository with its commit or default-branch wording', () => {
 		withTrust()
 		const { container } = open()
@@ -148,6 +195,33 @@ describe('the mods section', () => {
 					since: expect.any(String),
 				}),
 			{ timeout: 3000 },
+		)
+	})
+
+	test('the BAR switch saves mods.sandboxBar', async () => {
+		setSandboxReason(null)
+		const { container } = open()
+		const box = [
+			...section(container).querySelectorAll<HTMLInputElement>(
+				'input[type="checkbox"]',
+			),
+		].find((input) =>
+			input.parentElement?.textContent?.includes('Run BAR in the sandbox too'),
+		)!
+		expect(section(container).textContent).toContain(
+			"BAR keeps its settings, replays and widgets where they are. Paste into chat and BAR's restart after some options changes do not work inside.",
+		)
+		fireEvent.click(box)
+		await vi.waitFor(() => expect(saved().sandboxBar).toBe(true), {
+			timeout: 3000,
+		})
+	})
+
+	test('the BAR switch is not offered where there is no sandbox', async () => {
+		setSandboxReason('this is an X11 session')
+		const { container } = open()
+		expect(section(container).textContent).not.toContain(
+			'Run BAR in the sandbox too',
 		)
 	})
 

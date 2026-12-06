@@ -409,6 +409,24 @@ impl Vetter {
 		Ok(self.bars().await?.1.keys().cloned().collect())
 	}
 
+	/// Whether BAR's rapid publishes `name` as the package `md5`: the one
+	/// test of "this is BAR" a room, a skirmish or a replay is held to.
+	pub async fn is_bars(&self, name: &str, md5: &str) -> Result<bool, Error> {
+		let (_, names) = self.bars().await?;
+		Ok(names
+			.get(name)
+			.is_some_and(|published| published.iter().any(|held| held == md5)))
+	}
+
+	/// The host BAR's master index is served from, under which pr-downloader
+	/// keeps BAR's own indexes on disk.
+	pub fn bars_host(&self) -> Option<String> {
+		reqwest::Url::parse(&self.bars_master)
+			.ok()?
+			.host_str()
+			.map(str::to_owned)
+	}
+
 	/// What `master` lists, for the person setting a server up.
 	pub async fn summary(&self, master: &str) -> Result<RapidSummary, Error> {
 		let listed = self.repos(master).await?;
@@ -629,6 +647,33 @@ mod tests {
 		}
 		let vetter = Vetter::against(crate::http::client("test"), &format!("{at}/bar/repos.gz"));
 		(server, vetter)
+	}
+
+	#[tokio::test]
+	async fn is_bars_holds_a_game_to_the_package_bar_published() {
+		let (_server, vetter) = served("").await;
+		assert!(
+			vetter
+				.is_bars("Beyond All Reason test-1", "aaaa")
+				.await
+				.unwrap()
+		);
+		assert!(
+			!vetter
+				.is_bars("Beyond All Reason test-1", "bbbb")
+				.await
+				.unwrap()
+		);
+		assert!(!vetter.is_bars("Somebody's Mod v1", "aaaa").await.unwrap());
+	}
+
+	#[test]
+	fn bars_host_is_the_host_of_bars_master() {
+		let vetter = Vetter::new(crate::http::client("test"), recoil::RAPID_REPO_MASTER);
+		assert_eq!(
+			vetter.bars_host().as_deref(),
+			Some("repos-cdn.beyondallreason.dev")
+		);
 	}
 
 	#[tokio::test]
