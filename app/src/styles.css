@@ -8503,3 +8503,14 @@ button.link:hover {
 	gap: 0.75rem;
 	margin-top: 0.5rem;
 }
+
+/* The thing to do outweighs the way out of it: a tenth up and down from
+   the usual button and link. */
+.notice-actions button:not(.link) {
+	font-size: 0.825rem;
+	padding: 0.34375rem 0.825rem;
+}
+
+.notice-actions button.link {
+	font-size: 0.9em;
+}

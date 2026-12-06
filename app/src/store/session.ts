@@ -36,7 +36,7 @@ export function barRefusesEncryption(
 /**
  * Says in the corner that a login to `server` failed, as `doing` (a login, a
  * reconnect). BAR's refused encryption comes with the button that allows it
- * and tries again.
+ * and tries again; a changed certificate with the one that accepts it.
  */
 export function noticeLoginFailure(
 	server: string,
@@ -44,6 +44,13 @@ export function noticeLoginFailure(
 	message: string,
 	doing = 'could not log in to',
 ): void {
+	if (code === 'certificateChanged') {
+		pushNotice('warning', `${doing} ${serverLabel(server)}: ${message}`, null, {
+			label: 'Accept new certificate',
+			run: () => void acceptAndReconnect(server),
+		})
+		return
+	}
 	if (!barRefusesEncryption(code, server)) {
 		pushNotice('warning', `${doing} ${serverLabel(server)}: ${message}`)
 		return
@@ -63,6 +70,19 @@ export function noticeLoginFailure(
 async function allowAndReconnect(server: string): Promise<void> {
 	try {
 		await allowUnencrypted(server)
+		await api.reconnect(server)
+	} catch (error) {
+		noticeLoginFailure(server, errorCode(error), describeError(error))
+	}
+}
+
+/**
+ * What Settings → Servers' "try every way again" does, then logs in again
+ * with what is kept: the certificate shown next is the one trusted from then on.
+ */
+async function acceptAndReconnect(server: string): Promise<void> {
+	try {
+		await api.forgetWay(server)
 		await api.reconnect(server)
 	} catch (error) {
 		noticeLoginFailure(server, errorCode(error), describeError(error))

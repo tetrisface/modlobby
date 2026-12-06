@@ -9,6 +9,7 @@ const {
 	autoLogin,
 	loginHolds,
 	reconnect,
+	forgetWay,
 	applySettings,
 	allowUnencrypted,
 	held,
@@ -19,6 +20,7 @@ const {
 	autoLogin: vi.fn(),
 	loginHolds: vi.fn(),
 	reconnect: vi.fn(),
+	forgetWay: vi.fn(),
 	applySettings: vi.fn(),
 	allowUnencrypted: vi.fn(),
 	/** What `settings()` answers: which servers are BAR's is read from it. */
@@ -32,6 +34,7 @@ vi.mock('../ipc/client', () => ({
 		autoLogin: () => autoLogin(),
 		loginHolds: () => loginHolds(),
 		reconnect: (...args: unknown[]) => reconnect(...args),
+		forgetWay: (...args: unknown[]) => forgetWay(...args),
 	},
 	describeError: (error: unknown) => String(error),
 	errorCode: (error: unknown) =>
@@ -88,6 +91,8 @@ beforeEach(() => {
 	applySettings.mockReset()
 	reconnect.mockReset()
 	reconnect.mockResolvedValue(undefined)
+	forgetWay.mockReset()
+	forgetWay.mockResolvedValue(undefined)
 	allowUnencrypted.mockReset()
 	allowUnencrypted.mockResolvedValue(undefined)
 	held.settings = null
@@ -269,5 +274,36 @@ describe('a login refused for want of encryption', () => {
 		expect(chat.notices.at(-1)?.text).toBe(
 			`could not log in to ${RAPID}: no encrypted way in`,
 		)
+	})
+})
+
+describe('a login refused over a changed certificate', () => {
+	const changed = 'the certificate is not the one trusted before'
+
+	test('offers to accept the new one, and stays until answered', async () => {
+		const session = await fresh()
+		const { chat } = await import('./chat')
+
+		session.noticeLoginFailure(RAPID, 'certificateChanged', changed)
+
+		const notice = chat.notices.at(-1)!
+		expect(notice.text).toBe(`could not log in to ${RAPID}: ${changed}`)
+		expect(notice.action?.label).toBe('Accept new certificate')
+		expect(notice.expiresAt).toBe(Number.POSITIVE_INFINITY)
+	})
+
+	test('forgets the old one before logging in again', async () => {
+		const session = await fresh()
+		const { chat } = await import('./chat')
+
+		session.noticeLoginFailure(RAPID, 'certificateChanged', changed)
+		chat.notices.at(-1)!.action!.run()
+		await settle()
+
+		expect(forgetWay).toHaveBeenCalledWith(RAPID)
+		expect(reconnect).toHaveBeenCalledWith(RAPID)
+		const [forgot] = forgetWay.mock.invocationCallOrder
+		const [retried] = reconnect.mock.invocationCallOrder
+		expect(forgot).toBeLessThan(retried!)
 	})
 })

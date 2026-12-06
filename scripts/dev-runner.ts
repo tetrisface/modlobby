@@ -16,13 +16,19 @@
  * [app args]`, so `bun run` is the command and this file its first argument;
  * see `app/src-tauri/tauri.dev.json`. A failed build is read off stderr as
  * "could not compile", which cargo still writes there.
+ *
+ * The package builds the sandbox helper beside the app, and cargo reports the
+ * two in no fixed order, so the one started is the manifest's `default-run`,
+ * as `cargo run` would choose.
  */
 
 type Artifact = {
   reason: string
   executable?: string | null
-  target?: { kind: string[] }
+  target?: { kind: string[]; name: string }
 }
+
+type Manifest = { package?: { 'default-run'?: string } }
 
 const args = process.argv.slice(2)
 const split = args.indexOf('--')
@@ -39,6 +45,9 @@ const messages = await new Response(build.stdout).text()
 const built = await build.exited
 if (built !== 0) process.exit(built)
 
+const manifest = Bun.TOML.parse(await Bun.file('Cargo.toml').text()) as Manifest
+const defaultRun = manifest.package?.['default-run']
+
 const binary = messages
   .split('\n')
   .filter((line) => line.startsWith('{'))
@@ -47,7 +56,8 @@ const binary = messages
     (message) =>
       message.reason === 'compiler-artifact' &&
       !!message.executable &&
-      !!message.target?.kind.includes('bin'),
+      !!message.target?.kind.includes('bin') &&
+      (!defaultRun || message.target.name === defaultRun),
   )?.executable
 if (!binary) {
   console.error('dev-runner: cargo built no binary to run')
