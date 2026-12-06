@@ -34,6 +34,7 @@ fn descriptor(base: &str, files: Vec<InstallFile>) -> Install {
 		permissive: true,
 		reason: String::new(),
 		files,
+		links: Vec::new(),
 	}
 }
 
@@ -252,6 +253,7 @@ async fn a_widget_without_a_download_is_refused_with_its_reason() {
 	let dir = tempfile::tempdir().unwrap();
 	let withheld = Install {
 		kind: InstallKind::Github,
+		links: Vec::new(),
 		page: "https://github.com/o/r".into(),
 		reason: "licence does not grant redistribution".into(),
 		files: vec![InstallFile {

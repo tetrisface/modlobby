@@ -4,6 +4,7 @@ import { sticky } from '../lib/sticky'
 import type { Fork } from '../ipc/bindings/Fork'
 import type { Install } from '../ipc/bindings/Install'
 import type { InstalledWidget } from '../ipc/bindings/InstalledWidget'
+import type { InstallLink } from '../ipc/bindings/InstallLink'
 import type { LocalWidget } from '../ipc/bindings/LocalWidget'
 import type { Usage } from '../ipc/bindings/Usage'
 import type { WidgetState } from '../ipc/bindings/WidgetState'
@@ -648,6 +649,36 @@ export function actionsFor(widget: WidgetUsage): Action[] {
 	const order: Action[] = ['install', 'update', 'disable', 'enable', 'delete']
 	const all = toggle ? [...version, toggle] : version
 	return order.filter((action) => all.includes(action))
+}
+
+/** Hosts another page of a widget may point at; anything else is not shown. */
+const LINK_HOSTS = new Set(['github.com', 'discord.com'])
+
+/**
+ * A version's other pages, beside its source link: its author's Discord
+ * thread, a repository linked from its thread, a hub widget's repository.
+ *
+ * Only https links to GitHub and Discord, and never the source page again:
+ * these are opened in the player's browser, and some come from text the
+ * pipeline did not write (a hub manifest, a post).
+ */
+export function otherLinks(install: Install): InstallLink[] {
+	const seen = new Set([install.page])
+	return (install.links ?? []).filter((link) => {
+		let parsed: URL
+		try {
+			parsed = new URL(link.url)
+		} catch {
+			return false
+		}
+		const fine =
+			parsed.protocol === 'https:' &&
+			LINK_HOSTS.has(parsed.hostname) &&
+			parsed.pathname.replace(/\//g, '') !== '' &&
+			!seen.has(link.url)
+		if (fine) seen.add(link.url)
+		return fine
+	})
 }
 
 /** Why a version cannot be downloaded, when it cannot. */

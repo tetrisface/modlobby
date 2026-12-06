@@ -49,6 +49,7 @@ import {
 	locationOf,
 	mainFork,
 	markUpdatesSeen,
+	otherLinks,
 	matches,
 	notUsing,
 	ownerOf,
@@ -107,6 +108,12 @@ const SOURCE_LABEL: Record<string, string> = {
 	hub: 'Widget Hub',
 	github: 'GitHub',
 	gist: 'Gist',
+	discord: 'Discord',
+}
+
+/** A version's other pages, beside its source. */
+const LINK_LABEL: Record<string, string> = {
+	github: 'GitHub',
 	discord: 'Discord',
 }
 
@@ -1261,6 +1268,27 @@ function Source(props: { fork: Fork }) {
 					</button>
 				)}
 			</Show>
+			{/* Its other pages: the author's thread beside their repository, the
+          repository a poster linked, a hub widget's own folder and thread. A
+          repository linked from a post says so: it is named there, not
+          necessarily where these bytes came from. */}
+			<For each={otherLinks(install())}>
+				{(link) => (
+					<button
+						type='button'
+						class='link-button widget-other-link'
+						title={
+							install().kind === 'discord' && link.kind === 'github'
+								? `Linked in the thread: ${link.url}`
+								: link.url
+						}
+						onClick={() => void openExternal(link.url)}
+					>
+						<span>{LINK_LABEL[link.kind] ?? link.kind}</span>
+						<Glyph id='act-external' />
+					</button>
+				)}
+			</For>
 			<Show when={why()}>
 				{(reason) => <p class='muted widget-why'>{reason()}</p>}
 			</Show>

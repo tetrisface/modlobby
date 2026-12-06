@@ -482,3 +482,27 @@ fn a_date_is_utc_to_the_second_or_nothing_and_never_updated_before_published() {
 		}
 	}
 }
+
+#[test]
+fn an_install_reads_its_other_links_and_a_document_without_them_still_parses() {
+	let with: widgets::Install = serde_json::from_str(
+		r#"{"kind":"github","page":"https://github.com/o/r","links":[{"kind":"discord","url":"https://discord.com/channels/1/2/3"}]}"#,
+	)
+	.unwrap();
+	assert_eq!(
+		with.links,
+		vec![widgets::InstallLink {
+			kind: "discord".into(),
+			url: "https://discord.com/channels/1/2/3".into()
+		}]
+	);
+	let without: widgets::Install =
+		serde_json::from_str(r#"{"kind":"github","page":"https://github.com/o/r"}"#).unwrap();
+	assert!(without.links.is_empty());
+	// A kind added upstream later must not make the document unreadable.
+	let future: widgets::Install = serde_json::from_str(
+		r#"{"kind":"hub","links":[{"kind":"codeberg","url":"https://codeberg.org/x"}]}"#,
+	)
+	.unwrap();
+	assert_eq!(future.links[0].kind, "codeberg");
+}
