@@ -20,6 +20,15 @@
  * The package builds the sandbox helper beside the app, and cargo reports the
  * two in no fixed order, so the one started is the manifest's `default-run`,
  * as `cargo run` would choose.
+ *
+ * On macOS the keychain's "Always Allow" holds for a binary's designated
+ * requirement, which the linker's ad-hoc signature makes the binary's hash:
+ * every build asked again for every saved password. With
+ * `MODLOBBY_DEV_SIGNING_IDENTITY` set (in the repo's `.env`, which `just`
+ * loads) to an identity `security find-identity -v -p codesigning` lists, the
+ * app is signed with it, and the requirement is that identity and
+ * `DEV_IDENTIFIER` for every build. Anything signed so is let in by that
+ * "Always Allow": name an identity only this machine's own builds use.
  */
 
 type Artifact = {
@@ -29,6 +38,9 @@ type Artifact = {
 }
 
 type Manifest = { package?: { 'default-run'?: string } }
+
+/** Not the release's `dev.modlobby.app`: a dev build is its own app to the keychain. */
+const DEV_IDENTIFIER = 'dev.modlobby.app.dev'
 
 const args = process.argv.slice(2)
 const split = args.indexOf('--')
@@ -62,6 +74,20 @@ const binary = messages
 if (!binary) {
   console.error('dev-runner: cargo built no binary to run')
   process.exit(1)
+}
+
+// A build that cannot be signed still runs, as built: the keychain asks, as
+// it did before there was a setting.
+const identity = process.env.MODLOBBY_DEV_SIGNING_IDENTITY
+if (process.platform === 'darwin' && identity) {
+  const signing = Bun.spawnSync(
+    ['codesign', '--force', '--sign', identity, '--identifier', DEV_IDENTIFIER, binary],
+    { stdout: 'ignore', stderr: 'pipe' },
+  )
+  if (signing.exitCode !== 0)
+    console.error(
+      `dev-runner: not signed as ${identity}, so the keychain will ask again: ${signing.stderr.toString().trim()}`,
+    )
 }
 
 const app = Bun.spawn([binary, ...appArgs], {
