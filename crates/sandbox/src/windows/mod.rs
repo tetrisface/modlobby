@@ -331,6 +331,12 @@ impl Confinement for AppContainer {
 		};
 		self.grants(&profile, policy)?;
 		let sid = profile.as_psid();
+		let cursor = sid::cursor()?;
+		let ours = crate::Profile::ALL
+			.iter()
+			.map(|each| sid::Sid::derived(each.name()))
+			.collect::<Result<Vec<_>, _>>()?;
+		let our_sids: Vec<PSID> = ours.iter().map(sid::Sid::as_psid).collect();
 
 		// Held here until the process is made: the capability list points
 		// into these buffers.
@@ -339,6 +345,7 @@ impl Confinement for AppContainer {
 			Network::Outbound => vec![sid::internet_client()?],
 			Network::Private => vec![sid::internet_client()?, sid::private_network()?],
 		};
+		held.push(cursor.clone());
 		let mut capabilities: Vec<SID_AND_ATTRIBUTES> = held
 			.iter_mut()
 			.map(|sid| SID_AND_ATTRIBUTES {
@@ -350,25 +357,18 @@ impl Confinement for AppContainer {
 		let mut line = env::command_line(command.get_program(), &args);
 		let block = env::environment_block(&env);
 
-		winsta::set(sid, true)?;
-		let started = match process::create(
+		winsta::confine(sid, PSID(cursor.as_ptr() as _), &our_sids)?;
+		let started = process::create(
 			sid,
 			&mut capabilities,
 			&mut line,
 			&block,
 			command.get_current_dir(),
-		) {
-			Ok(started) => started,
-			Err(err) => {
-				let _ = winsta::set(sid, false);
-				return Err(err);
-			}
-		};
+		)?;
 		let job = match job::Job::new().and_then(|job| job.assign(started.process).map(|()| job)) {
 			Ok(job) => job,
 			Err(err) => {
 				started.abandon();
-				let _ = winsta::set(sid, false);
 				return Err(err);
 			}
 		};
@@ -378,7 +378,6 @@ impl Confinement for AppContainer {
 			Box::new(Guarded {
 				process: Process(started.process),
 				job,
-				sid: profile.clone(),
 			}),
 		))
 	}
@@ -402,12 +401,10 @@ impl Drop for Process {
 	}
 }
 
-/// Holds the engine: its process handle, its job, and the window-station
-/// entries that go when it does.
+/// Holds the engine: its process handle and its job.
 struct Guarded {
 	process: Process,
 	job: job::Job,
-	sid: sid::Sid,
 }
 
 impl Guard for Guarded {
@@ -423,12 +420,6 @@ impl Guard for Guarded {
 				.ok()
 				.map(|()| code as i32)
 		}
-	}
-}
-
-impl Drop for Guarded {
-	fn drop(&mut self) {
-		let _ = winsta::set(self.sid.as_psid(), false);
 	}
 }
 

@@ -79,6 +79,109 @@ async fn the_real_container_cannot_write_a_read_only_place() {
 	assert!(!engine.join("sandbox-probe.txt").exists());
 }
 
+/// While a game runs, the window station names its container only to deny
+/// it things: an allow for any container keeps every new sandboxed Chromium
+/// GPU process from starting, the lobby's own WebView2 among them, which
+/// then opens blank. The cursor right reaches the container through a
+/// capability instead, and the probe shows it still clips the cursor.
+#[tokio::test]
+async fn a_running_container_is_allowed_nothing_on_the_window_station_and_still_clips_the_cursor() {
+	let _turn = ONE_AT_A_TIME.lock().await;
+	let container: std::sync::Arc<dyn sandbox::Confinement> =
+		std::sync::Arc::new(sandbox::windows::AppContainer::new().unwrap());
+	let dir = tempfile::tempdir().unwrap();
+	let bin = dir.path().join("bin");
+	std::fs::create_dir(&bin).unwrap();
+	let helper = bin.join("probe-helper.exe");
+	std::fs::copy(env!("CARGO_BIN_EXE_probe-helper"), &helper).unwrap();
+	let write = dir.path().join("data");
+	std::fs::create_dir(&write).unwrap();
+	let policy = Policy {
+		exe_dirs: vec![bin],
+		roots: Vec::new(),
+		write: write.clone(),
+		read_only: Vec::new(),
+		network: Network::None,
+		env: sandbox::scrubbed_env(std::env::vars_os()),
+		grants_file: dir.path().join("grants.json"),
+		profile: sandbox::Profile::Bar,
+	};
+	let cache = dir.path().join("probe.json");
+	sandbox::probe::ensure(&container, &policy, &helper, &cache, "test", "0.0.0")
+		.await
+		.unwrap();
+	let report = std::fs::read_to_string(write.join("probe-report.txt")).unwrap();
+	assert!(
+		report
+			.lines()
+			.any(|line| line.starts_with("cursor_clip\ttrue\t")),
+		"{report}"
+	);
+
+	let before = containers_allowed_on_the_station();
+	let mut command = std::process::Command::new("cmd");
+	command.args(["/c", "exit", "0"]).current_dir(&write);
+	let (spawner, held) = (std::sync::Arc::clone(&container), policy.clone());
+	let confined = tokio::task::spawn_blocking(move || spawner.spawn(&command, &held))
+		.await
+		.unwrap()
+		.unwrap();
+	let during = containers_allowed_on_the_station();
+	std::sync::Arc::new(confined).wait().await;
+	let added: Vec<&String> = during.iter().filter(|ace| !before.contains(ace)).collect();
+	assert!(added.is_empty(), "{added:?}");
+}
+
+/// The session window station's allow entries that name a container: a
+/// package SID, `S-1-15-2-` and seven parts more, unlike the well-known
+/// "all application packages" ones.
+fn containers_allowed_on_the_station() -> Vec<String> {
+	use windows::Win32::Foundation::{HANDLE, HLOCAL, LocalFree};
+	use windows::Win32::Security::Authorization::{
+		ConvertSecurityDescriptorToStringSecurityDescriptorW, GetSecurityInfo, SDDL_REVISION_1,
+		SE_WINDOW_OBJECT,
+	};
+	use windows::Win32::Security::{DACL_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR};
+	use windows::Win32::System::StationsAndDesktops::GetProcessWindowStation;
+	let sddl = unsafe {
+		let station = HANDLE(GetProcessWindowStation().unwrap().0);
+		let mut descriptor = PSECURITY_DESCRIPTOR::default();
+		GetSecurityInfo(
+			station,
+			SE_WINDOW_OBJECT,
+			DACL_SECURITY_INFORMATION,
+			None,
+			None,
+			None,
+			None,
+			Some(&mut descriptor),
+		)
+		.ok()
+		.unwrap();
+		let mut text = windows::core::PWSTR::null();
+		ConvertSecurityDescriptorToStringSecurityDescriptorW(
+			descriptor,
+			SDDL_REVISION_1,
+			DACL_SECURITY_INFORMATION,
+			&mut text,
+			None,
+		)
+		.unwrap();
+		let sddl = text.to_string().unwrap();
+		LocalFree(Some(HLOCAL(text.0 as _)));
+		LocalFree(Some(HLOCAL(descriptor.0)));
+		sddl
+	};
+	sddl.split('(')
+		.filter(|ace| ace.starts_with("A;"))
+		.filter(|ace| {
+			let sid = ace.trim_end_matches(')').rsplit(';').next().unwrap_or("");
+			sid.starts_with("S-1-15-2-") && sid.split('-').count() == 11
+		})
+		.map(|ace| format!("({ace}"))
+		.collect()
+}
+
 /// `path`'s own modified time, through a handle with the right to set it,
 /// which a directory opens only with backup semantics.
 fn set_modified(path: &std::path::Path, at: std::time::SystemTime) {

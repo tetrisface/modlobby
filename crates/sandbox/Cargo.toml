@@ -27,6 +27,7 @@ windows = { workspace = true, features = [
   "Win32_System_StationsAndDesktops",
   "Win32_System_Registry",
   "Win32_System_DataExchange",
+  "Win32_UI_WindowsAndMessaging",
 ] }
 
 [target.'cfg(target_os = "linux")'.dependencies]

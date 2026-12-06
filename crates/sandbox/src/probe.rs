@@ -126,6 +126,8 @@ pub fn run_inside(args: &ProbeArgs) {
 	check("write_inside", write(&inside));
 	check("write_outside", write(&args.outside));
 	check("clipboard_read", clipboard());
+	#[cfg(windows)]
+	check("cursor_clip", cursor_clip());
 	check("child_process", child());
 	check(
 		"tcp_loopback",
@@ -199,6 +201,44 @@ fn clipboard_read(read: windows::core::Result<()>) -> (bool, String) {
 		Ok(()) => (true, "read".into()),
 		Err(err) if err.code() == E_ACCESSDENIED => (false, "denied".into()),
 		Err(err) => (true, format!("not refused: {err}")),
+	}
+}
+
+/// Whether the game may confine the cursor to its window, as SDL does. Not
+/// judged: the verdict is about what a game must not reach, and this is
+/// what it needs. The clip there is set again, so the pointer goes nowhere
+/// new, and let go where there was none.
+#[cfg(windows)]
+fn cursor_clip() -> (bool, String) {
+	use windows::Win32::Foundation::RECT;
+	use windows::Win32::UI::WindowsAndMessaging::{
+		ClipCursor, GetClipCursor, GetSystemMetrics, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN,
+		SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN,
+	};
+	unsafe {
+		let mut held = RECT::default();
+		if let Err(err) = GetClipCursor(&mut held) {
+			return (false, err.to_string());
+		}
+		let (left, top) = (
+			GetSystemMetrics(SM_XVIRTUALSCREEN),
+			GetSystemMetrics(SM_YVIRTUALSCREEN),
+		);
+		let screen = RECT {
+			left,
+			top,
+			right: left + GetSystemMetrics(SM_CXVIRTUALSCREEN),
+			bottom: top + GetSystemMetrics(SM_CYVIRTUALSCREEN),
+		};
+		match ClipCursor(Some(&held)) {
+			Ok(()) => {
+				if held == screen {
+					let _ = ClipCursor(None);
+				}
+				(true, "confined".into())
+			}
+			Err(err) => (false, err.to_string()),
+		}
 	}
 }
 

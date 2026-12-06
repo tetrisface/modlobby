@@ -119,6 +119,8 @@ pub enum Profile {
 }
 
 impl Profile {
+	pub const ALL: [Self; 2] = [Self::Mods, Self::Bar];
+
 	/// The Windows AppContainer profile's name; its SID is a hash of it.
 	pub fn name(self) -> &'static str {
 		match self {
