@@ -99,6 +99,7 @@ fn plan(policy: &Policy) -> Vec<(PathBuf, u32, acl::Inherit)> {
 	}
 	if policy.read_only.is_empty() {
 		plan.push((policy.write.clone(), acl::ALL, acl::Inherit::Tree));
+		add_parents(policy, &mut plan);
 		return plan;
 	}
 	// No write grant may reach a read-only place: the container's own access
@@ -124,7 +125,26 @@ fn plan(policy: &Policy) -> Vec<(PathBuf, u32, acl::Inherit)> {
 			.iter()
 			.map(|place| (place.clone(), acl::READ | acl::EXECUTE, acl::Inherit::Tree)),
 	);
+	add_parents(policy, &mut plan);
 	plan
+}
+
+/// The directory above each place the engine looks a data directory up --
+/// the write directory, each root, each engine directory -- listable and no
+/// more: an older engine's `stat` searches it for the name, and without it
+/// finds no write directory and crashes. Names only, never what they hold,
+/// and never a drive, the user's profile or above it.
+fn add_parents(policy: &Policy, plan: &mut Vec<(PathBuf, u32, acl::Inherit)>) {
+	let dirs = std::iter::once(&policy.write)
+		.chain(policy.roots.iter().map(|root| &root.dir))
+		.chain(policy.exe_dirs.iter());
+	for parent in dirs.filter_map(|dir| dir.parent()) {
+		let parent = parent.to_path_buf();
+		if !content_target(&parent) || plan.iter().any(|(held, _, _)| *held == parent) {
+			continue;
+		}
+		plan.push((parent, acl::LIST, acl::Inherit::This));
+	}
 }
 
 /// The directories directly in `dir`, links left out: a grant set through a
@@ -414,6 +434,42 @@ mod tests {
 			of(&engine),
 			Some((acl::READ | acl::EXECUTE, acl::Inherit::Tree))
 		);
+	}
+
+	/// An engine from before Recoil's `std::filesystem` checks a data
+	/// directory with the C runtime's `stat`, which searches the directory
+	/// above it. Without that listable, BAR's 2025.06 engines find no write
+	/// directory and crash before they log, and drop the views as missing.
+	#[test]
+	fn the_directory_above_each_data_directory_is_listable_and_no_more() {
+		let dir = tempfile::tempdir().unwrap();
+		let write = dir.path().join("home").join("data");
+		let root = dir.path().join("views").join("0");
+		let engine = dir.path().join("bar").join("engine").join("recoil");
+		for made in [&write, &write.join("engine"), &root, &engine] {
+			std::fs::create_dir_all(made).unwrap();
+		}
+		for read_only in [Vec::new(), vec![write.join("engine")]] {
+			let planned = plan(&Policy {
+				exe_dirs: vec![engine.clone()],
+				roots: vec![Root {
+					dir: root.clone(),
+					subdirs: Vec::new(),
+				}],
+				write: write.clone(),
+				read_only,
+				network: Network::None,
+				env: Vec::new(),
+				grants_file: dir.path().join("grants.json"),
+				profile: crate::Profile::Bar,
+			});
+			for above in [&write, &root, &engine].map(|held| held.parent().unwrap()) {
+				assert!(
+					planned.contains(&(above.to_path_buf(), acl::LIST, acl::Inherit::This)),
+					"{above:?} in {planned:?}"
+				);
+			}
+		}
 	}
 
 	#[test]

@@ -10,6 +10,7 @@ import {
 	onCleanup,
 	onMount,
 } from 'solid-js'
+import { Ask } from '../components/Ask'
 import { openExternal } from '../components/Linkify'
 import { MapPicture } from '../components/MapPicture'
 import { Segmented } from '../components/Segmented'
@@ -18,6 +19,7 @@ import { WatchButton } from '../components/WatchButton'
 import { Glyph } from '../components/icons'
 import type { EngineProgress } from '../ipc/bindings/EngineProgress'
 import type { ListedClear } from '../ipc/bindings/ListedClear'
+import type { Plan } from '../ipc/bindings/Plan'
 import { api, describeError } from '../ipc/client'
 import { tenths } from '../lib/challenge'
 import {
@@ -32,9 +34,11 @@ import {
 	replayPage,
 } from '../lib/hardest'
 import { CLEAR_TILE } from '../lib/maps'
+import { GAME_SECTIONS, loadOutcome, startBoxesKept } from '../lib/presets'
 import type { Row } from '../lib/pve'
 import { pushNotice } from '../store/chat'
-import { lobby } from '../store/lobby'
+import { lobby, myRoom } from '../store/lobby'
+import { LoadClear, type LoadTarget } from './LoadClear'
 
 /**
  * The hardest games won against each opponent the service keeps lists for,
@@ -108,19 +112,72 @@ export function HardestClears(props: {
 		}
 	}
 
-	const Actions = (held: { gameId: string }) => (
+	// A Load is the replay from BAR's archive too, read for its setup.
+	const [loading, setLoading] = createSignal<string | null>(null)
+	const [naming, setNaming] = createSignal<ListedClear | null>(null)
+	const noLobby = () =>
+		myRoom() === undefined ? 'You are not in a BAR lobby' : null
+	const said = (clear: ListedClear, plan: Plan, spads: boolean) => {
+		pushNotice('info', `${clear.map ?? 'game'}: ${loadOutcome(plan, spads)}`)
+		if (plan.startBoxesUnsent) pushNotice('warning', startBoxesKept(spads))
+	}
+	async function load(clear: ListedClear, target: LoadTarget) {
+		if (target === 'preset') return void setNaming(clear)
+		setLoading(clear.gameId)
+		try {
+			if (target === 'lobby') {
+				said(
+					clear,
+					await api.remoteReplayApply(clear.gameId, GAME_SECTIONS),
+					true,
+				)
+				return
+			}
+			if (lobby.skirmish === null) await api.skirmishOpen(null, null, null)
+			said(
+				clear,
+				await api.skirmishRemoteReplayApply(clear.gameId, GAME_SECTIONS),
+				false,
+			)
+			location.hash = '#/skirmish'
+		} catch (error) {
+			pushNotice('warning', `load: ${describeError(error)}`)
+		} finally {
+			setLoading(null)
+		}
+	}
+	async function keep(clear: ListedClear, name: string) {
+		setNaming(null)
+		setLoading(clear.gameId)
+		try {
+			await api.remoteReplayToPreset(clear.gameId, name)
+			pushNotice('info', `saved ${name}; it is under Presets in the room`)
+		} catch (error) {
+			pushNotice('warning', `save: ${describeError(error)}`)
+		} finally {
+			setLoading(null)
+		}
+	}
+
+	const Actions = (held: { clear: ListedClear }) => (
 		<td class='pve-actions'>
 			<div>
 				<WatchButton
 					step={
-						watching() === held.gameId
+						watching() === held.clear.gameId
 							? remoteWatchStep(engine(), lobby.download)
 							: null
 					}
 					disabled={lobby.engine.state === 'running' || watching() !== null}
-					onClick={() => void watch(held.gameId)}
+					onClick={() => void watch(held.clear.gameId)}
 				/>
-				<Show when={replayPage(held.gameId)}>
+				<LoadClear
+					loading={loading() === held.clear.gameId}
+					disabled={loading() !== null}
+					noLobby={noLobby()}
+					onLoad={(target) => void load(held.clear, target)}
+				/>
+				<Show when={replayPage(held.clear.gameId)}>
 					{(page) => (
 						<button
 							type='button'
@@ -192,7 +249,7 @@ export function HardestClears(props: {
 							</td>
 							<td class='num'>{clear.teamSize}</td>
 							<td class='pve-played'>{playedOn(clear.playedAt)}</td>
-							<Actions gameId={clear.gameId} />
+							<Actions clear={clear} />
 						</tr>
 					)}
 				</For>
@@ -253,6 +310,18 @@ export function HardestClears(props: {
 					</Match>
 				</Switch>
 			</div>
+			<Show when={naming()}>
+				{(clear) => (
+					<Ask
+						title='Save as preset'
+						hint={`The map, the settings, the room size, the start boxes and the AIs of this game on ${clear().map ?? 'its map'}.`}
+						initial={`${clear().map ?? 'Game'} ${playedOn(clear().playedAt)}`}
+						confirm='Save'
+						onCancel={() => setNaming(null)}
+						onAnswer={(name) => void keep(clear(), name)}
+					/>
+				)}
+			</Show>
 			<p class='pve-caption'>
 				Challenge is today’s rating of the setup. Each list ranks its own period
 				only, and holds only challenges that rest on plenty of games.

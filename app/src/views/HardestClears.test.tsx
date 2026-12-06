@@ -2,7 +2,9 @@ import { cleanup, fireEvent, render, waitFor } from '@solidjs/testing-library'
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import type { BestClear } from '../ipc/bindings/BestClear'
 import type { HardestClears as Lists } from '../ipc/bindings/HardestClears'
+import type { Plan } from '../ipc/bindings/Plan'
 import type { Player } from '../ipc/bindings/Player'
+import { GAME_SECTIONS } from '../lib/presets'
 import type { Row } from '../lib/pve'
 import { HardestClears } from './HardestClears'
 
@@ -59,13 +61,27 @@ const LISTS: Lists = {
 	],
 }
 
+const LOADED: Plan = {
+	lines: [],
+	startBoxes: [],
+	startBoxesUnsent: false,
+	alreadySet: 0,
+	bots: 1,
+	botOptionsUnsent: false,
+}
+
 function answering(lists: Lists | null | Error) {
 	invoke.mockImplementation(async (command: string) => {
+		if (command.endsWith('remote_replay_apply')) return LOADED
 		if (command !== 'pve_hardest_clears') return undefined
 		if (lists instanceof Error) throw lists
 		return lists
 	})
 }
+
+/** The Load menu's choices, drawn over the page rather than in the list. */
+const choices = () =>
+	[...document.querySelectorAll('.load-menu button')] as HTMLButtonElement[]
 
 function mine(): Row {
 	const best: BestClear = {
@@ -181,6 +197,70 @@ describe('hardest clears', () => {
 		await waitFor(() =>
 			expect(invoke).toHaveBeenCalledWith('open_url', {
 				url: `https://www.beyondallreason.info/replays?gameId=${RECENT_GAME}`,
+			}),
+		)
+	})
+
+	test('Load offers a BAR lobby, a skirmish and a preset; outside a BAR lobby that one says why', async () => {
+		answering(LISTS)
+		const { container } = open()
+		await waitFor(() =>
+			expect(container.textContent).toContain('Mithril Mountain'),
+		)
+
+		click(container, 'Load')
+
+		expect(choices().map((choice) => choice.textContent)).toEqual([
+			'to BAR lobby',
+			'to skirmish lobby',
+			'to preset',
+		])
+		expect(choices()[0]?.disabled).toBe(true)
+		expect(choices()[0]?.title).toContain('not in a BAR lobby')
+	})
+
+	test('to skirmish lobby opens one, loads the game into it and goes there', async () => {
+		answering(LISTS)
+		const { container } = open()
+		await waitFor(() =>
+			expect(container.textContent).toContain('Mithril Mountain'),
+		)
+		click(container, 'Load')
+
+		choices()[1]?.click()
+
+		await waitFor(() =>
+			expect(invoke).toHaveBeenCalledWith('skirmish_remote_replay_apply', {
+				gameId: RECENT_GAME,
+				sections: GAME_SECTIONS,
+			}),
+		)
+		expect(invoke).toHaveBeenCalledWith('skirmish_open', {
+			game: null,
+			map: null,
+			engine: null,
+		})
+		await waitFor(() => expect(location.hash).toBe('#/skirmish'))
+		expect(choices()).toHaveLength(0)
+	})
+
+	test('to preset asks for a name and keeps the game under it', async () => {
+		answering(LISTS)
+		const { container } = open()
+		await waitFor(() =>
+			expect(container.textContent).toContain('Mithril Mountain'),
+		)
+		click(container, 'Load')
+
+		choices()[2]?.click()
+
+		const name = container.querySelector('form input') as HTMLInputElement
+		expect(name.value).toBe('Mithril Mountain 2026-08-24')
+		fireEvent.submit(name.closest('form')!)
+		await waitFor(() =>
+			expect(invoke).toHaveBeenCalledWith('remote_replay_save_preset', {
+				gameId: RECENT_GAME,
+				name: 'Mithril Mountain 2026-08-24',
 			}),
 		)
 	})

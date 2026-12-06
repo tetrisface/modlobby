@@ -1,5 +1,6 @@
 import type { Plan } from '../ipc/bindings/Plan'
 import type { Preset } from '../ipc/bindings/Preset'
+import type { Sections } from '../ipc/bindings/Sections'
 
 /**
  * Ordering and describing saved room setups.
@@ -78,6 +79,20 @@ export function tweakCount(preset: Preset): number {
 			(key.startsWith('tweakdefs') || key.startsWith('tweakunits')) &&
 			value.length > 1,
 	).length
+}
+
+/**
+ * Map, settings, room size, start boxes and AIs: what makes a game that game,
+ * as a played game loads. The reset is off, because it throws away what the
+ * room already has.
+ */
+export const GAME_SECTIONS: Sections = {
+	map: true,
+	modoptions: true,
+	battle: true,
+	startBoxes: true,
+	bots: true,
+	reset: false,
 }
 
 /**

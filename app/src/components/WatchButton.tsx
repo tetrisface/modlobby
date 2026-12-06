@@ -14,6 +14,7 @@ export function WatchButton(props: {
 	const fill = () => `${Math.round((props.step?.fraction ?? 0) * 100)}%`
 	return (
 		<button
+			class='watch-button'
 			classList={{ watching: props.step !== null }}
 			disabled={props.disabled}
 			title={props.step?.title}

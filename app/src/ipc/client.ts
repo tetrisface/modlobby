@@ -260,6 +260,14 @@ export const api = {
 	savePreset: (name: string) => invoke<Book>('save_preset', { name }),
 	presetFromReplay: (path: string, name: string) =>
 		invoke<Book>('preset_from_replay', { path, name }),
+	/** Somebody else's game, by its BAR replay id, put into the room on the server as a preset loads. */
+	remoteReplayApply: (gameId: string, sections: Sections) =>
+		invoke<Plan>('remote_replay_apply', { gameId, sections }),
+	/** The same, into the room with no server behind it. */
+	skirmishRemoteReplayApply: (gameId: string, sections: Sections) =>
+		invoke<Plan>('skirmish_remote_replay_apply', { gameId, sections }),
+	remoteReplayToPreset: (gameId: string, name: string) =>
+		invoke<Book>('remote_replay_save_preset', { gameId, name }),
 	deletePreset: (name: string) => invoke<Book>('delete_preset', { name }),
 	renamePreset: (from: string, to: string) =>
 		invoke<Book>('rename_preset', { from, to }),

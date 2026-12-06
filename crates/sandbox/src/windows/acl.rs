@@ -28,6 +28,9 @@ pub(crate) const MODIFY: u32 = READ | EXECUTE | 0x0012_0116 | 0x0001_0000;
 /// `FILE_DELETE_CHILD`: deleting or renaming what is in a directory, without
 /// rights on the thing itself.
 pub(crate) const DELETE_CHILD: u32 = 0x0000_0040;
+/// `FILE_LIST_DIRECTORY | SYNCHRONIZE`: what an older engine's C `stat` needs
+/// of the directory above one it looks at, which it searches for the name.
+pub(crate) const LIST: u32 = 0x0010_0001;
 
 /// How far a grant reaches.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -36,6 +39,8 @@ pub(crate) enum Inherit {
 	Tree,
 	/// The directory and the files directly in it, never its directories.
 	Files,
+	/// The directory alone.
+	This,
 }
 
 pub(crate) fn trustee(sid: PSID) -> TRUSTEE_W {
@@ -56,6 +61,7 @@ pub(crate) fn grant(path: &Path, sid: PSID, access: u32, inherit: Inherit) -> Re
 		grfInheritance: match inherit {
 			Inherit::Tree => SUB_CONTAINERS_AND_OBJECTS_INHERIT,
 			Inherit::Files => OBJECT_INHERIT_ACE | NO_PROPAGATE_INHERIT_ACE,
+			Inherit::This => NO_INHERITANCE,
 		},
 		Trustee: trustee(sid),
 	};

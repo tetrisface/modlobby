@@ -157,6 +157,53 @@ pub async fn preset_from_replay(app: State<'_, App>, path: String, name: String)
 	Ok(app.presets.put(preset, now())?)
 }
 
+/// Somebody else's game, by its BAR replay id, as a preset named `name`, the
+/// same as the game history makes of a game of one's own: map, settings, room
+/// size, start boxes and AIs. Fetched into `demos/` first, as a Watch is.
+async fn remote_replay_preset(app: &App, game_id: &str, name: Option<String>) -> Result<Preset> {
+	let path = crate::commands::fetch_remote_replay(app, game_id).await?;
+	let parsed = disk_work(move || {
+		content::demo::head(&path).map(|head| game_history::read::read(&path, &head))
+	})
+	.await??;
+	let name = name.unwrap_or_else(|| parsed.setting.map.clone());
+	Ok(game_history::preset::of_replay(&parsed, &name, now()))
+}
+
+/// Puts somebody else's game into the room on the server, as loading a
+/// preset does.
+#[tauri::command]
+pub async fn remote_replay_apply(
+	app: State<'_, App>,
+	game_id: String,
+	sections: Sections,
+) -> Result<presets::Plan> {
+	let preset = remote_replay_preset(&app, &game_id, None).await?;
+	send_to_room(&app, &preset, sections).await
+}
+
+/// Puts somebody else's game into the room with no server behind it.
+#[tauri::command]
+pub async fn skirmish_remote_replay_apply(
+	app: State<'_, App>,
+	game_id: String,
+	sections: Sections,
+) -> Result<presets::Plan> {
+	let preset = remote_replay_preset(&app, &game_id, None).await?;
+	put_in_skirmish(&app, preset, sections).await
+}
+
+/// Keeps somebody else's game as a preset.
+#[tauri::command]
+pub async fn remote_replay_save_preset(
+	app: State<'_, App>,
+	game_id: String,
+	name: String,
+) -> Result<Book> {
+	let preset = remote_replay_preset(&app, &game_id, Some(name)).await?;
+	Ok(app.presets.put(preset, now())?)
+}
+
 #[tauri::command]
 pub fn delete_preset(app: State<'_, App>, name: String) -> Result<Book> {
 	Ok(app.presets.remove(&name)?)

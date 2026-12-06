@@ -4512,10 +4512,21 @@ input[type='checkbox'].v-edit {
 	background: var(--raised);
 }
 
-/* A Watch on its way: the button keeps its box, with the room's download
-   colours filling it left to right. Its own font sets the height; the step
+/* Watch keeps one box through every step: wide enough for `Content 100%`,
+   and one line high whatever is in it, so a row never moves as a Watch
+   goes on its way. */
+.watch-button {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	min-width: 7rem;
+	line-height: 1rem;
+	white-space: nowrap;
+}
+
+/* On its way: the room's download colours fill it left to right. The step
    is said in the smaller chip type so `Content 100%` fits. */
-.replay-row button.watching {
+.watch-button.watching {
 	opacity: 1;
 	cursor: progress;
 	padding-inline: 0.5rem;
@@ -4529,7 +4540,7 @@ input[type='checkbox'].v-edit {
 	);
 }
 
-.replay-row button.watching .icon {
+.watch-button.watching .icon {
 	display: inline-block;
 	width: 0.8125rem;
 	height: 0.8125rem;
@@ -6765,10 +6776,31 @@ input[type='checkbox'].v-edit {
 
 .pve-clears td.pve-actions > div {
 	display: flex;
-	align-items: center;
+	/* Every button as tall as Watch, the link's included. */
+	align-items: stretch;
 	justify-content: flex-end;
 	gap: 0.25rem;
 	white-space: nowrap;
+}
+
+/* Load holds its size while it works: the dots take the word's place. */
+.load-button {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	min-width: 4rem;
+	line-height: 1rem;
+}
+
+.load-button.on {
+	color: var(--accent);
+	border-color: var(--accent);
+}
+
+/* Drawn over the page at its button, above the panel it was opened from. */
+.popover.load-menu {
+	position: fixed;
+	z-index: 70;
 }
 
 .pve-table .pve-group td {

@@ -871,17 +871,22 @@ pub async fn play_remote_replay(
 	window: tauri::Window,
 	game_id: String,
 ) -> Result<()> {
-	let id = content::remote_replay::ReplayId::parse(&game_id)
-		.map_err(|err| ApiError::new("input", err.to_string()))?;
-	let dirs = data_dirs(&app)?;
-	let path =
-		content::remote_replay::fetch(&app.http, &content::remote_replay::BAR, &id, &dirs.write)
-			.await
-			.map_err(|err| {
-				tracing::warn!(error = %err, "replay: not fetched");
-				ApiError::new("replay", err.to_string())
-			})?;
+	let path = fetch_remote_replay(&app, &game_id).await?;
 	play_replay(app, window, path.to_string_lossy().into_owned()).await
+}
+
+/// Somebody else's replay, by its BAR replay id, in this machine's `demos/`:
+/// fetched from BAR's archive unless it is already there.
+pub(crate) async fn fetch_remote_replay(app: &App, game_id: &str) -> Result<PathBuf> {
+	let id = content::remote_replay::ReplayId::parse(game_id)
+		.map_err(|err| ApiError::new("input", err.to_string()))?;
+	let dirs = data_dirs(app)?;
+	content::remote_replay::fetch(&app.http, &content::remote_replay::BAR, &id, &dirs.write)
+		.await
+		.map_err(|err| {
+			tracing::warn!(error = %err, "replay: not fetched");
+			ApiError::new("replay", err.to_string())
+		})
 }
 
 /// `path`, if it is a replay in a directory the Replays page lists: a path

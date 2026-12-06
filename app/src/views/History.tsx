@@ -39,7 +39,12 @@ import {
 	sideOf,
 	sortRows,
 } from '../lib/history'
-import { loadOutcome, startBoxesKept, when } from '../lib/presets'
+import {
+	GAME_SECTIONS,
+	loadOutcome,
+	startBoxesKept,
+	when,
+} from '../lib/presets'
 import { readModOptions } from '../lib/setup'
 import { pushNotice } from '../store/chat'
 import { lobby } from '../store/lobby'
@@ -63,19 +68,6 @@ const PARTS: readonly Segment<Part>[] = [
 		title: 'Settings you only watched, or came into after the game began',
 	},
 ]
-
-/**
- * Map, settings, room size, start boxes and AIs: what makes a game that game.
- * The reset is off, because it throws away what this room already has.
- */
-const DEFAULT_SECTIONS: Sections = {
-	map: true,
-	modoptions: true,
-	battle: true,
-	startBoxes: true,
-	bots: true,
-	reset: false,
-}
 
 /** The games I played first: those are the settings worth having again. */
 const DEFAULT_FILTER: Filter = {
@@ -212,7 +204,7 @@ export function History(props: { catalogue: readonly ModOption[] }) {
 
 	const [chosen, setChosen] = createSignal<string | null>(null)
 	const [pinned, setPinned] = createSignal<string | null>(null)
-	const [sections, setSections] = createSignal<Sections>(DEFAULT_SECTIONS)
+	const [sections, setSections] = createSignal<Sections>(GAME_SECTIONS)
 	/**
 	 * A past game names no SPADS preset, so a reset goes back to the one the
 	 * room runs, which the host says in its own time.

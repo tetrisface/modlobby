@@ -8,7 +8,7 @@ use presets::{Bot, Preset, Stamp, StartBox};
 
 use crate::Error;
 use crate::index::Index;
-use crate::read::AiSeat;
+use crate::read::{AiSeat, BlobId, Game, Parsed};
 use crate::store::Store;
 
 /// The setting `key` as a preset named `name`, leaving out the modoptions in
@@ -54,29 +54,66 @@ pub fn preset(
 	{
 		modoptions.insert(START_BOX_OVERRIDE.to_owned(), store.blob(id)?);
 	}
-	let mut preset = Preset {
-		map: Some(setting.map.clone()),
-		modoptions,
-		battle: game.battle.clone(),
-		start_boxes: game
-			.start_boxes
-			.iter()
-			.map(|(ally, [left, top, right, bottom])| {
-				(
-					*ally,
-					StartBox {
-						left: *left,
-						top: *top,
-						right: *right,
-						bottom: *bottom,
-					},
-				)
-			})
-			.collect(),
-		..Preset::new(name, now)
-	};
+	Ok(with_game(
+		Preset {
+			map: Some(setting.map.clone()),
+			modoptions,
+			..Preset::new(name, now)
+		},
+		game,
+	))
+}
+
+/// One replay's game as a preset named `name`, the same as the history makes
+/// of it: for a replay that is not in the history, somebody else's.
+pub fn of_replay(parsed: &Parsed, name: &str, now: Stamp) -> Preset {
+	let text = |id: &BlobId| parsed.blobs.get(id).cloned();
+	let mut modoptions: BTreeMap<String, String> = parsed
+		.setting
+		.values
+		.iter()
+		.map(|(key, value)| {
+			let blob = parsed
+				.setting
+				.blobs
+				.get(key)
+				.and_then(|held| text(&held.id));
+			(key.clone(), blob.unwrap_or_else(|| value.clone()))
+		})
+		.collect();
+	if let Some(boxes) = parsed.game.start_box_override.as_ref().and_then(text) {
+		modoptions.insert(START_BOX_OVERRIDE.to_owned(), boxes);
+	}
+	with_game(
+		Preset {
+			map: Some(parsed.setting.map.clone()),
+			modoptions,
+			..Preset::new(name, now)
+		},
+		&parsed.game,
+	)
+}
+
+/// `preset` with `game`'s room settings, start boxes and AIs.
+fn with_game(mut preset: Preset, game: &Game) -> Preset {
+	preset.battle = game.battle.clone();
+	preset.start_boxes = game
+		.start_boxes
+		.iter()
+		.map(|(ally, [left, top, right, bottom])| {
+			(
+				*ally,
+				StartBox {
+					left: *left,
+					top: *top,
+					right: *right,
+					bottom: *bottom,
+				},
+			)
+		})
+		.collect();
 	presets::bots::write(&mut preset, &bots(&game.ais));
-	Ok(preset)
+	preset
 }
 
 /// A game's AIs as a preset holds them. The side stays behind: a preset
@@ -110,6 +147,26 @@ mod tests {
 	use super::*;
 	use crate::index::{Read, merge};
 
+	/// A game on Forge: a BARb with options and a bonus, a box, a tweak.
+	fn head(id: u8, teamsize: u8, right: &str, blob: &str) -> Head {
+		let profile = if id == 2 { "hard" } else { "easy" };
+		Head {
+			game_id: Some([id; 16]),
+			started: 1_762_000_000 + u64::from(id),
+			length: None,
+			script: format!(
+				"[GAME]\n{{\n\tmapname=Forge;\n\
+				 \t[hostoptions]\n\t{{\n\t\tteamsize={teamsize};\n\t\tnbteams=2;\n\t}}\n\
+				 \t[ai0]\n\t{{\n\t\tname=BARb 1;\n\t\tshortname=BARb;\n\t\tversion=stable;\n\t\tteam=1;\n\
+				 \t\t[options]\n\t\t{{\n\t\t\tprofile={profile};\n\t\t}}\n\t}}\n\
+				 \t[team1]\n\t{{\n\t\tallyteam=1;\n\t\trgbcolor=1 0 0;\n\t\thandicap=60;\n\t}}\n\
+				 \t[allyteam0]\n\t{{\n\t\tstartrectleft=0;\n\t\tstartrecttop=0;\n\t\tstartrectright={right};\n\t\tstartrectbottom=1;\n\t}}\n\
+				 \t[MODOPTIONS]\n\t{{\n\t\ttweakdefs={blob};\n\t\tdebugcommands=1;\n\t\tdate_day=3;\n\
+				 \t\tmapmetadata_startboxes_set=1;\n\t\tmapmetadata_startbox_override=QUJD{id};\n\t}}\n}}\n"
+			),
+		}
+	}
+
 	struct Fixture {
 		_dir: tempfile::TempDir,
 		store: Store,
@@ -122,22 +179,7 @@ mod tests {
 		let store = Store::new(dir.path().join("history"));
 		let blob = tweaks::base64url::encode("-- Mine\nlocal x = 1\n", tweaks::Kind::Defs).unwrap();
 		let game = |id: u8, teamsize: u8, right: &str| {
-			let profile = if id == 2 { "hard" } else { "easy" };
-			let head = Head {
-				game_id: Some([id; 16]),
-				started: 1_762_000_000 + u64::from(id),
-				length: None,
-				script: format!(
-					"[GAME]\n{{\n\tmapname=Forge;\n\
-					 \t[hostoptions]\n\t{{\n\t\tteamsize={teamsize};\n\t\tnbteams=2;\n\t}}\n\
-					 \t[ai0]\n\t{{\n\t\tname=BARb 1;\n\t\tshortname=BARb;\n\t\tversion=stable;\n\t\tteam=1;\n\
-					 \t\t[options]\n\t\t{{\n\t\t\tprofile={profile};\n\t\t}}\n\t}}\n\
-					 \t[team1]\n\t{{\n\t\tallyteam=1;\n\t\trgbcolor=1 0 0;\n\t\thandicap=60;\n\t}}\n\
-					 \t[allyteam0]\n\t{{\n\t\tstartrectleft=0;\n\t\tstartrecttop=0;\n\t\tstartrectright={right};\n\t\tstartrectbottom=1;\n\t}}\n\
-					 \t[MODOPTIONS]\n\t{{\n\t\ttweakdefs={blob};\n\t\tdebugcommands=1;\n\t\tdate_day=3;\n\
-					 \t\tmapmetadata_startboxes_set=1;\n\t\tmapmetadata_startbox_override=QUJD{id};\n\t}}\n}}\n"
-				),
-			};
+			let head = head(id, teamsize, right, &blob);
 			let parsed = crate::read::read(Path::new("a.sdfz"), &head);
 			for (id, text) in &parsed.blobs {
 				store.put_blob(id, text).unwrap();
@@ -270,6 +312,22 @@ mod tests {
 		.unwrap();
 		assert!(!preset.modoptions.contains_key("debugcommands"));
 		assert!(preset.modoptions.contains_key("tweakdefs"));
+	}
+
+	#[test]
+	fn one_replay_loads_as_the_history_loads_its_game() {
+		let fixture = fixture();
+		let newest = crate::read::read(Path::new("2.sdfz"), &head(2, 8, "0.5", &fixture.blob));
+		let history = preset(
+			&fixture.index,
+			&fixture.store,
+			&key(&fixture),
+			"Old",
+			5,
+			&[],
+		)
+		.unwrap();
+		assert_eq!(of_replay(&newest, "Old", 5), history);
 	}
 
 	#[test]
