@@ -177,3 +177,32 @@ async fn a_file_moved_into_granted_content_is_readable_at_the_next_start() {
 		"the file moved in is reachable at the next start"
 	);
 }
+
+/// Where the write directory holds a read-only place, it is granted for its
+/// files only, written to the folder alone with each file there handed the
+/// grant after: a file that was there before the first start is reachable.
+#[tokio::test]
+async fn a_file_already_in_a_write_directory_granted_for_its_files_is_reachable() {
+	let _turn = ONE_AT_A_TIME.lock().await;
+	let container: std::sync::Arc<dyn sandbox::Confinement> =
+		std::sync::Arc::new(sandbox::windows::AppContainer::new().unwrap());
+	let dir = tempfile::tempdir().unwrap();
+	let write = dir.path().join("data");
+	let engine = write.join("engine");
+	std::fs::create_dir_all(&engine).unwrap();
+	std::fs::write(write.join("springsettings.cfg"), "already").unwrap();
+	let policy = Policy {
+		exe_dirs: Vec::new(),
+		roots: Vec::new(),
+		write: write.clone(),
+		read_only: vec![engine],
+		network: Network::None,
+		env: sandbox::scrubbed_env(std::env::vars_os()),
+		grants_file: dir.path().join("grants.json"),
+		profile: sandbox::Profile::Bar,
+	};
+	assert_eq!(
+		read_inside(&container, &policy, &write.join("springsettings.cfg")).await,
+		Some(0)
+	);
+}
