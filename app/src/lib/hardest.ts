@@ -11,6 +11,9 @@ export const REPLAY_PAGE = 'https://www.beyondallreason.info/replays?gameId='
 /** The service's list of the last 365 days. */
 export const RECENT = 'recent'
 
+/** The service's list of the last 30 days, shown before the 365. */
+export const MONTH = '30 days'
+
 /** The list of what the people in the lobby have won, ahead of the service's. */
 export const LOBBY = 'lobby'
 
@@ -104,6 +107,7 @@ export function replayPage(gameId: string): string | null {
 /** A list's name on its button: `This lobby`, `Last 365 days`, or its year. */
 export function listLabel(key: string): string {
 	if (key === LOBBY) return 'This lobby'
+	if (key === MONTH) return 'Last 30 days'
 	return key === RECENT ? 'Last 365 days' : key
 }
 
@@ -111,6 +115,8 @@ export function listLabel(key: string): string {
 export function listHelp(key: string): string {
 	if (key === LOBBY)
 		return 'The hardest games the people in this lobby have won'
+	if (key === MONTH)
+		return 'The hardest games won in the 30 days up to the newest recorded game'
 	return key === RECENT
 		? 'The hardest games won in the last 365 days'
 		: `The hardest games won in ${key}, ranked against ${key} only: the game changes, so no year is ranked against another`

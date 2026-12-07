@@ -62,6 +62,10 @@ describe('replay ids and pages', () => {
 describe('list names', () => {
 	test('the recent list is named for its window and a year for itself', () => {
 		expect(listLabel('recent')).toBe('Last 365 days')
+		expect(listLabel('30 days')).toBe('Last 30 days')
+		expect(listHelp('30 days')).toContain(
+			'30 days up to the newest recorded game',
+		)
 		expect(listLabel('2024')).toBe('2024')
 		expect(listLabel(LOBBY)).toBe('This lobby')
 		expect(listHelp('2024')).toContain('ranked against 2024 only')

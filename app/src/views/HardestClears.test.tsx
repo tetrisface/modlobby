@@ -402,6 +402,47 @@ describe('hardest clears', () => {
 		)
 	})
 
+	test('the last 30 days sit before the 365 days, which stay the list shown first', async () => {
+		const month = {
+			key: '30 days',
+			clears: [
+				{
+					rank: 1,
+					gameId: OLD_GAME,
+					challenge: 31.5,
+					playedAt: '2026-12-01T10:00:00Z',
+					teamSize: 6,
+					map: 'Supreme Isthmus',
+					confidenceLevel: 'medium',
+					winners: ['Someone'],
+				},
+			],
+		}
+		answering({ ...LISTS, lists: [month, ...LISTS.lists] })
+		const { container } = open()
+		await waitFor(() =>
+			expect(container.textContent).toContain('Mithril Mountain'),
+		)
+
+		const periods = [
+			...container.querySelectorAll('[aria-label="Which list"] button'),
+		]
+		expect(periods.map((button) => button.textContent)).toEqual([
+			'This lobby',
+			'Last 30 days',
+			'Last 365 days',
+			'2024',
+		])
+		expect(
+			periods.find((button) => button.getAttribute('aria-pressed') === 'true')
+				?.textContent,
+		).toBe('Last 365 days')
+		click(container, 'Last 30 days')
+		await waitFor(() =>
+			expect(container.textContent).toContain('Supreme Isthmus'),
+		)
+	})
+
 	test('a mode with no lists yet says that', async () => {
 		answering({ mode: 'Raptors', lists: [], families: [] })
 		const { container } = open()
