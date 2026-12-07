@@ -8,7 +8,7 @@ min_release_age_days := "7"
 
 # `just dev --no-watch` keeps Rust edits from restarting the lobby.
 dev *args:
-	-MISE_MINIMUM_RELEASE_AGE={{min_release_age_days}}d mise outdated --bump
+	-bun scripts/tool-bumps.ts {{min_release_age_days}}
 	-bun scripts/action-pins.ts {{min_release_age_days}}
 	(cd app && bun run dev {{args}})
 
