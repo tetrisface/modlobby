@@ -129,6 +129,20 @@ jobs:
         run: bun run vite:build
         working-directory: app
 
+      - name: A temp folder that inherits the way a user's folders do
+        # The runner's own temp folder is protected without auto-inheritance,
+        # a shape a user's profile does not have. Under it Windows reads a file
+        # whose folder has since handed down a new entry as protected, so the
+        # sandbox's grants miss files already there or moved in.
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $dir = New-Item -ItemType Directory -Force "$env:TEMP\tests"
+          icacls $dir /inheritance:r /grant:r '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F' "${env:USERNAME}:(OI)(CI)F"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          "TMP=$dir" >> $env:GITHUB_ENV
+          "TEMP=$dir" >> $env:GITHUB_ENV
+
       - run: cargo test --workspace
 
       - name: Generated bindings are committed

@@ -377,6 +377,26 @@ mod tests {
 		}
 	}
 
+	/// `path`'s permissions as SDDL, its inheritance flags among them.
+	fn sddl(path: &Path) -> String {
+		use windows::Win32::Security::Authorization::ConvertSecurityDescriptorToStringSecurityDescriptorW;
+		read(path, |_, _, descriptor| unsafe {
+			let mut text = PWSTR::null();
+			ConvertSecurityDescriptorToStringSecurityDescriptorW(
+				descriptor,
+				SECURITY_DESCRIPTOR_REVISION,
+				DACL_SECURITY_INFORMATION,
+				&mut text,
+				None,
+			)
+			.map_err(|err| err.to_string())?;
+			let held = text.to_string().map_err(|err| err.to_string());
+			LocalFree(Some(HLOCAL(text.0 as _)));
+			held
+		})
+		.unwrap()
+	}
+
 	/// A grant that reaches only the files in its folder is handed to the
 	/// files there, already or later, and to nothing deeper; the folder keeps
 	/// inheriting as it did; and the revoke takes it back from the files too.
@@ -397,10 +417,13 @@ mod tests {
 
 		assert!(holds(&top, sid, access, Inherit::Files));
 		assert_eq!(inheriting(&top), before, "the folder inherits as it did");
+		let file = top.join("infolog.txt");
 		assert_eq!(
-			inherited(&top.join("infolog.txt"), sid),
+			inherited(&file, sid),
 			access,
-			"a file there"
+			"a file there holds {}, its folder {}",
+			sddl(&file),
+			sddl(&top)
 		);
 		std::fs::write(top.join("later.txt"), "").unwrap();
 		assert_eq!(
