@@ -9,12 +9,15 @@ use windows::Win32::Security::Authorization::{
 	TRUSTEE_IS_WELL_KNOWN_GROUP, TRUSTEE_W,
 };
 use windows::Win32::Security::{
-	ACCESS_ALLOWED_ACE, ACL, DACL_SECURITY_INFORMATION, EqualSid, GetAce,
+	ACCESS_ALLOWED_ACE, ACL, CreatePrivateObjectSecurityEx, DACL_SECURITY_INFORMATION,
+	DestroyPrivateObjectSecurity, EqualSid, GENERIC_MAPPING, GROUP_SECURITY_INFORMATION, GetAce,
 	GetSecurityDescriptorControl, InitializeSecurityDescriptor, NO_INHERITANCE,
-	NO_PROPAGATE_INHERIT_ACE, OBJECT_INHERIT_ACE, PSECURITY_DESCRIPTOR, PSID,
-	SE_DACL_AUTO_INHERIT_REQ, SE_DACL_AUTO_INHERITED, SE_DACL_PROTECTED, SECURITY_DESCRIPTOR,
-	SECURITY_DESCRIPTOR_CONTROL, SUB_CONTAINERS_AND_OBJECTS_INHERIT, SetFileSecurityW,
-	SetSecurityDescriptorControl, SetSecurityDescriptorDacl, UNPROTECTED_DACL_SECURITY_INFORMATION,
+	NO_PROPAGATE_INHERIT_ACE, OBJECT_INHERIT_ACE, OBJECT_SECURITY_INFORMATION,
+	OWNER_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR, PSID, SE_DACL_AUTO_INHERIT_REQ,
+	SE_DACL_AUTO_INHERITED, SE_DACL_PROTECTED, SECURITY_DESCRIPTOR, SECURITY_DESCRIPTOR_CONTROL,
+	SEF_AVOID_OWNER_CHECK, SEF_AVOID_PRIVILEGE_CHECK, SEF_DACL_AUTO_INHERIT,
+	SUB_CONTAINERS_AND_OBJECTS_INHERIT, SetFileSecurityW, SetSecurityDescriptorControl,
+	SetSecurityDescriptorDacl,
 };
 
 /// `SECURITY_DESCRIPTOR_REVISION`.
@@ -208,27 +211,55 @@ fn reinherit_files(dir: &Path) -> Result<(), String> {
 	Ok(())
 }
 
-/// `file`'s own entries written back unchanged, unprotected: Windows puts
-/// what its folder hands down beside them, in place of what it held.
+/// How a file's generic rights read as its specific ones.
+const FILE_MAPPING: GENERIC_MAPPING = GENERIC_MAPPING {
+	GenericRead: READ,
+	GenericWrite: 0x0012_0116,
+	GenericExecute: EXECUTE,
+	GenericAll: ALL,
+};
+
+/// `file`'s permissions worked out again from its folder's, by the rule a
+/// file made there gets them: its own entries kept, and what the folder
+/// hands down in place of what it held. Written whole: on Windows Server
+/// 2022, `SetNamedSecurityInfoW` asked to re-inherit left a file holding
+/// only what it held before.
 fn reinherit(file: &Path) -> Result<(), String> {
-	read(file, |name, dacl, descriptor| unsafe {
-		let (mut control, mut revision) = (0u16, 0u32);
-		GetSecurityDescriptorControl(descriptor, &mut control, &mut revision)
+	let folder = file.parent().ok_or("a file outside any folder")?;
+	let own = OWNER_SECURITY_INFORMATION | GROUP_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION;
+	read(folder, |_, _, parent| {
+		read_holding(file, own, |name, _, current| unsafe {
+			let (mut control, mut revision) = (0u16, 0u32);
+			GetSecurityDescriptorControl(current, &mut control, &mut revision)
+				.map_err(|err| err.to_string())?;
+			if control & SE_DACL_PROTECTED.0 != 0 {
+				return Ok(());
+			}
+			let mut new = PSECURITY_DESCRIPTOR::default();
+			CreatePrivateObjectSecurityEx(
+				Some(parent),
+				Some(current),
+				&mut new,
+				None,
+				false,
+				SEF_DACL_AUTO_INHERIT | SEF_AVOID_OWNER_CHECK | SEF_AVOID_PRIVILEGE_CHECK,
+				None,
+				&FILE_MAPPING,
+			)
 			.map_err(|err| err.to_string())?;
-		if control & SE_DACL_PROTECTED.0 != 0 {
-			return Ok(());
-		}
-		SetNamedSecurityInfoW(
-			name,
-			SE_FILE_OBJECT,
-			DACL_SECURITY_INFORMATION | UNPROTECTED_DACL_SECURITY_INFORMATION,
-			None,
-			None,
-			Some(dacl),
-			None,
-		)
-		.ok()
-		.map_err(|err| err.to_string())
+			// Still marked as inheriting, as a file made there is: the kernel
+			// keeps the mark only when the write asks it to.
+			let inheriting = SE_DACL_AUTO_INHERITED.0 | SE_DACL_AUTO_INHERIT_REQ.0;
+			let written = SetSecurityDescriptorControl(
+				new,
+				SECURITY_DESCRIPTOR_CONTROL(inheriting),
+				SECURITY_DESCRIPTOR_CONTROL(inheriting),
+			)
+			.and_then(|()| SetFileSecurityW(name, DACL_SECURITY_INFORMATION, new).ok())
+			.map_err(|err| err.to_string());
+			let _ = DestroyPrivateObjectSecurity(&new);
+			written
+		})
 	})
 	.map_err(|err| format!("handing {} its folder's permissions: {err}", file.display()))
 }
@@ -260,6 +291,15 @@ fn read<T>(
 	path: &Path,
 	with: impl FnOnce(&HSTRING, *mut ACL, PSECURITY_DESCRIPTOR) -> Result<T, String>,
 ) -> Result<T, String> {
+	read_holding(path, DACL_SECURITY_INFORMATION, with)
+}
+
+/// [`read`], the descriptor holding `info`.
+fn read_holding<T>(
+	path: &Path,
+	info: OBJECT_SECURITY_INFORMATION,
+	with: impl FnOnce(&HSTRING, *mut ACL, PSECURITY_DESCRIPTOR) -> Result<T, String>,
+) -> Result<T, String> {
 	let name = HSTRING::from(path.as_os_str());
 	unsafe {
 		let mut dacl: *mut ACL = std::ptr::null_mut();
@@ -267,7 +307,7 @@ fn read<T>(
 		GetNamedSecurityInfoW(
 			&name,
 			SE_FILE_OBJECT,
-			DACL_SECURITY_INFORMATION,
+			info,
 			None,
 			None,
 			Some(&mut dacl),
@@ -377,6 +417,26 @@ mod tests {
 		}
 	}
 
+	/// `path`'s permissions as SDDL, its inheritance flags among them.
+	fn sddl(path: &Path) -> String {
+		use windows::Win32::Security::Authorization::ConvertSecurityDescriptorToStringSecurityDescriptorW;
+		read(path, |_, _, descriptor| unsafe {
+			let mut text = PWSTR::null();
+			ConvertSecurityDescriptorToStringSecurityDescriptorW(
+				descriptor,
+				SECURITY_DESCRIPTOR_REVISION,
+				DACL_SECURITY_INFORMATION,
+				&mut text,
+				None,
+			)
+			.map_err(|err| err.to_string())?;
+			let held = text.to_string().map_err(|err| err.to_string());
+			LocalFree(Some(HLOCAL(text.0 as _)));
+			held
+		})
+		.unwrap()
+	}
+
 	/// A grant that reaches only the files in its folder is handed to the
 	/// files there, already or later, and to nothing deeper; the folder keeps
 	/// inheriting as it did; and the revoke takes it back from the files too.
@@ -388,7 +448,8 @@ mod tests {
 		let top = dir.path().join("data");
 		let games = top.join("games");
 		std::fs::create_dir_all(&games).unwrap();
-		std::fs::write(top.join("infolog.txt"), "").unwrap();
+		let (file, later) = (top.join("infolog.txt"), top.join("later.txt"));
+		std::fs::write(&file, "").unwrap();
 		std::fs::write(games.join("game.sdz"), "").unwrap();
 		let before = inheriting(&top);
 		let access = MODIFY & !DELETE_CHILD;
@@ -398,16 +459,15 @@ mod tests {
 		assert!(holds(&top, sid, access, Inherit::Files));
 		assert_eq!(inheriting(&top), before, "the folder inherits as it did");
 		assert_eq!(
-			inherited(&top.join("infolog.txt"), sid),
+			inherited(&file, sid),
 			access,
-			"a file there"
+			"a file there holds {}, its folder {}",
+			sddl(&file),
+			sddl(&top)
 		);
-		std::fs::write(top.join("later.txt"), "").unwrap();
-		assert_eq!(
-			inherited(&top.join("later.txt"), sid),
-			access,
-			"a file made later"
-		);
+		std::fs::write(&later, "").unwrap();
+		assert_eq!(inherited(&later, sid), access, "a file made later");
+		assert_eq!(sddl(&file), sddl(&later), "the same as a file made later");
 		assert_eq!(inherited(&games, sid), 0, "not a folder in it");
 		assert_eq!(
 			inherited(&games.join("game.sdz"), sid),
