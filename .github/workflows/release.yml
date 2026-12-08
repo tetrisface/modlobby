@@ -336,8 +336,11 @@ jobs:
     steps:
       - name: ci is green on the pushed commit
         if: github.event_name == 'push'
+        # Matched here, not with --commit or --event: GitHub's filtered listing
+        # leaves out a run whose job still waits for a runner.
         run: |
-          id=$(gh run list --workflow ci.yml --event push --commit "$GITHUB_SHA" --json databaseId -q '.[0].databaseId')
+          id=$(gh run list --workflow ci.yml --limit 30 --json databaseId,headSha,event \
+            -q '[.[] | select(.headSha == env.GITHUB_SHA and .event == "push")][0].databaseId // empty')
           [ -n "$id" ] || { echo "no ci run for $GITHUB_SHA"; exit 1; }
           until [ "$(gh run view "$id" --json status -q .status)" = completed ]; do sleep 15; done
           conclusion=$(gh run view "$id" --json conclusion -q .conclusion)
