@@ -1,10 +1,11 @@
 import { cleanup, fireEvent, render, waitFor } from '@solidjs/testing-library'
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import type { BestClear } from '../ipc/bindings/BestClear'
+import type { ClearSetup } from '../ipc/bindings/ClearSetup'
 import type { HardestClears as Lists } from '../ipc/bindings/HardestClears'
 import type { Plan } from '../ipc/bindings/Plan'
 import type { Player } from '../ipc/bindings/Player'
-import { GAME_SECTIONS } from '../lib/presets'
+import { CLEAR_SECTIONS } from '../lib/presets'
 import type { Row } from '../lib/pve'
 import { HardestClears } from './HardestClears'
 
@@ -42,6 +43,7 @@ const LISTS: Lists = {
 					map: 'Mithril Mountain',
 					confidenceLevel: 'high',
 					winners: ['LucyGoesAir'],
+					setup: null,
 				},
 			],
 		},
@@ -57,6 +59,7 @@ const LISTS: Lists = {
 					map: 'Ancient Bastion Remake',
 					confidenceLevel: 'high',
 					winners: ['A', 'tetrisface', 'C'],
+					setup: null,
 				},
 			],
 		},
@@ -90,6 +93,7 @@ const SKIRMISH: Lists = {
 							map: 'The Tartar Steppe',
 							confidenceLevel: 'low',
 							winners: ['Go_Ten'],
+							setup: null,
 						},
 					],
 				},
@@ -112,6 +116,7 @@ const SKIRMISH: Lists = {
 							map: 'All That Glitters',
 							confidenceLevel: 'high',
 							winners: ['Someone'],
+							setup: null,
 						},
 					],
 				},
@@ -141,6 +146,7 @@ const LOADED: Plan = {
 	startBoxesUnsent: false,
 	alreadySet: 0,
 	bots: 1,
+	botsRemoved: 0,
 	botOptionsUnsent: false,
 }
 
@@ -280,6 +286,58 @@ describe('hardest clears', () => {
 		)
 	})
 
+	test('resting on a clear shows what it was played with, in the game’s own words', async () => {
+		const setup: ClearSetup = {
+			enemyAiCount: 1,
+			aiBonusPercent: null,
+			customTweaks: true,
+			settings: [
+				{
+					key: 'startenergy',
+					value: '10000',
+					defaultNow: '1000',
+					defaultThen: '1000',
+				},
+			],
+			tweaks: [
+				{ slot: 'tweakunits3', name: 'Boss no repair/assist/ca', bytes: 324 },
+				{ slot: 'tweakdefs5', name: null, bytes: 15047 },
+			],
+		}
+		const first = LISTS.lists[0]!
+		answering({
+			...LISTS,
+			lists: [{ ...first, clears: [{ ...first.clears[0]!, setup }] }],
+		})
+		const answered = invoke.getMockImplementation()
+		invoke.mockImplementation(async (command: string, args?: unknown) =>
+			command === 'game_modoptions'
+				? [{ key: 'startenergy', name: 'Starting energy', type: 'number' }]
+				: answered?.(command, args),
+		)
+		const { container } = render(() => (
+			<HardestClears mode='Raptors' rows={[]} me={null} game='BAR test-1' />
+		))
+		await waitFor(() =>
+			expect(container.textContent).toContain('Mithril Mountain'),
+		)
+		const card = () => document.querySelector('.clear-setup')
+
+		fireEvent.mouseEnter(container.querySelector('tbody tr')!)
+
+		await waitFor(() =>
+			expect(card()?.textContent).toContain('Starting energy'),
+		)
+		expect(card()?.textContent).toContain('1 AI · 2 tweaks')
+		expect(card()?.textContent).toContain('default 1000')
+		// Every tweak, by name and size; one without a name still counts.
+		expect(card()?.textContent).toContain('Boss no repair/assist/ca')
+		expect(card()?.textContent).toContain('14.7 KB')
+		expect(card()?.textContent).toContain('tweakdefs5')
+		fireEvent.mouseLeave(container.querySelector('table')!)
+		expect(card()).toBeNull()
+	})
+
 	test('Load offers a BAR lobby, a skirmish and a preset; outside a BAR lobby that one says why', async () => {
 		answering(LISTS)
 		const { container } = open()
@@ -311,7 +369,7 @@ describe('hardest clears', () => {
 		await waitFor(() =>
 			expect(invoke).toHaveBeenCalledWith('skirmish_remote_replay_apply', {
 				gameId: RECENT_GAME,
-				sections: GAME_SECTIONS,
+				sections: CLEAR_SECTIONS,
 			}),
 		)
 		expect(invoke).toHaveBeenCalledWith('skirmish_open', {
@@ -415,6 +473,7 @@ describe('hardest clears', () => {
 					map: 'Supreme Isthmus',
 					confidenceLevel: 'medium',
 					winners: ['Someone'],
+					setup: null,
 				},
 			],
 		}

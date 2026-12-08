@@ -171,7 +171,8 @@ async fn remote_replay_preset(app: &App, game_id: &str, name: Option<String>) ->
 }
 
 /// Puts somebody else's game into the room on the server, as loading a
-/// preset does.
+/// preset does. With the reset, the room ends as that game, reached by the
+/// differences: see [`presets::plan_whole`].
 #[tauri::command]
 pub async fn remote_replay_apply(
 	app: State<'_, App>,
@@ -179,7 +180,7 @@ pub async fn remote_replay_apply(
 	sections: Sections,
 ) -> Result<presets::Plan> {
 	let preset = remote_replay_preset(&app, &game_id, None).await?;
-	send_to_room(&app, &preset, sections).await
+	send_to_room(&app, &preset, sections, presets::plan_whole).await
 }
 
 /// Puts somebody else's game into the room with no server behind it.
@@ -238,22 +239,27 @@ pub async fn apply_preset(
 	sections: Sections,
 ) -> Result<presets::Plan> {
 	let preset = one(&app, &name)?;
-	let plan = send_to_room(&app, &preset, sections).await?;
+	let plan = send_to_room(&app, &preset, sections, presets::plan).await?;
 	app.presets.touch(&name, now())?;
 	Ok(plan)
 }
 
-/// What [`apply_preset`] sends, for any preset: loading a setting from the
-/// game history is the same paste. The AIs are not SPADS's to add, so they go
-/// out as the seat bar adds one: `ADDBOT`, then the bonus.
+/// What [`apply_preset`] sends, for any preset, planned by `plan`: loading a
+/// setting from the game history is the same paste. The AIs are not SPADS's
+/// to add, so they go out as the seat bar adds one: `ADDBOT`, then the bonus;
+/// any to remove go first.
 pub(crate) async fn send_to_room(
 	app: &App,
 	preset: &Preset,
 	sections: Sections,
+	plan: fn(&Preset, &presets::Room, Sections) -> presets::Plan,
 ) -> Result<presets::Plan> {
-	let plan = presets::plan(preset, &current_room(app).await?, sections);
+	let plan = plan(preset, &current_room(app).await?, sections);
 	if !plan.lines.is_empty() {
 		app.client.say(plan.lines.join("\n")).await?;
+	}
+	for name in &plan.removals {
+		app.client.remove_bot(name.clone()).await?;
 	}
 	for seat in &plan.seats {
 		app.client
@@ -334,8 +340,10 @@ pub(crate) async fn put_in_skirmish(
 		start_boxes_unsent: sections.start_boxes && !done.boxes && !preset.start_boxes.is_empty(),
 		already_set: done.already_set,
 		bots: done.bots,
+		bots_removed: 0,
 		bot_options_unsent: false,
 		seats: Vec::new(),
+		removals: Vec::new(),
 	})
 }
 
@@ -699,6 +707,8 @@ async fn current_room(app: &App) -> Result<presets::Room> {
 				name: bot.name.clone(),
 				ai: bot.ai.clone(),
 				ally_team: bot.status.ally_team,
+				handicap: bot.status.handicap,
+				mine: session.me.as_deref() == Some(bot.owner.as_str()),
 			})
 			.collect(),
 		teams: players

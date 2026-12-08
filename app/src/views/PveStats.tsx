@@ -714,6 +714,7 @@ export function PveStats(props: {
 									...(spectators() ? groups().watchers : []),
 								]}
 								me={room.me()}
+								game={room.battle()?.gameName ?? null}
 							/>
 						</div>
 					</Show>

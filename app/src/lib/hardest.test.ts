@@ -1,6 +1,8 @@
 import { describe, expect, test } from 'vitest'
 import type { BestClear } from '../ipc/bindings/BestClear'
+import type { ClearSetup } from '../ipc/bindings/ClearSetup'
 import type { FamilyClears } from '../ipc/bindings/FamilyClears'
+import type { ModOption } from '../ipc/bindings/ModOption'
 import type { Player } from '../ipc/bindings/Player'
 import {
 	LOBBY,
@@ -13,6 +15,8 @@ import {
 	playedOn,
 	remoteWatchStep,
 	replayPage,
+	setupLines,
+	setupSummary,
 	tierHelp,
 	tierMark,
 } from './hardest'
@@ -172,5 +176,83 @@ describe('confidence on a list', () => {
 		expect(tierMark('low')).toBe('low')
 		expect(tierHelp('low')).toMatch(/^Low confidence/)
 		expect(tierHelp('medium')).toMatch(/^Medium confidence/)
+	})
+})
+
+describe('a clear’s setup', () => {
+	const catalogue: ModOption[] = [
+		{ key: 'startenergy', name: 'Starting energy', type: 'number', def: 1000 },
+		{
+			key: 'experimentallegionfaction',
+			name: 'Legion',
+			type: 'bool',
+			def: true,
+		},
+		{ key: 'map_waterlevel', name: 'Water level', type: 'number', def: 0 },
+	]
+	const setting = (
+		key: string,
+		value: string,
+		defaultNow: string,
+		defaultThen: string,
+	) => ({ key, value, defaultNow, defaultThen })
+	const setup = (settings: ClearSetup['settings']): ClearSetup => ({
+		enemyAiCount: 16,
+		aiBonusPercent: 70,
+		customTweaks: true,
+		settings,
+		tweaks: [],
+	})
+
+	test('each setting says how it stands to the defaults, by its name', () => {
+		const lines = setupLines(
+			setup([
+				setting('startenergy', '10000', '1000', '1000'),
+				setting('experimentallegionfaction', '0', '0', '1'),
+				setting('map_waterlevel', '-255', '0', '-255'),
+				setting('retired_option', '3', '1', '1'),
+			]),
+			catalogue,
+		)
+		// What a load has to set first, then what is BAR's default by now.
+		expect(lines.map((line) => [line.name, line.value, line.note])).toEqual([
+			// An option this game no longer has keeps its key and its text.
+			['retired_option', '3', 'default 1'],
+			// Chosen by the players, and still what a lobby must set.
+			['Starting energy', '10000', 'default 1000'],
+			// The default when it was played: nobody chose it.
+			['Water level', '-255', 'the default then, 0 now'],
+			// Chosen then, and the default since: a load changes nothing.
+			['Legion', 'off', 'the default now'],
+		])
+	})
+
+	test('a number is the same number however it is written', () => {
+		const [line] = setupLines(
+			setup([setting('startenergy', '1000.0', '1000', '500')]),
+			catalogue,
+		)
+		expect(line?.note).toBe('the default now')
+	})
+
+	test('the opponent goes first, then how many tweaks it ran', () => {
+		const tweak = { slot: 'tweakdefs', name: null, bytes: 10 }
+		expect(
+			setupSummary({
+				...setup([]),
+				tweaks: [tweak, { ...tweak, slot: 'tweakdefs1' }],
+			}),
+		).toBe('16 AIs · 70% bonus · 2 tweaks')
+		// A service from before tweaks were listed only says there were some.
+		expect(setupSummary(setup([]))).toBe('16 AIs · 70% bonus · custom tweaks')
+		expect(
+			setupSummary({
+				enemyAiCount: 1,
+				aiBonusPercent: null,
+				customTweaks: false,
+				settings: [],
+				tweaks: [],
+			}),
+		).toBe('1 AI')
 	})
 })

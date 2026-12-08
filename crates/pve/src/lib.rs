@@ -35,8 +35,8 @@ mod hardest;
 mod listing;
 
 pub use hardest::{
-	BestClear, ClearList, FamilyClears, FamilyProgress, HARDEST_CLEARS_ENDPOINT, Hardest,
-	HardestClears, ListedClear, is_family_name, is_replay_id,
+	BestClear, ClearList, ClearSetup, FamilyClears, FamilyProgress, HARDEST_CLEARS_ENDPOINT,
+	Hardest, HardestClears, ListedClear, SetupSetting, SetupTweak, is_family_name, is_replay_id,
 };
 pub use listing::{HOLD_FOR, LIVE_GAMES_ENDPOINT, Listed, ListedScore, Listings, Room};
 

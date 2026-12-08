@@ -149,12 +149,14 @@ describe('what a load says it did', () => {
 		alreadySet = 0,
 		bots = 0,
 		botOptionsUnsent = false,
+		botsRemoved = 0,
 	): Plan => ({
 		lines: Array.from({ length: lines }, (_, at) => `!bSet a${at} 1`),
 		startBoxes: [],
 		startBoxesUnsent: false,
 		alreadySet,
 		bots,
+		botsRemoved,
 		botOptionsUnsent,
 	})
 
@@ -165,6 +167,15 @@ describe('what a load says it did', () => {
 		)
 		expect(loadOutcome(plan(10, 0, 2), true)).toBe(
 			'sending 10 commands, 2 AIs added. About 11s — the host only accepts so many at once.',
+		)
+	})
+
+	test('the AIs a played game takes out are counted', () => {
+		expect(loadOutcome(plan(0, 0, 1, false, 2), true)).toBe(
+			'the settings already match, 1 AI added, 2 AIs removed',
+		)
+		expect(loadOutcome(plan(0, 0, 0, false, 1), true)).toBe(
+			'the settings already match, 1 AI removed',
 		)
 	})
 

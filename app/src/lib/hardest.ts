@@ -1,8 +1,11 @@
+import type { ClearSetup } from '../ipc/bindings/ClearSetup'
 import type { DownloadStatus } from '../ipc/bindings/DownloadStatus'
 import type { EngineProgress } from '../ipc/bindings/EngineProgress'
 import type { FamilyClears } from '../ipc/bindings/FamilyClears'
 import type { ListedClear } from '../ipc/bindings/ListedClear'
+import type { ModOption } from '../ipc/bindings/ModOption'
 import type { Row } from './pve'
+import { label, sameValue, wordsFor } from './setup'
 import { type WatchStep, watchStep } from './watch'
 
 /** BAR's page for one replay, which also has its download link. */
@@ -127,6 +130,76 @@ export function playedOn(playedAt: string): string {
 	return /^\d{4}-\d{2}-\d{2}/.test(playedAt) ? playedAt.slice(0, 10) : ''
 }
 
+/** One setting of a listed clear, in words, as its hover lists it. */
+export type SetupLine = {
+	key: string
+	name: string
+	value: string
+	/** How it stands to the defaults. */
+	note: string
+	/** Not today's default, so a lobby has to set it. */
+	set: boolean
+}
+
+/**
+ * A listed clear's settings in words, by the game's own option table: what a
+ * load has to set first, then what is BAR's default by now, each by name. The
+ * service lists those that differ from either default, so each says which:
+ * `default 1000` for a choice a load sets, `the default then` for a value
+ * nobody chose, `the default now` for one a load leaves as it is.
+ */
+export function setupLines(
+	setup: ClearSetup,
+	catalogue: readonly ModOption[],
+): SetupLine[] {
+	const options = new Map(catalogue.map((option) => [option.key, option]))
+	return setup.settings
+		.map((setting) => {
+			const option = options.get(setting.key)
+			const words = (text: string | null) =>
+				text === null ? '?' : option ? wordsFor(option, text) : text
+			const now = sameValue(option, setting.value, setting.defaultNow)
+			const then = sameValue(option, setting.value, setting.defaultThen)
+			const note = now
+				? 'the default now'
+				: then
+					? `the default then, ${words(setting.defaultNow)} now`
+					: `default ${words(setting.defaultNow)}`
+			return {
+				key: setting.key,
+				name: option ? label(option) : setting.key,
+				value: words(setting.value),
+				note,
+				set: !now,
+			}
+		})
+		.sort(
+			(a, b) => Number(b.set) - Number(a.set) || a.name.localeCompare(b.name),
+		)
+}
+
+/**
+ * A listed clear's opponent and how many tweaks it ran: `16 AIs · 70% bonus
+ * · 13 tweaks`. A service from before tweaks were listed only says there were
+ * some.
+ */
+export function setupSummary(setup: ClearSetup): string {
+	const count = setup.enemyAiCount
+	const bonus = setup.aiBonusPercent
+	const tweaks = setup.tweaks.length
+	return [
+		count === null ? null : `${count} ${count === 1 ? 'AI' : 'AIs'}`,
+		bonus === null ? null : `${Math.round(bonus)}% bonus`,
+		tweaks > 0
+			? `${tweaks} ${tweaks === 1 ? 'tweak' : 'tweaks'}`
+			: setup.customTweaks
+				? 'custom tweaks'
+				: null,
+	]
+		.filter((part) => part !== null)
+		.join(' · ')
+}
+
 /** A clear as a row shows it: a lobby's own may be against another family. */
 export type ShownClear = ListedClear & { aiFamily?: string | null }
 
@@ -142,7 +215,8 @@ export function lobbyClears(rows: readonly Row[]): ShownClear[] {
 			if (!isReplayId(clear.gameId)) continue
 			const held = games.get(clear.gameId)
 			if (held) held.winners.push(row.name)
-			else games.set(clear.gameId, { ...clear, winners: [row.name] })
+			else
+				games.set(clear.gameId, { ...clear, winners: [row.name], setup: null })
 		}
 	}
 	return [...games.values()]

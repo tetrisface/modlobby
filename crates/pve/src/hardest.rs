@@ -75,6 +75,90 @@ pub struct ListedClear {
 	/// `high`, `medium` or `low`; None from a service without tiers.
 	pub confidence_level: Option<String>,
 	pub winners: Vec<String>,
+	/// What it was played with; None from a service from before setups.
+	pub setup: Option<ClearSetup>,
+}
+
+/// What a listed game was played with, as the service read its replay.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize, TS)]
+#[serde(
+	default,
+	rename_all(serialize = "camelCase", deserialize = "snake_case")
+)]
+#[ts(export, rename_all = "camelCase")]
+pub struct ClearSetup {
+	/// The AIs on the enemy side.
+	pub enemy_ai_count: Option<u16>,
+	/// Barbarian's AI bonus as the service's model reads it; None in the
+	/// other modes.
+	pub ai_bonus_percent: Option<f32>,
+	/// Whether any tweak slot was set.
+	pub custom_tweaks: bool,
+	/// Every lobby option of the mode that differs from today's default or
+	/// from the one it was played under, by key.
+	pub settings: Vec<SetupSetting>,
+	/// Every tweak it ran, in the order BAR runs them; never their contents.
+	/// Empty from a service from before them, even with `custom_tweaks`.
+	pub tweaks: Vec<SetupTweak>,
+}
+
+/// One tweak a listed game ran.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize, TS)]
+#[serde(
+	default,
+	rename_all(serialize = "camelCase", deserialize = "snake_case")
+)]
+#[ts(export, rename_all = "camelCase")]
+pub struct SetupTweak {
+	/// `tweakdefs`, `tweakunits3`.
+	pub slot: String,
+	/// The leading comment Chobby names it by; None for a tweak without one.
+	pub name: Option<String>,
+	/// The length of its base64 as the replay stores it.
+	pub bytes: u32,
+}
+
+/// One lobby option of a listed game. Each value is written as a lobby
+/// writes it, a switch as `1` or `0`; None where the service has none.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize, TS)]
+#[serde(
+	default,
+	rename_all(serialize = "camelCase", deserialize = "snake_case")
+)]
+#[ts(export, rename_all = "camelCase")]
+pub struct SetupSetting {
+	/// BAR's key, `startenergy`.
+	pub key: String,
+	#[serde(deserialize_with = "lobby_text")]
+	pub value: Option<String>,
+	/// Today's default: what differs from it, a lobby must set to recreate
+	/// the game.
+	#[serde(deserialize_with = "lobby_text")]
+	pub default_now: Option<String>,
+	/// The default when it was played: a value equal to it, the players did
+	/// not choose.
+	#[serde(deserialize_with = "lobby_text")]
+	pub default_then: Option<String>,
+}
+
+/// A JSON scalar as a lobby writes it. Anything else is no value.
+///
+/// The service keeps fractions as float32 and writes them out at float64
+/// (`1.7999999523162842`), so a fraction is read back at float32, whose
+/// shortest form is the lobby's own `1.8`.
+fn lobby_text<'de, D>(deserializer: D) -> Result<Option<String>, D::Error>
+where
+	D: serde::Deserializer<'de>,
+{
+	Ok(match serde_json::Value::deserialize(deserializer)? {
+		serde_json::Value::Bool(on) => Some(if on { "1" } else { "0" }.to_owned()),
+		serde_json::Value::Number(number) if number.is_f64() => number
+			.as_f64()
+			.map(|fraction| (fraction as f32).to_string()),
+		serde_json::Value::Number(number) => Some(number.to_string()),
+		serde_json::Value::String(text) => Some(text),
+		_ => None,
+	})
 }
 
 /// `recent` (the last 365 days) or a calendar year such as `2025`.
@@ -329,6 +413,88 @@ mod tests {
 
 		// Asked again at once: from memory, so the mock still saw one request.
 		assert_eq!(hardest.clears(AiType::Raptors).await.unwrap(), clears);
+	}
+
+	#[test]
+	fn a_listed_clears_setup_arrives_as_a_lobby_writes_it() {
+		let clear: ListedClear = serde_json::from_value(serde_json::json!({
+			"rank": 1, "game_id": GAME, "challenge": 32.8, "played_at": "2026-12-06T20:00:00Z",
+			"team_size": 8, "winners": [],
+			"setup": {"enemy_ai_count": 16, "ai_bonus_percent": 70.0, "custom_tweaks": true, "settings": [
+				{"key": "startenergy", "value": 10000, "default_now": 1000, "default_then": 1000},
+				{"key": "experimentallegionfaction", "value": false, "default_now": true, "default_then": false},
+				{"key": "map_waterlevel", "value": -255.5, "default_now": 0, "default_then": null},
+				{"key": "multiplier_shieldpower", "value": 1.7999999523162842, "default_now": 1, "default_then": 0.30000001192092896}
+			]}
+		}))
+		.unwrap();
+
+		let setup = clear.setup.unwrap();
+		assert_eq!(
+			(
+				setup.enemy_ai_count,
+				setup.ai_bonus_percent,
+				setup.custom_tweaks
+			),
+			(Some(16), Some(70.0), true)
+		);
+		let texts: Vec<_> = setup
+			.settings
+			.iter()
+			.map(|held| {
+				(
+					held.value.as_deref(),
+					held.default_now.as_deref(),
+					held.default_then.as_deref(),
+				)
+			})
+			.collect();
+		assert_eq!(
+			texts,
+			[
+				(Some("10000"), Some("1000"), Some("1000")),
+				// A switch as the room's own script tags hold one.
+				(Some("0"), Some("1"), Some("0")),
+				(Some("-255.5"), Some("0"), None),
+				// The service keeps its numbers as float32; these are the
+				// lobby's 1.8 and 0.3, and compare equal to them.
+				(Some("1.8"), Some("1"), Some("0.3")),
+			]
+		);
+	}
+
+	#[test]
+	fn a_listed_clears_tweaks_arrive_by_slot_name_and_size() {
+		let setup: ClearSetup = serde_json::from_value(serde_json::json!({
+			"custom_tweaks": true, "settings": [], "tweaks": [
+				{"slot": "tweakunits3", "name": "Boss no repair/assist/ca", "bytes": 324},
+				{"slot": "tweakdefs5", "name": null, "bytes": 15047}
+			]
+		}))
+		.unwrap();
+		assert_eq!(
+			setup.tweaks,
+			[
+				SetupTweak {
+					slot: "tweakunits3".into(),
+					name: Some("Boss no repair/assist/ca".into()),
+					bytes: 324,
+				},
+				SetupTweak {
+					slot: "tweakdefs5".into(),
+					name: None,
+					bytes: 15047,
+				},
+			]
+		);
+
+		let older: ClearSetup =
+			serde_json::from_value(serde_json::json!({"custom_tweaks": true, "settings": []}))
+				.unwrap();
+		assert!(
+			older.tweaks.is_empty(),
+			"a release from before tweaks were listed"
+		);
 	}
 
 	#[tokio::test]

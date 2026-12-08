@@ -178,7 +178,7 @@ pub async fn game_history_apply(
 	skip: Vec<String>,
 ) -> Result<Plan> {
 	let preset = setting(&app, key.clone(), key, skip).await?;
-	send_to_room(&app, &preset, sections).await
+	send_to_room(&app, &preset, sections, presets::plan).await
 }
 
 #[tauri::command]

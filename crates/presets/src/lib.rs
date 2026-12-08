@@ -13,7 +13,7 @@ pub mod chobby;
 pub mod model;
 pub mod store;
 
-pub use apply::{Plan, PlannedBox, Room, Sections, plan};
+pub use apply::{Plan, PlannedBox, Room, Sections, plan, plan_whole};
 pub use bots::Bot;
 pub use model::{Book, Preset, Stamp, StartBox, VERSION};
 pub use store::{Error, Store};

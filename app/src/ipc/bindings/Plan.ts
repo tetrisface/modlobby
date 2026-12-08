@@ -27,6 +27,11 @@ export type Plan = {
 	 */
 	bots: number
 	/**
+	 * AIs of ours the load removes: a played game's room keeps none the game
+	 * did not have.
+	 */
+	botsRemoved: number
+	/**
 	 * Set when an AI added has options of its own, which a room on the
 	 * server keeps nowhere.
 	 */

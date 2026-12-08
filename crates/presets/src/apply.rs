@@ -66,6 +66,9 @@ pub struct Plan {
 	pub already_set: usize,
 	/// AIs the load adds.
 	pub bots: usize,
+	/// AIs of ours the load removes: a played game's room keeps none the game
+	/// did not have.
+	pub bots_removed: usize,
 	/// Set when an AI added has options of its own, which a room on the
 	/// server keeps nowhere.
 	pub bot_options_unsent: bool,
@@ -73,6 +76,10 @@ pub struct Plan {
 	#[serde(skip)]
 	#[ts(skip)]
 	pub seats: Vec<Seating>,
+	/// The AIs to remove, by name, before any is added.
+	#[serde(skip)]
+	#[ts(skip)]
+	pub removals: Vec<String>,
 }
 
 /// An AI to add, as `ADDBOT` takes one, with the bonus that follows it.
@@ -92,6 +99,10 @@ pub struct RoomBot {
 	pub name: String,
 	pub ai: String,
 	pub ally_team: u8,
+	pub handicap: u8,
+	/// Added by us. Only an AI's owner may remove it or change its bonus; the
+	/// host drops anybody else's attempt without a word.
+	pub mine: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -118,22 +129,57 @@ pub struct Room {
 	pub teams: BTreeSet<u8>,
 }
 
-/// The preset's AIs the room does not already have. One of the same kind on
-/// the same side counts as there, so loading twice is the same game twice.
-/// Each added one takes a team nobody holds and a name the room does not.
-fn seatings(preset: &Preset, room: &Room) -> Vec<(Seating, bool)> {
+/// Takes the first of `present` that `fits` out of it; whether there was one.
+fn claim(present: &mut Vec<&RoomBot>, fits: impl Fn(&RoomBot) -> bool) -> bool {
+	let at = present.iter().position(|held| fits(held));
+	at.map(|at| present.remove(at)).is_some()
+}
+
+/// The preset's AIs set against the room's: those to add, each with whether
+/// it has options of its own, and the room's to remove.
+///
+/// One of the same kind on the same side counts as there, so loading twice is
+/// the same game twice. When `replacing`, it must have the preset's bonus too,
+/// unless it is somebody else's, which stays as it is; ours that match nothing
+/// go. Each added one takes a team nobody holds and a name the room does not,
+/// once ours that go have freed theirs.
+fn seatings(preset: &Preset, room: &Room, replacing: bool) -> (Vec<(Seating, bool)>, Vec<String>) {
+	let alike = |held: &RoomBot, bot: &bots::Bot| {
+		held.ally_team == bot.ally_number && held.ai.eq_ignore_ascii_case(&bot.ai_lib)
+	};
+	let wanted = bots::read(preset);
 	let mut present: Vec<&RoomBot> = room.bots.iter().collect();
-	let mut names: BTreeSet<String> = room.bots.iter().map(|held| held.name.clone()).collect();
+	let unmatched: Vec<&bots::Bot> = wanted
+		.iter()
+		.filter(|bot| {
+			!claim(&mut present, |held| {
+				alike(held, bot) && (!replacing || held.handicap == bot.handicap)
+			})
+		})
+		.collect();
+	let missing: Vec<&bots::Bot> = if replacing {
+		unmatched
+			.into_iter()
+			.filter(|bot| !claim(&mut present, |held| !held.mine && alike(held, bot)))
+			.collect()
+	} else {
+		unmatched
+	};
+	let removals: Vec<String> = present
+		.iter()
+		.filter(|held| replacing && held.mine)
+		.map(|held| held.name.clone())
+		.collect();
+
+	let mut names: BTreeSet<String> = room
+		.bots
+		.iter()
+		.map(|held| held.name.clone())
+		.filter(|name| !removals.contains(name))
+		.collect();
 	let mut teams = room.teams.clone();
 	let mut seats = Vec::new();
-	for bot in bots::read(preset) {
-		let there = present.iter().position(|held| {
-			held.ally_team == bot.ally_number && held.ai.eq_ignore_ascii_case(&bot.ai_lib)
-		});
-		if let Some(at) = there {
-			present.remove(at);
-			continue;
-		}
+	for bot in missing {
 		let name = unused_name(&bot.ai_lib, &names);
 		names.insert(name.clone());
 		let team = (0..=u8::MAX)
@@ -151,7 +197,7 @@ fn seatings(preset: &Preset, room: &Room) -> Vec<(Seating, bool)> {
 		};
 		seats.push((seat, !bot.ai_options.is_empty()));
 	}
-	seats
+	(seats, removals)
 }
 
 /// `BARb`, then `BARb2`, as the seat bar names them: one the room does not
@@ -193,12 +239,26 @@ fn battle_command(key: &str, value: &str) -> Option<String> {
 
 /// Plans the application of a preset to a room.
 pub fn plan(preset: &Preset, room: &Room, sections: Sections) -> Plan {
+	planned(preset, room, sections, false)
+}
+
+/// Plans the application of a played game, which names every setting it had,
+/// every AI and its start boxes. Its reset is therefore no `!preset`, after
+/// which every value would be a line again, but the differences alone: what
+/// the room has and the game did not is cleared or removed.
+pub fn plan_whole(preset: &Preset, room: &Room, sections: Sections) -> Plan {
+	planned(preset, room, sections, true)
+}
+
+fn planned(preset: &Preset, room: &Room, sections: Sections, whole: bool) -> Plan {
 	let mut lines = Vec::new();
 	let mut already_set = 0;
+	let replacing = sections.reset && whole;
 
 	if sections.battle {
 		// First, because it is what clears the room.
 		if sections.reset
+			&& !whole
 			&& let Some(name) = preset.battle.get("preset").or(room.preset.as_ref())
 		{
 			lines.push(format!("!preset {name}"));
@@ -237,6 +297,21 @@ pub fn plan(preset: &Preset, room: &Room, sections: Sections) -> Plan {
 				continue;
 			}
 			lines.push(format!("!bSet {key} {value}"));
+		}
+	}
+
+	// A played game leaves its empty tweak slots out, so a tweak in the room
+	// would outlive the load. `0` is how a host clears one, as Chobby does.
+	if sections.modoptions && replacing {
+		for (key, value) in &room.modoptions {
+			let tweak = matches!(
+				tweaks::Slot::parse(key),
+				Some(tweaks::Slot::Defs(_) | tweaks::Slot::Units(_))
+			);
+			let held = !matches!(value.as_str(), "" | "0");
+			if tweak && held && !preset.modoptions.contains_key(key) {
+				lines.push(format!("!bSet {key} 0"));
+			}
 		}
 	}
 
@@ -323,10 +398,10 @@ pub fn plan(preset: &Preset, room: &Room, sections: Sections) -> Plan {
 	let set = format!("!bSet {START_BOXES_SET} ");
 	lines.sort_by_key(|line| line.starts_with(&set));
 
-	let seated = if sections.bots {
-		seatings(preset, room)
+	let (seated, removals) = if sections.bots {
+		seatings(preset, room, replacing)
 	} else {
-		Vec::new()
+		Default::default()
 	};
 	Plan {
 		start_boxes,
@@ -334,8 +409,10 @@ pub fn plan(preset: &Preset, room: &Room, sections: Sections) -> Plan {
 		lines,
 		already_set,
 		bots: seated.len(),
+		bots_removed: removals.len(),
 		bot_options_unsent: seated.iter().any(|(_, options)| *options),
 		seats: seated.into_iter().map(|(seat, _)| seat).collect(),
+		removals,
 	}
 }
 
@@ -446,11 +523,7 @@ mod tests {
 		let mut barb = crate::Bot::new("BARb 1", "BARb", 1).with_colour(0x0000FF);
 		barb.handicap = 60;
 		let room = Room {
-			bots: vec![RoomBot {
-				name: "BARb".into(),
-				ai: "BARb".into(),
-				ally_team: 0,
-			}],
+			bots: vec![bot("BARb", "BARb", 0, 0, true)],
 			teams: BTreeSet::from([0, 1]),
 			..Room::default()
 		};
@@ -483,11 +556,7 @@ mod tests {
 	#[test]
 	fn an_ai_the_room_already_has_on_that_side_is_not_added_again() {
 		let room = Room {
-			bots: vec![RoomBot {
-				name: "RaptorsAI".into(),
-				ai: "raptorsai".into(),
-				ally_team: 1,
-			}],
+			bots: vec![bot("RaptorsAI", "raptorsai", 1, 0, true)],
 			..Room::default()
 		};
 		let two = [
@@ -651,6 +720,122 @@ mod tests {
 		);
 		// And says so, rather than looking as though it applied.
 		assert!(plan.start_boxes_unsent);
+	}
+
+	fn bot(name: &str, ai: &str, ally_team: u8, handicap: u8, mine: bool) -> RoomBot {
+		RoomBot {
+			name: name.into(),
+			ai: ai.into(),
+			ally_team,
+			handicap,
+			mine,
+		}
+	}
+
+	#[test]
+	fn a_played_game_resets_by_its_differences_rather_than_by_preset() {
+		let mut room = Room {
+			preset: Some("coop".into()),
+			..Room::default()
+		};
+		room.modoptions.insert("raptor_endless".into(), "1".into());
+		room.modoptions
+			.insert(START_BOX_OVERRIDE.into(), "somebody else's".into());
+		let plan = plan_whole(&preset(), &room, Sections::default());
+
+		assert!(!plan.lines.iter().any(|line| line.starts_with("!preset")));
+		assert!(
+			!plan
+				.lines
+				.iter()
+				.any(|line| line.contains("raptor_endless"))
+		);
+		assert_eq!(plan.already_set, 1);
+		assert!(plan.lines.contains(&"!bSet scav_spawncountmult 2".into()));
+		// The game's boxes, over the room's own.
+		assert!(!plan.start_boxes_unsent);
+		assert!(
+			plan.lines
+				.iter()
+				.any(|line| line.starts_with(&format!("!bSet {START_BOX_OVERRIDE} ")))
+		);
+	}
+
+	#[test]
+	fn a_played_game_clears_the_tweaks_it_did_not_have() {
+		let mut room = Room::default();
+		for (key, value) in [
+			("tweakdefs3", "dGhlaXJz"),
+			("tweakunits", ""),
+			("tweakdefs", "0"),
+			("newer_option", "5"),
+		] {
+			room.modoptions.insert(key.into(), value.into());
+		}
+
+		let whole = plan_whole(&preset(), &room, Sections::default());
+		let cleared: Vec<_> = whole
+			.lines
+			.iter()
+			.filter(|line| line.starts_with("!bSet tweak") || line.contains("newer_option"))
+			.collect();
+		assert_eq!(cleared, [&"!bSet tweakdefs3 0".to_owned()]);
+
+		let stacked = Sections {
+			reset: false,
+			..Sections::default()
+		};
+		assert!(
+			!plan_whole(&preset(), &room, stacked)
+				.lines
+				.iter()
+				.any(|line| line.contains("tweakdefs3")),
+			"without the reset a played game stacks like any preset"
+		);
+	}
+
+	#[test]
+	fn a_played_games_ais_replace_ours_and_leave_everybody_elses() {
+		let hard = |name: &str| {
+			let mut held = crate::Bot::new(name, "BARb", 1);
+			held.handicap = 60;
+			held
+		};
+		let room = Room {
+			bots: vec![
+				bot("BARb", "BARb", 1, 0, true),
+				bot("RaptorsAI", "RaptorsAI", 1, 0, true),
+				bot("BARb2", "BARb", 1, 0, false),
+			],
+			teams: BTreeSet::from([0, 1, 2, 3]),
+			..Room::default()
+		};
+		let game = with_bots(&[hard("BARb(1)"), hard("BARb(2)")]);
+		let plan = plan_whole(&game, &room, bots_on());
+
+		// Somebody else's BARb takes one place as it is; only its owner may
+		// change it. The other place is a new BARb on the game's bonus, under
+		// the name of ours that goes.
+		assert_eq!(plan.removals, ["BARb", "RaptorsAI"]);
+		assert_eq!(plan.bots_removed, 2);
+		assert_eq!(plan.bots, 1);
+		assert_eq!(
+			(plan.seats[0].name.as_str(), plan.seats[0].handicap),
+			("BARb", 60)
+		);
+	}
+
+	#[test]
+	fn an_ai_on_the_games_bonus_is_already_there() {
+		let mut hard = crate::Bot::new("BARb", "BARb", 1);
+		hard.handicap = 60;
+		let room = Room {
+			bots: vec![bot("BARb", "barb", 1, 60, true)],
+			..Room::default()
+		};
+		let plan = plan_whole(&with_bots(&[hard]), &room, bots_on());
+		assert!(plan.removals.is_empty());
+		assert_eq!(plan.bots, 0);
 	}
 
 	#[test]

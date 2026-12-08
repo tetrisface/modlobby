@@ -96,16 +96,22 @@ export const GAME_SECTIONS: Sections = {
 }
 
 /**
+ * A game from the hardest clears, loaded so the lobby ends as that game. Its
+ * reset sends no `!preset`: a played game names every setting it had, so the
+ * differences are enough, and what the lobby has beyond it is cleared.
+ */
+export const CLEAR_SECTIONS: Sections = { ...GAME_SECTIONS, reset: true }
+
+/**
  * What loading a setup did. A room with a host is asked rather than told, so
  * the lines are still going out as this is read; a room of your own is simply
  * that way now, and has no lines at all.
  */
 export function loadOutcome(plan: Plan, spads: boolean): string {
 	const already = plan.alreadySet ? `, ${plan.alreadySet} already set` : ''
-	const ais =
-		plan.bots === 0
-			? ''
-			: `, ${plan.bots} ${plan.bots === 1 ? 'AI' : 'AIs'} added`
+	const counted = (count: number, done: string) =>
+		count === 0 ? '' : `, ${count} ${count === 1 ? 'AI' : 'AIs'} ${done}`
+	const ais = counted(plan.bots, 'added') + counted(plan.botsRemoved, 'removed')
 	const note = plan.botOptionsUnsent
 		? "The AIs' own options stay behind: a room on the server keeps none."
 		: null

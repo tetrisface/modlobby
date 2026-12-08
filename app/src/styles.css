@@ -5035,6 +5035,30 @@ input[type='checkbox'].v-edit {
 	z-index: 40;
 }
 
+/* A listed clear's setup: a line per setting, its name, value and how it
+   stands to the defaults. One grid, so the columns line up across lines; a
+   long value or note wraps rather than squeezing the names out. Above the
+   sheet it is drawn from, as the load menu is. */
+.occupants.clear-setup {
+	/* `WIDTH` in ClearSetupCard.tsx. */
+	width: 24rem;
+	max-height: calc(100vh - 2rem);
+	z-index: 70;
+}
+
+.clear-setup-lines {
+	display: grid;
+	grid-template-columns: minmax(0, 5fr) minmax(0, 3fr) minmax(0, 4fr);
+	gap: 0.125rem 0.625rem;
+	font-size: 0.75rem;
+	line-height: 1.0625rem;
+	overflow-wrap: anywhere;
+}
+
+.clear-setup-lines > div {
+	display: contents;
+}
+
 .occupants-running {
 	color: var(--text);
 	cursor: help;

@@ -18,6 +18,7 @@ import { Select } from '../components/Select'
 import { Thinking } from '../components/Thinking'
 import { WatchButton } from '../components/WatchButton'
 import { Glyph } from '../components/icons'
+import type { ClearSetup } from '../ipc/bindings/ClearSetup'
 import type { EngineProgress } from '../ipc/bindings/EngineProgress'
 import type { ListedClear } from '../ipc/bindings/ListedClear'
 import type { Plan } from '../ipc/bindings/Plan'
@@ -43,10 +44,11 @@ import {
 	tierMark,
 } from '../lib/hardest'
 import { CLEAR_TILE } from '../lib/maps'
-import { GAME_SECTIONS, loadOutcome, startBoxesKept } from '../lib/presets'
+import { CLEAR_SECTIONS, loadOutcome, startBoxesKept } from '../lib/presets'
 import type { Row } from '../lib/pve'
 import { pushNotice } from '../store/chat'
 import { lobby, myRoom } from '../store/lobby'
+import { ClearSetupCard } from './ClearSetupCard'
 import { LoadClear, type LoadTarget } from './LoadClear'
 
 /**
@@ -71,6 +73,8 @@ export function HardestClears(props: {
 	/** The people whose own best clears make the lobby's list, in the lobby's order. */
 	rows: readonly Row[]
 	me: string | null
+	/** The room's game, whose option table words a clear's settings. */
+	game?: string | null
 }) {
 	// The skirmish answer names its families, so it decides the tabs whatever is shown.
 	const [skirmish] = createResource(() => api.pveHardestClears(SKIRMISH))
@@ -148,6 +152,17 @@ export function HardestClears(props: {
 		}
 	}
 
+	// A listed clear's setup, beside the pointer while it rests on the row.
+	const [catalogue] = createResource(
+		() => props.game ?? undefined,
+		(game) => api.gameModOptions(game).catch(() => []),
+	)
+	const [peek, setPeek] = createSignal<{
+		setup: ClearSetup
+		top: number
+		x: number
+	} | null>(null)
+
 	// A Load is the replay from BAR's archive too, read for its setup.
 	const [loading, setLoading] = createSignal<string | null>(null)
 	const [naming, setNaming] = createSignal<ListedClear | null>(null)
@@ -164,7 +179,7 @@ export function HardestClears(props: {
 			if (target === 'lobby') {
 				said(
 					clear,
-					await api.remoteReplayApply(clear.gameId, GAME_SECTIONS),
+					await api.remoteReplayApply(clear.gameId, CLEAR_SECTIONS),
 					true,
 				)
 				return
@@ -172,7 +187,7 @@ export function HardestClears(props: {
 			if (lobby.skirmish === null) await api.skirmishOpen(null, null, null)
 			said(
 				clear,
-				await api.skirmishRemoteReplayApply(clear.gameId, GAME_SECTIONS),
+				await api.skirmishRemoteReplayApply(clear.gameId, CLEAR_SECTIONS),
 				false,
 			)
 			location.hash = '#/skirmish'
@@ -231,7 +246,10 @@ export function HardestClears(props: {
 	)
 
 	const Clears = (held: { clears: readonly ShownClear[] }) => (
-		<table class='widget-table pve-table pve-clears'>
+		<table
+			class='widget-table pve-table pve-clears'
+			onMouseLeave={() => setPeek(null)}
+		>
 			<thead>
 				<tr>
 					<th class='pve-place'>#</th>
@@ -249,6 +267,16 @@ export function HardestClears(props: {
 						<tr
 							classList={{
 								own: props.me !== null && clear.winners.includes(props.me),
+							}}
+							onMouseEnter={(event) => {
+								const setup = clear.setup
+								setPeek(
+									setup && {
+										setup,
+										top: event.currentTarget.getBoundingClientRect().top,
+										x: event.clientX,
+									},
+								)
 							}}
 						>
 							<td class='pve-place'>
@@ -354,7 +382,7 @@ export function HardestClears(props: {
 					onChange={setChosen}
 				/>
 			</div>
-			<div class='pve-hardest-scroll'>
+			<div class='pve-hardest-scroll' onScroll={() => setPeek(null)}>
 				<Switch>
 					<Match when={lobbyShown()}>
 						<Show
@@ -393,6 +421,16 @@ export function HardestClears(props: {
 					</Match>
 				</Switch>
 			</div>
+			<Show when={peek()}>
+				{(held) => (
+					<ClearSetupCard
+						setup={held().setup}
+						catalogue={catalogue() ?? []}
+						top={held().top}
+						x={held().x}
+					/>
+				)}
+			</Show>
 			<Show when={naming()}>
 				{(clear) => (
 					<Ask
