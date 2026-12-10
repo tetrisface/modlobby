@@ -6659,9 +6659,9 @@ input[type='checkbox'].v-edit {
 	flex-direction: column;
 }
 
-/* The hardest clears: an opponent and a list to pick, then the list, each
-   game a Watch away with its winners on the line under it. Only the list
-   scrolls. */
+/* The hardest clears: an opponent to pick, a list to pick on a line of its
+   own, the years it has no room for in one menu, then the list, each game a
+   Watch away with its winners on the line under it. Only the list scrolls. */
 .pve-hardest {
 	display: flex;
 	flex: 1;
@@ -6808,7 +6808,7 @@ input[type='checkbox'].v-edit {
 	color: var(--warn);
 }
 
-/* The opponent menu sits with the tabs, lit when one of its AIs is shown. */
+/* A menu sits with its row's tabs, lit when one of its choices is shown. */
 .pve-hardest-head .select.on {
 	border-color: var(--accent);
 	color: var(--text);

@@ -795,7 +795,7 @@ const invoked = () => vi.mocked(invoke).mock.calls.map(([name]) => name)
 
 describe('while our own engine is running', () => {
 	beforeEach(() => {
-		setLobby('engine', { state: 'running', pid: 1 })
+		setLobby('engine', { state: 'running', pid: 1, replay: false })
 		setWindowSeen(1)
 	})
 
@@ -838,6 +838,28 @@ describe('while our own engine is running', () => {
 			'Leave room',
 			'Leave game',
 			'Quit',
+		])
+	})
+
+	test('a replay of ours, loading or not, leaves the game to be joined', async () => {
+		setLobby('engine', { state: 'running', pid: 1, replay: true })
+		setWindowSeen(null)
+		const { container } = await open(
+			fakeRoom({
+				caps: SERVED,
+				running: () => ({
+					id: 1,
+					ip: '',
+					port: 0,
+					added: false,
+					playingWith: null,
+					vacated: [],
+				}),
+			}),
+		)
+		expect(buttons(container, '.card-actions')).toEqual([
+			'Spectate the game',
+			'Leave room',
 		])
 	})
 

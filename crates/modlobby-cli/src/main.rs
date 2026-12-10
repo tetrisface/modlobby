@@ -291,7 +291,7 @@ impl UiTransport for Print {
 				}
 				Delta::MyBattle(Some(my)) => println!("joined battle {} as a spectator", my.id),
 				Delta::MyBattle(None) => println!("left the battle"),
-				Delta::Engine(EngineStatus::Running { pid }) => {
+				Delta::Engine(EngineStatus::Running { pid, .. }) => {
 					println!(
 						"engine launched{}",
 						match pid {

@@ -281,7 +281,10 @@ describe('apply', () => {
 
 	test('losing the session leaves the running engine and the download alone', () => {
 		applySnapshot(snapshot)
-		applyDelta({ type: 'engine', data: { state: 'running', pid: 42 } })
+		applyDelta({
+			type: 'engine',
+			data: { state: 'running', pid: 42, replay: false },
+		})
 		applyDelta({
 			type: 'download',
 			data: { state: 'running', what: 'BAR', current: 1, total: 4 },
@@ -291,7 +294,7 @@ describe('apply', () => {
 
 		// The game keeps playing when the lobby loses its session, and a reset
 		// here would re-enable the button that starts a second one on top of it.
-		expect(lobby.engine).toEqual({ state: 'running', pid: 42 })
+		expect(lobby.engine).toEqual({ state: 'running', pid: 42, replay: false })
 		expect(lobby.download).toEqual({
 			state: 'running',
 			what: 'BAR',

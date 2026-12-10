@@ -1,5 +1,5 @@
 import { cleanup, fireEvent, render, waitFor } from '@solidjs/testing-library'
-import { afterEach, describe, expect, test, vi } from 'vitest'
+import { afterEach, describe, expect, onTestFinished, test, vi } from 'vitest'
 import type { BestClear } from '../ipc/bindings/BestClear'
 import type { ClearSetup } from '../ipc/bindings/ClearSetup'
 import type { HardestClears as Lists } from '../ipc/bindings/HardestClears'
@@ -71,7 +71,7 @@ const LISTS: Lists = {
 const SMART_GAME = '5ac20d6a7d9db350c5752e9c35cde7ff'
 const BARB_GAME = '5dc0cf697b77bba8cd80e7f92ad96090'
 
-/** The skirmish answer of a service with families: BARb, SMRTBARb on a tab, Apex under Others. */
+/** The skirmish answer of a service with families: BARb and SMRTBARb busy, Apex rarer. */
 const SKIRMISH: Lists = {
 	mode: 'Barbarian',
 	lists: [],
@@ -205,7 +205,7 @@ const winners = (container: HTMLElement) =>
 	container.querySelector('tbody tr .pve-game .pve-winners')?.textContent
 
 describe('hardest clears', () => {
-	test('asks for the lobby’s opponent and shows the last 365 days first, its players heading each clear', async () => {
+	test('asks for the lobby’s opponent and, with no 30-day list, shows the last 365 days, its players heading each clear', async () => {
 		answering(LISTS)
 		const { container } = open()
 
@@ -329,7 +329,10 @@ describe('hardest clears', () => {
 			expect(card()?.textContent).toContain('Starting energy'),
 		)
 		expect(card()?.textContent).toContain('1 AI · 2 tweaks')
-		expect(card()?.textContent).toContain('default 1000')
+		// Default heads its column once, over the bare values.
+		const lines = card()?.querySelector('.clear-setup-lines')
+		expect(lines?.querySelector('.occupants-head')?.textContent).toBe('Default')
+		expect(lines?.textContent).toBe('DefaultStarting energy100001000')
 		// Every tweak, by name and size; one without a name still counts.
 		expect(card()?.textContent).toContain('Boss no repair/assist/ca')
 		expect(card()?.textContent).toContain('14.7 KB')
@@ -460,7 +463,7 @@ describe('hardest clears', () => {
 		)
 	})
 
-	test('the last 30 days sit before the 365 days, which stay the list shown first', async () => {
+	test('the last 30 days sit before the 365 days and are the list shown first', async () => {
 		const month = {
 			key: '30 days',
 			clears: [
@@ -480,7 +483,7 @@ describe('hardest clears', () => {
 		answering({ ...LISTS, lists: [month, ...LISTS.lists] })
 		const { container } = open()
 		await waitFor(() =>
-			expect(container.textContent).toContain('Mithril Mountain'),
+			expect(container.textContent).toContain('Supreme Isthmus'),
 		)
 
 		const periods = [
@@ -495,11 +498,62 @@ describe('hardest clears', () => {
 		expect(
 			periods.find((button) => button.getAttribute('aria-pressed') === 'true')
 				?.textContent,
-		).toBe('Last 365 days')
-		click(container, 'Last 30 days')
+		).toBe('Last 30 days')
+		click(container, 'Last 365 days')
 		await waitFor(() =>
-			expect(container.textContent).toContain('Supreme Isthmus'),
+			expect(container.textContent).toContain('Mithril Mountain'),
 		)
+	})
+
+	test('the years past the row’s room fold, newest kept, into one Earlier menu', async () => {
+		// No layout here: each list button is 100 px, the menu 50 and the row
+		// 370, which leaves room for one year beside the menu.
+		const width = vi
+			.spyOn(HTMLElement.prototype, 'offsetWidth', 'get')
+			.mockImplementation(function (this: HTMLElement) {
+				if (this.matches('.choice'))
+					return 100 * this.querySelectorAll('button').length
+				if (this.matches('button')) return 100
+				return this.matches('select') ? 50 : 0
+			})
+		const room = vi
+			.spyOn(HTMLElement.prototype, 'clientWidth', 'get')
+			.mockImplementation(function (this: HTMLElement) {
+				return this.matches('.pve-hardest-head') ? 370 : 0
+			})
+		onTestFinished(() => {
+			width.mockRestore()
+			room.mockRestore()
+		})
+		const [recent, old] = LISTS.lists
+		const year = (key: string) => ({ ...old!, key })
+		answering({ ...LISTS, lists: [recent!, year('2026'), year('2025'), old!] })
+		const { container } = open()
+		await waitFor(() =>
+			expect(container.textContent).toContain('Mithril Mountain'),
+		)
+
+		expect(
+			[...container.querySelectorAll('[aria-label="Which list"] button')].map(
+				(button) => button.textContent,
+			),
+		).toEqual(['This lobby', 'Last 365 days', '2026'])
+		const earlier = container.querySelector<HTMLSelectElement>(
+			'select[aria-label="Earlier years"]',
+		)!
+		expect([...earlier.options].map((option) => option.text)).toEqual([
+			'Earlier',
+			'2025',
+			'2024',
+		])
+		expect(earlier.classList.contains('on')).toBe(false)
+
+		fireEvent.change(earlier, { target: { value: '2024' } })
+
+		await waitFor(() =>
+			expect(container.textContent).toContain('Ancient Bastion Remake'),
+		)
+		expect(earlier.classList.contains('on')).toBe(true)
 	})
 
 	test('a mode with no lists yet says that', async () => {
@@ -519,12 +573,7 @@ describe('one AI at a time', () => {
 		[...container.querySelectorAll('[aria-label="Which opponent"] button')].map(
 			(button) => button.textContent,
 		)
-	const others = (container: HTMLElement) =>
-		container.querySelector(
-			'select[aria-label="Other opponents"]',
-		) as HTMLSelectElement | null
-
-	test('a busy AI has a tab of its own and the rarer ones are under Others', async () => {
+	test('every AI has a tab of its own, the rarer ones last', async () => {
 		answering(LISTS, SKIRMISH)
 		const { container } = open()
 		await waitFor(() =>
@@ -533,11 +582,9 @@ describe('one AI at a time', () => {
 				'Scavengers',
 				'Barbarian',
 				'SMRTBARb',
+				'Apex',
 			]),
 		)
-		expect(
-			[...(others(container)?.options ?? [])].map((option) => option.text),
-		).toEqual(['Others', 'Apex'])
 
 		click(container, 'SMRTBARb')
 
@@ -547,14 +594,43 @@ describe('one AI at a time', () => {
 		expect(container.textContent).not.toContain('The Tartar Steppe')
 	})
 
+	test('past fifteen tabs, the rarer AIs are under Others', async () => {
+		const busy = Array.from({ length: 12 }, (_, at) => ({
+			family: `AI${at}`,
+			placement: 'tab',
+			progress: null,
+			lists: [],
+		}))
+		answering(LISTS, {
+			...SKIRMISH,
+			families: [...SKIRMISH.families, ...busy],
+		})
+		const { container } = open()
+		await waitFor(() => expect(tabs(container)).toHaveLength(15))
+		const menu = container.querySelector<HTMLSelectElement>(
+			'select[aria-label="Other opponents"]',
+		)!
+		expect([...menu.options].map((option) => option.text)).toEqual([
+			'Others',
+			'AI11',
+			'Apex',
+		])
+		expect(menu.classList.contains('on')).toBe(false)
+
+		fireEvent.change(menu, { target: { value: 'Barbarian/Apex' } })
+
+		await waitFor(() =>
+			expect(container.textContent).toContain('No win chance for Apex yet'),
+		)
+		expect(menu.classList.contains('on')).toBe(true)
+	})
+
 	test('an AI with no win chance yet says how far it is from one', async () => {
 		answering(LISTS, SKIRMISH)
 		const { container } = open()
-		await waitFor(() => expect(others(container)).not.toBeNull())
+		await waitFor(() => expect(tabs(container)).toContain('Apex'))
 
-		const menu = others(container)!
-		menu.value = 'Barbarian/Apex'
-		fireEvent.change(menu)
+		click(container, 'Apex')
 
 		await waitFor(() =>
 			expect(container.textContent).toContain(

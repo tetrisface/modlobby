@@ -23,7 +23,7 @@ describe('waiting for the engine window', () => {
 		const stop = watchLaunch(hasWindow, 1000, 0, 0)
 		try {
 			expect(launching()).toBe(false)
-			setLobby('engine', { state: 'running', pid: 7 })
+			setLobby('engine', { state: 'running', pid: 7, replay: false })
 			expect(launching()).toBe(true)
 			await vi.waitFor(() => expect(launching()).toBe(false))
 			expect(hasWindow).toHaveBeenCalledTimes(3)
@@ -31,7 +31,7 @@ describe('waiting for the engine window', () => {
 			// Another game is another wait.
 			setLobby('engine', { state: 'exited', code: 0 })
 			expect(launching()).toBe(false)
-			setLobby('engine', { state: 'running', pid: 8 })
+			setLobby('engine', { state: 'running', pid: 8, replay: false })
 			expect(launching()).toBe(true)
 			await vi.waitFor(() => expect(launching()).toBe(false))
 		} finally {
@@ -44,7 +44,7 @@ describe('waiting for the engine window', () => {
 		// No settle on this path: the card has waited the whole deadline out.
 		const stop = watchLaunch(async () => false, 0, 0, 10_000)
 		try {
-			setLobby('engine', { state: 'running', pid: 9 })
+			setLobby('engine', { state: 'running', pid: 9, replay: false })
 			await vi.waitFor(() => expect(launching()).toBe(false))
 		} finally {
 			stop()
@@ -59,7 +59,7 @@ describe('waiting for the engine window', () => {
 	test('a found window still settles before the card stops waiting', async () => {
 		const stop = watchLaunch(async () => true, 1000, 0, 50)
 		try {
-			setLobby('engine', { state: 'running', pid: 11 })
+			setLobby('engine', { state: 'running', pid: 11, replay: false })
 			expect(launching()).toBe(true)
 			// Long enough for the poll to answer, short of the settle.
 			await new Promise((resolve) => setTimeout(resolve, 20))
@@ -72,7 +72,7 @@ describe('waiting for the engine window', () => {
 	})
 
 	test('a reaped child has no window to wait for', () => {
-		setLobby('engine', { state: 'running', pid: null })
+		setLobby('engine', { state: 'running', pid: null, replay: false })
 		expect(launching()).toBe(false)
 		setLobby('engine', { state: 'idle' })
 	})

@@ -56,33 +56,28 @@ export function opponentKey(
 }
 
 /**
- * The opponents on their own tabs, then those under "Others", from the
- * skirmish mode's families: the service decides which AI is busy enough for a
- * tab of its own. A service from before families gives the three modes only.
+ * Every opponent there are lists for: the modes, then the skirmish mode's
+ * families, the busy ones before the rarer the service places under
+ * `others`. A service from before families gives the three modes only.
  */
-export function opponents(families: readonly FamilyClears[]): {
-	tabs: Opponent[]
-	others: Opponent[]
-} {
-	const tabs: Opponent[] = MODES.map((mode) => ({
+export function opponents(families: readonly FamilyClears[]): Opponent[] {
+	const modes: Opponent[] = MODES.map((mode) => ({
 		key: mode,
 		mode,
 		family: ownFamily(mode),
 		label: mode,
 	}))
-	const others: Opponent[] = []
-	for (const held of families) {
-		if (held.family === ownFamily(SKIRMISH)) continue
-		const opponent = {
+	const rarer = (held: FamilyClears) => Number(held.placement === 'others')
+	const rest = families
+		.filter((held) => held.family !== ownFamily(SKIRMISH))
+		.sort((a, b) => rarer(a) - rarer(b))
+		.map((held) => ({
 			key: opponentKey(SKIRMISH, held.family),
 			mode: SKIRMISH,
 			family: held.family,
 			label: held.family,
-		}
-		if (held.placement === 'others') others.push(opponent)
-		else tabs.push(opponent)
-	}
-	return { tabs, others }
+		}))
+	return [...modes, ...rest]
 }
 
 /** The word a challenge carries when it rests on fewer games: `medium`, `low`, or none. */
@@ -135,7 +130,7 @@ export type SetupLine = {
 	key: string
 	name: string
 	value: string
-	/** How it stands to the defaults. */
+	/** Today's default, and the one it was played under where that differs. */
 	note: string
 	/** Not today's default, so a lobby has to set it. */
 	set: boolean
@@ -144,9 +139,9 @@ export type SetupLine = {
 /**
  * A listed clear's settings in words, by the game's own option table: what a
  * load has to set first, then what is BAR's default by now, each by name. The
- * service lists those that differ from either default, so each says which:
- * `default 1000` for a choice a load sets, `the default then` for a value
- * nobody chose, `the default now` for one a load leaves as it is.
+ * service lists those that differ from either default, so each carries both
+ * under one Default heading: `1000`, or `0 (was -255)` where the default
+ * changed since the game.
  */
 export function setupLines(
 	setup: ClearSetup,
@@ -158,19 +153,16 @@ export function setupLines(
 			const option = options.get(setting.key)
 			const words = (text: string | null) =>
 				text === null ? '?' : option ? wordsFor(option, text) : text
-			const now = sameValue(option, setting.value, setting.defaultNow)
-			const then = sameValue(option, setting.value, setting.defaultThen)
-			const note = now
-				? 'the default now'
-				: then
-					? `the default then, ${words(setting.defaultNow)} now`
-					: `default ${words(setting.defaultNow)}`
+			const changed =
+				setting.defaultThen !== null &&
+				!sameValue(option, setting.defaultThen, setting.defaultNow)
+			const now = words(setting.defaultNow)
 			return {
 				key: setting.key,
 				name: option ? label(option) : setting.key,
 				value: words(setting.value),
-				note,
-				set: !now,
+				note: changed ? `${now} (was ${words(setting.defaultThen)})` : now,
+				set: !sameValue(option, setting.value, setting.defaultNow),
 			}
 		})
 		.sort(

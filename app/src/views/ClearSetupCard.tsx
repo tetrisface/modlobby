@@ -63,6 +63,11 @@ export function ClearSetupCard(props: {
 					}
 				>
 					<div class='clear-setup-lines'>
+						<div class='occupants-head'>
+							<span />
+							<span />
+							<span>Default</span>
+						</div>
 						<For each={lines()}>
 							{(line) => (
 								<div classList={{ muted: !line.set }}>

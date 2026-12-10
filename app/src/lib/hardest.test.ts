@@ -138,26 +138,23 @@ describe('opponents', () => {
 		lists: [],
 	})
 
-	test('the modes first, then each busy skirmish AI, the rarer ones under Others', () => {
+	test('the modes first, then each skirmish AI, the rarer ones after the busy', () => {
 		const held = opponents([
 			family('BARb', 'tab'),
-			family('SMRTBARb', 'tab'),
 			family('Apex', 'others'),
+			family('SMRTBARb', 'tab'),
 			family('Devil(Bot)', 'others'),
 		])
 
-		expect(held.tabs.map((opponent) => opponent.key)).toEqual([
+		expect(held.map((opponent) => opponent.key)).toEqual([
 			'Raptors',
 			'Scavengers',
 			'Barbarian',
 			'Barbarian/SMRTBARb',
+			'Barbarian/Apex',
+			'Barbarian/Devil(Bot)',
 		])
-		expect(held.others.map((opponent) => opponent.label)).toEqual([
-			'Apex',
-			'Devil(Bot)',
-		])
-		expect(opponents([]).tabs).toHaveLength(3)
-		expect(opponents([]).others).toEqual([])
+		expect(opponents([])).toHaveLength(3)
 	})
 
 	test('a mode’s own AI is the mode itself', () => {
@@ -217,22 +214,22 @@ describe('a clear’s setup', () => {
 		// What a load has to set first, then what is BAR's default by now.
 		expect(lines.map((line) => [line.name, line.value, line.note])).toEqual([
 			// An option this game no longer has keeps its key and its text.
-			['retired_option', '3', 'default 1'],
+			['retired_option', '3', '1'],
 			// Chosen by the players, and still what a lobby must set.
-			['Starting energy', '10000', 'default 1000'],
+			['Starting energy', '10000', '1000'],
 			// The default when it was played: nobody chose it.
-			['Water level', '-255', 'the default then, 0 now'],
+			['Water level', '-255', '0 (was -255)'],
 			// Chosen then, and the default since: a load changes nothing.
-			['Legion', 'off', 'the default now'],
+			['Legion', 'off', 'off (was on)'],
 		])
 	})
 
 	test('a number is the same number however it is written', () => {
 		const [line] = setupLines(
-			setup([setting('startenergy', '1000.0', '1000', '500')]),
+			setup([setting('startenergy', '1000.0', '1000', '1000.0')]),
 			catalogue,
 		)
-		expect(line?.note).toBe('the default now')
+		expect([line?.set, line?.note]).toEqual([false, '1000'])
 	})
 
 	test('the opponent goes first, then how many tweaks it ran', () => {

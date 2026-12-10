@@ -180,7 +180,7 @@ impl Controller {
 
 	fn note(&self, status: &EngineStatus) {
 		match status {
-			EngineStatus::Running { pid } => self.engine_running(*pid),
+			EngineStatus::Running { pid, .. } => self.engine_running(*pid),
 			EngineStatus::Idle | EngineStatus::Exited { .. } => self.engine_exited(),
 		}
 	}
@@ -389,7 +389,10 @@ mod tests {
 		let (spy, controller) = controller();
 		controller.observe(&UiMessage::Deltas {
 			server: None,
-			deltas: vec![Delta::Engine(EngineStatus::Running { pid: Some(7) })],
+			deltas: vec![Delta::Engine(EngineStatus::Running {
+				pid: Some(7),
+				replay: false,
+			})],
 		});
 		assert!(spy.registered.load(Ordering::SeqCst));
 		assert!(!spy.over.load(Ordering::SeqCst), "armed, not imposed");
@@ -417,7 +420,10 @@ mod tests {
 		// the overlay has to arm from it or the hotkey silently stops working.
 		let (spy, controller) = controller();
 		let snapshot = lobby_ui::Snapshot {
-			engine: EngineStatus::Running { pid: Some(11) },
+			engine: EngineStatus::Running {
+				pid: Some(11),
+				replay: false,
+			},
 			..lobby_ui::Snapshot::default()
 		};
 		controller.observe(&UiMessage::Snapshot(Box::new(snapshot)));

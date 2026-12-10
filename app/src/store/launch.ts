@@ -32,11 +32,13 @@ const SETTLE_MS = 1_000
 /** The pid whose window has been seen, or whose wait ran out. */
 export const [windowSeen, setWindowSeen] = createSignal<number | null>(null)
 
-/** Our engine is running and has no window yet: nothing to go back to. */
+/** Our game is running and has no window yet: nothing to go back to. */
 export function launching(): boolean {
 	const engine = lobby.engine
-	// A reaped child has no pid, and so no window to wait for.
-	if (engine.state !== 'running' || engine.pid === null) return false
+	// A reaped child has no pid, and so no window to wait for. A replay is
+	// no game of the room's, whose card is what waits on this.
+	if (engine.state !== 'running' || engine.pid === null || engine.replay)
+		return false
 	return windowSeen() !== engine.pid
 }
 

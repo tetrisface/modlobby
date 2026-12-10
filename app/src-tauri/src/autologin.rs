@@ -66,6 +66,25 @@ pub async fn run(handle: &AppHandle) -> Vec<LoginFailure> {
 	went.await.clone()
 }
 
+/// Returns once a restart would log in at once: the start's logins are over
+/// and no longer count against any server's limit. Before then the restart's
+/// own logins are held back for the rest of the twenty seconds.
+pub async fn lapsed(handle: &AppHandle) {
+	run(handle).await;
+	let app = handle.state::<App>();
+	let settings = app.settings.get();
+	let now = SystemTime::now();
+	let longest = settings
+		.servers
+		.iter()
+		.filter(|entry| entry.logs_in_at_start(&settings.account))
+		.filter_map(|entry| app.login_guard.wait(&server_id(&entry.host), now))
+		.max();
+	if let Some(wait) = longest {
+		tokio::time::sleep(wait).await;
+	}
+}
+
 /// Every one of them, side by side: each waits out its own login limit, and
 /// one being slow holds up none.
 async fn all(app: &App, logins: &StartLogins) -> Vec<LoginFailure> {

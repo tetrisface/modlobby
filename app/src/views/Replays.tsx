@@ -210,10 +210,7 @@ export function Replays() {
 															? watchStep(r().engine, engine(), lobby.download)
 															: null
 													}
-													disabled={
-														lobby.engine.state === 'running' ||
-														watching() !== null
-													}
+													disabled={watching() !== null}
 													onClick={() => void play(r())}
 												/>
 											</div>

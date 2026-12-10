@@ -428,7 +428,7 @@ describe('History', () => {
 		render(pane)
 		await settle()
 		expect(calls('game_history_scan')).toHaveLength(1)
-		setLobby('engine', { state: 'running', pid: 1 })
+		setLobby('engine', { state: 'running', pid: 1, replay: false })
 		await settle()
 		setLobby('engine', { state: 'exited', code: 0 })
 		await settle()

@@ -4,6 +4,7 @@ import {
 	Match,
 	Show,
 	Switch,
+	createEffect,
 	createMemo,
 	createResource,
 	createSignal,
@@ -25,8 +26,10 @@ import type { Plan } from '../ipc/bindings/Plan'
 import { api, describeError } from '../ipc/client'
 import { tenths } from '../lib/challenge'
 import { progressHelp, progressText } from '../lib/familyProgress'
+import { fitCount } from '../lib/fold'
 import {
 	LOBBY,
+	MONTH,
 	type Opponent,
 	RECENT,
 	SKIRMISH,
@@ -51,6 +54,12 @@ import { lobby, myRoom } from '../store/lobby'
 import { ClearSetupCard } from './ClearSetupCard'
 import { LoadClear, type LoadTarget } from './LoadClear'
 
+/** The Earlier menu's width before it is first drawn, in rem. */
+const EARLIER_REM = 5
+
+/** The opponents on tabs; the rarer ones past them are under Others. */
+const OPPONENT_TABS = 15
+
 /**
  * The hardest games won against each opponent the service keeps lists for,
  * and the lobby's own best, each one a Watch away; who won a game is on the
@@ -59,9 +68,9 @@ import { LoadClear, type LoadTarget } from './LoadClear'
  * The service keeps one list for the last 365 days and one per calendar
  * year, and never ranks one year against another: the game changes, and the
  * hardest lobbies of 2024 were won far more often than today's at the same
- * challenge. Each skirmish AI has lists of its own: BARb and the busy ones on
- * tabs, the rarer ones under Others, and one with no win chance yet says how
- * far it is from one. A challenge that rests on fewer games says so. The
+ * challenge. Each skirmish AI has lists of its own: the busy ones first on
+ * tabs, the rarer past the fifteenth under Others, and one with no win chance
+ * yet says how far it is from one. A challenge that rests on fewer games says so. The
  * lobby's list comes from its people's records, which are against the
  * lobby's own opponent only.
  */
@@ -78,10 +87,9 @@ export function HardestClears(props: {
 }) {
 	// The skirmish answer names its families, so it decides the tabs whatever is shown.
 	const [skirmish] = createResource(() => api.pveHardestClears(SKIRMISH))
-	const choices = createMemo(() =>
+	const all = createMemo(() =>
 		opponents(skirmish.error ? [] : (skirmish()?.families ?? [])),
 	)
-	const all = () => [...choices().tabs, ...choices().others]
 	const own = () =>
 		all().find((held) => held.key === opponentKey(props.mode, props.family)) ??
 		all().find((held) => held.key === props.mode)
@@ -90,12 +98,15 @@ export function HardestClears(props: {
 	const opponent = (): Opponent =>
 		all().find((held) => held.key === picked()) ??
 		own() ??
-		choices().tabs[0] ?? {
+		all()[0] ?? {
 			key: 'Raptors',
 			mode: 'Raptors',
 			family: ownFamily('Raptors'),
 			label: 'Raptors',
 		}
+	const tabs = () => all().slice(0, OPPONENT_TABS)
+	const others = () => all().slice(OPPONENT_TABS)
+	const otherShown = () => others().some((held) => held.key === opponent().key)
 	const mode = () => opponent().mode
 	const [clears] = createResource(mode, (mode) => api.pveHardestClears(mode))
 	/** The answer, or nothing while there is none: a failed resource throws on reading. */
@@ -107,12 +118,19 @@ export function HardestClears(props: {
 		family()?.lists ??
 		(opponent().family === ownFamily(mode()) ? (answer()?.lists ?? []) : [])
 	const progress = () => family()?.progress ?? null
-	const [chosen, setChosen] = createSignal(RECENT)
+	const [chosen, setChosen] = createSignal(MONTH)
 	const lobbyShown = () => chosen() === LOBBY && opponent().key === own()?.key
 	const list = createMemo(
 		() => lists().find((held) => held.key === chosen()) ?? lists()[0],
 	)
 	const ours = createMemo(() => lobbyClears(props.rows))
+	/** The years' lists, newest first: those past the row's room fold into one menu. */
+	const years = () =>
+		lists().filter((held) => held.key !== MONTH && held.key !== RECENT)
+	const [kept, setKept] = createSignal(Number.POSITIVE_INFINITY)
+	const folded = () => years().slice(kept())
+	const foldedShown = () =>
+		!lobbyShown() && folded().some((held) => held.key === list()?.key)
 	const periods = () => [
 		{
 			value: LOBBY,
@@ -123,12 +141,54 @@ export function HardestClears(props: {
 					: `This lobby’s records are against ${own()?.label ?? 'its own opponent'} only`,
 			disabled: opponent().key !== own()?.key,
 		},
-		...lists().map((held) => ({
-			value: held.key,
-			label: listLabel(held.key),
-			title: listHelp(held.key),
-		})),
+		...lists()
+			.filter((held) => !folded().includes(held))
+			.map((held) => ({
+				value: held.key,
+				label: listLabel(held.key),
+				title: listHelp(held.key),
+			})),
 	]
+
+	// Measured as the nav's tabs are (`lib/fold`): a year keeps the width it
+	// was last drawn at, and one never drawn is as wide as the widest year.
+	let periodRow!: HTMLDivElement
+	let earlier: HTMLSelectElement | undefined
+	const widths = new Map<string, number>()
+	function fit() {
+		const choice = periodRow.querySelector<HTMLElement>('.choice')
+		if (!choice) return
+		const shown = periods()
+		const buttons = choice.querySelectorAll<HTMLElement>('button')
+		shown.forEach((period, at) => {
+			const width = buttons[at]?.offsetWidth
+			if (width) widths.set(period.value, width)
+		})
+		const keys = years().map((held) => held.key)
+		const widest = Math.max(0, ...keys.map((key) => widths.get(key) ?? 0))
+		const drawnYears = shown
+			.filter((period) => keys.includes(period.value))
+			.reduce((sum, period) => sum + (widths.get(period.value) ?? 0), 0)
+		const rem =
+			parseFloat(getComputedStyle(document.documentElement).fontSize) || 16
+		const gap = parseFloat(getComputedStyle(periodRow).columnGap) || 0
+		setKept(
+			fitCount(
+				keys.map((key) => widths.get(key) ?? widest),
+				periodRow.clientWidth - (choice.offsetWidth - drawnYears),
+				0,
+				(earlier?.offsetWidth || EARLIER_REM * rem) + gap,
+			),
+		)
+	}
+	createEffect(fit)
+	onMount(() => {
+		void document.fonts?.ready.then(fit)
+		if (typeof ResizeObserver === 'undefined') return
+		const watching = new ResizeObserver(fit)
+		watching.observe(periodRow)
+		onCleanup(() => watching.disconnect())
+	})
 
 	// A Watch is the replay from BAR's archive, then its engine, game and map.
 	const [watching, setWatching] = createSignal<string | null>(null)
@@ -219,7 +279,7 @@ export function HardestClears(props: {
 							? remoteWatchStep(engine(), lobby.download)
 							: null
 					}
-					disabled={lobby.engine.state === 'running' || watching() !== null}
+					disabled={watching() !== null}
 					onClick={() => void watch(held.clear.gameId)}
 				/>
 				<LoadClear
@@ -345,42 +405,56 @@ export function HardestClears(props: {
 				<Segmented
 					label='Which opponent'
 					value={opponent().key}
-					options={choices().tabs.map((held) => ({
+					options={tabs().map((held) => ({
 						value: held.key,
 						label: held.label,
 						title: `The hardest games won against ${held.label}`,
 					}))}
 					onChange={setPicked}
 				/>
-				<Show when={choices().others.length > 0}>
+				<Show when={others().length > 0}>
 					<Select
 						aria-label='Other opponents'
 						title='The rarer AIs, each with its own lists once it has a win chance'
-						classList={{
-							on: choices().others.some((held) => held.key === opponent().key),
-						}}
-						value={
-							choices().others.some((held) => held.key === opponent().key)
-								? opponent().key
-								: ''
-						}
+						classList={{ on: otherShown() }}
+						value={otherShown() ? opponent().key : ''}
 						onChange={(event) => setPicked(event.currentTarget.value || null)}
 					>
 						<option value='' disabled>
 							Others
 						</option>
-						<For each={choices().others}>
+						<For each={others()}>
 							{(held) => <option value={held.key}>{held.label}</option>}
 						</For>
 					</Select>
 				</Show>
-				<span class='spacer' />
+			</div>
+			<div class='pve-hardest-head' ref={periodRow}>
 				<Segmented
 					label='Which list'
 					value={lobbyShown() ? LOBBY : (list()?.key ?? RECENT)}
 					options={periods()}
 					onChange={setChosen}
 				/>
+				<Show when={folded().length > 0}>
+					<Select
+						ref={earlier}
+						aria-label='Earlier years'
+						title='The years the row has no room for'
+						classList={{ on: foldedShown() }}
+						value={foldedShown() ? (list()?.key ?? '') : ''}
+						onChange={(event) => setChosen(event.currentTarget.value)}
+					>
+						<option value='' disabled>
+							Earlier
+						</option>
+						<For each={folded()}>
+							{(held) => (
+								<option value={held.key}>{listLabel(held.key)}</option>
+							)}
+						</For>
+					</Select>
+				</Show>
 			</div>
 			<div class='pve-hardest-scroll' onScroll={() => setPeek(null)}>
 				<Switch>

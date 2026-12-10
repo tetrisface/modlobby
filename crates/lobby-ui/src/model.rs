@@ -581,6 +581,9 @@ pub enum EngineStatus {
 		/// not exist yet while the engine is loading.
 		#[ts(type = "number | null")]
 		pid: Option<u32>,
+		/// Whether it plays a replay rather than a game, which leaves the
+		/// room's own game free to start.
+		replay: bool,
 	},
 	Exited {
 		code: Option<i32>,

@@ -12,5 +12,10 @@ export type EngineStatus =
 			 * not exist yet while the engine is loading.
 			 */
 			pid: number | null
+			/**
+			 * Whether it plays a replay rather than a game, which leaves the
+			 * room's own game free to start.
+			 */
+			replay: boolean
 	  }
 	| { state: 'exited'; code: number | null }

@@ -1515,6 +1515,7 @@ struct EngineRun {
 	snapshot: Option<PathBuf>,
 	set: Option<(crate::modsettings::ModSet, crate::mods::ModsLayout)>,
 	home: Option<launch::HomeCopy>,
+	replay: bool,
 }
 
 /// What a sandboxed BAR game changed in its settings copy, written into the
@@ -2335,7 +2336,7 @@ impl Runtime {
 		engine_version: &str,
 		skirmish: &recoil::script::Skirmish,
 	) -> Result<(), ClientError> {
-		if self.engine.is_some() {
+		if !self.slot_free_for_game() {
 			return Err(ClientError::Engine("the engine is already running".into()));
 		}
 		let path = dirs.write.join("modlobby-skirmish.txt");
@@ -2365,6 +2366,7 @@ impl Runtime {
 			GameIs::Bar => None,
 		};
 		let mods = crate::mods::layout(&dirs.write);
+		self.make_way_for_game();
 		let launched = launch::spawn(
 			&dirs,
 			engine_version,
@@ -2379,7 +2381,7 @@ impl Runtime {
 			Ok(launched) => launched,
 			Err(reason) => return Err(self.offered(launch_failed(&game_is, &tried, reason))),
 		};
-		self.started(launched, dirs.write);
+		self.started(launched, dirs.write, false);
 		Ok(())
 	}
 
@@ -2395,7 +2397,7 @@ impl Runtime {
 		engine_version: &str,
 		script: &str,
 	) -> Result<(), ClientError> {
-		if self.engine.is_some() {
+		if !self.slot_free_for_game() {
 			return Err(ClientError::Engine("the engine is already running".into()));
 		}
 		if crate::mods::loads_mutators(script) {
@@ -2422,6 +2424,7 @@ impl Runtime {
 		std::fs::create_dir_all(&dirs.write)
 			.and_then(|()| std::fs::write(&path, script))
 			.map_err(|err| ClientError::Engine(format!("writing the start script: {err}")))?;
+		self.make_way_for_game();
 		match launch::spawn_open(
 			&dirs,
 			engine_version,
@@ -2431,7 +2434,7 @@ impl Runtime {
 			&self.launch_files.open,
 		) {
 			Ok(launched) => {
-				self.started(launched, dirs.write);
+				self.started(launched, dirs.write, false);
 				Ok(())
 			}
 			Err(reason) => {
@@ -2469,9 +2472,6 @@ impl Runtime {
 	/// Starts fetching what of the replay's game and map is missing, and says
 	/// whether it did.
 	async fn fetch_for_replay(&mut self, dirs: &DataDirs, path: &str) -> Result<bool, ClientError> {
-		if self.engine.is_some() {
-			return Err(ClientError::Engine("the engine is already running".into()));
-		}
 		let script = content::demo::script(path)
 			.map(|text| recoil::script_read::parse(&text))
 			.unwrap_or_default();
@@ -2495,10 +2495,10 @@ impl Runtime {
 	///
 	/// The engine reads the demo's own header for the engine version it needs,
 	/// so the replay's name is the only hint we have about which one to use.
+	///
+	/// With a game running, the replay starts beside it and the game keeps
+	/// what the runtime watches: its status, its overlay, its end.
 	async fn launch_replay(&mut self, dirs: DataDirs, path: String) -> Result<(), ClientError> {
-		if self.engine.is_some() {
-			return Err(ClientError::Engine("the engine is already running".into()));
-		}
 		let version = content::replays::engine_of(std::path::Path::new(&path)).unwrap_or_default();
 
 		// A replay of a modded game replays its mods, which is their code
@@ -2527,6 +2527,15 @@ impl Runtime {
 		} else {
 			LaunchHow::Open
 		};
+		// A sandboxed launch resets the directories a sandboxed game runs
+		// from, so beside a game only an open replay starts.
+		let beside = self.engine.is_some();
+		if beside && how != LaunchHow::Open {
+			return Err(ClientError::Refused(
+				"this replay runs in the sandbox, which the running game may be using; watch it once the game ends"
+					.into(),
+			));
+		}
 		let launched = launch::spawn(
 			&dirs,
 			&version,
@@ -2542,13 +2551,19 @@ impl Runtime {
 		)
 		.await
 		.map_err(ClientError::Engine)?;
-		self.started(launched, dirs.write);
+		if beside {
+			// Let go rather than waited on: it is open, so it runs on after
+			// its handle is dropped, and asks nothing of us when it ends.
+			tracing::info!(pid = ?launched.child.id(), "replay started beside the running game");
+			return Ok(());
+		}
+		self.started(launched, dirs.write, true);
 		Ok(())
 	}
 
 	/// Bookkeeping for an engine just started, and a word to the user when it
 	/// runs on a settings copy of ours rather than their own file.
-	fn started(&mut self, launched: launch::Launched, write: PathBuf) {
+	fn started(&mut self, launched: launch::Launched, write: PathBuf, replay: bool) {
 		let pid = launched.child.id();
 		self.engine = Some(match launched.child {
 			launch::Started::Child(child) => Engine::Started(Box::new(child)),
@@ -2560,6 +2575,7 @@ impl Runtime {
 			snapshot: launched.snapshot,
 			set,
 			home: launched.home,
+			replay,
 		});
 		if let Some(config) = launched.config {
 			self.batcher.push(Delta::Notice {
@@ -2571,7 +2587,29 @@ impl Runtime {
 				),
 			});
 		}
-		self.set_engine(EngineStatus::Running { pid });
+		self.set_engine(EngineStatus::Running { pid, replay });
+	}
+
+	/// Whether a game may start: nothing holds the engine slot, or an open
+	/// replay does, which can run on beside the game. A sandboxed one cannot:
+	/// a sandboxed launch resets the directories it runs from.
+	fn slot_free_for_game(&self) -> bool {
+		match &self.engine {
+			None => true,
+			Some(Engine::Started(_)) => self.engine_run.as_ref().is_some_and(|run| run.replay),
+			Some(_) => false,
+		}
+	}
+
+	/// Hands the slot to a game about to start: an open replay holding it is
+	/// let go to run on beside the game, as one started beside a game is.
+	fn make_way_for_game(&mut self) {
+		let Some(engine) = self.engine.take() else {
+			return;
+		};
+		self.engine_run = None;
+		tracing::info!(pid = ?engine.id(), "the replay goes on beside the game");
+		self.set_engine(EngineStatus::Idle);
 	}
 
 	/// Starts pr-downloader on whatever the room needs and this machine lacks.
@@ -3550,7 +3588,7 @@ impl Runtime {
 			Command::Launch { dirs, reply } => {
 				let result = if self.linked().is_empty() {
 					Err(ClientError::NotConnected)
-				} else if self.engine.is_some() {
+				} else if !self.slot_free_for_game() {
 					Err(ClientError::Engine("already running".into()))
 				} else if self.game.is_some() {
 					self.launch_engine(dirs).await
@@ -4419,7 +4457,7 @@ impl Runtime {
 						(just_started
 							&& self.auto_launch_always
 							&& self.content_ready
-							&& self.engine.is_none()
+							&& self.slot_free_for_game()
 							&& may_join)
 							.then(|| self.data_dirs())
 							.flatten()
@@ -4506,6 +4544,9 @@ impl Runtime {
 	}
 
 	async fn launch_engine(&mut self, dirs: DataDirs) -> Result<(), ClientError> {
+		if !self.slot_free_for_game() {
+			return Err(ClientError::Engine("already running".into()));
+		}
 		let Some(server) = self.room() else {
 			return Err(ClientError::NotConnected);
 		};
@@ -4658,6 +4699,7 @@ impl Runtime {
 		self.in_game_on = Some(server);
 		let mods = crate::mods::layout(&dirs.write);
 		let tried = how.clone();
+		self.make_way_for_game();
 		let launched = launch::spawn(
 			&dirs,
 			&engine_version,
@@ -4685,7 +4727,7 @@ impl Runtime {
 				return Err(self.offered(launch_failed(&game_is, &tried, reason)));
 			}
 		};
-		self.started(launched, dirs.write);
+		self.started(launched, dirs.write, false);
 		Ok(())
 	}
 
@@ -4859,7 +4901,10 @@ impl Runtime {
 			pid,
 			next_look: Instant::now(),
 		});
-		self.set_engine(EngineStatus::Running { pid: Some(pid) });
+		self.set_engine(EngineStatus::Running {
+			pid: Some(pid),
+			replay: false,
+		});
 		if let Some(on_adopt) = &self.on_adopt {
 			on_adopt(pid);
 		}
@@ -7507,6 +7552,138 @@ mod tests {
 		client.shutdown().await;
 	}
 
+	/// A runtime whose engine slot holds `engine`, playing a replay or not.
+	fn holding(engine: Engine, replay: bool) -> Runtime {
+		let (connector, _server) = in_memory();
+		let (_tx, rx) = mpsc::channel(1);
+		let mut runtime = Runtime::new(
+			rx,
+			ThrottlePolicy::default(),
+			Hardware::stub(),
+			connector,
+			Arc::new(latency::Unmeasured),
+			None,
+			Some(scratch()),
+			Arc::new(sandbox::Refuse {
+				reason: "no sandbox in this test".into(),
+			}),
+		);
+		runtime.engine = Some(engine);
+		runtime.engine_run = replay.then(|| EngineRun {
+			write: scratch().write,
+			snapshot: None,
+			set: None,
+			home: None,
+			replay: true,
+		});
+		runtime
+	}
+
+	/// A runtime with a game running, which the test's own process stands in
+	/// for.
+	fn in_game() -> Runtime {
+		holding(
+			Engine::Adopted {
+				pid: std::process::id(),
+				next_look: Instant::now(),
+			},
+			false,
+		)
+	}
+
+	/// A skirmish to start, which finds no engine on this machine.
+	fn skirmish() -> recoil::script::Skirmish {
+		recoil::script::Skirmish::free_for_all(
+			"Beyond All Reason test-1-abc",
+			"Plate",
+			"me",
+			recoil::script::StartPos::Fixed,
+			Vec::new(),
+		)
+	}
+
+	/// A replay of `script` in a fresh data directory's replays.
+	fn replay_of(script: &str) -> (tempfile::TempDir, String) {
+		let dir = tempfile::tempdir().unwrap();
+		let demos = dir.path().join("demos");
+		std::fs::create_dir_all(&demos).unwrap();
+		let replay = demos.join("2026-12-10_Plate_0.0.0.sdf");
+		std::fs::write(&replay, demo_with(script)).unwrap();
+		(dir, replay.to_string_lossy().into_owned())
+	}
+
+	/// A game running is no reason to turn a replay away: it goes on to its
+	/// launch, which here finds no engine.
+	#[tokio::test]
+	async fn a_replay_beside_a_running_game_goes_on_to_its_launch() {
+		let mut runtime = in_game();
+		let (dir, replay) = replay_of("[game]\n{\n}\n");
+		match runtime
+			.launch_replay(DataDirs::only(dir.path()), replay)
+			.await
+		{
+			Err(ClientError::Engine(reason)) => assert!(reason.contains("no engine"), "{reason}"),
+			other => panic!("{other:?}"),
+		}
+	}
+
+	/// A sandboxed launch resets the sandbox's directories, which a running
+	/// game may be playing from, so a replay that needs the sandbox waits.
+	#[tokio::test]
+	async fn a_sandboxed_replay_beside_a_running_game_is_refused() {
+		let mut runtime = in_game();
+		let (dir, replay) = replay_of("[game]\n{\n\tmutator0 = github-x-y-abc.sdd;\n}\n");
+		let result = runtime
+			.launch_replay(DataDirs::only(dir.path()), replay)
+			.await;
+		assert!(matches!(result, Err(ClientError::Refused(_))), "{result:?}");
+	}
+
+	/// An open replay in the slot runs on beside a game starting: the game
+	/// goes on to its launch, which here finds no engine, with the slot its own.
+	#[tokio::test]
+	async fn a_game_starts_with_an_open_replay_left_running_beside_it() {
+		// The test binary asked for a test it does not have: a real process,
+		// gone at once, which nothing here waits on.
+		let child = tokio::process::Command::new(std::env::current_exe().unwrap())
+			.args(["--exact", "no test has this name"])
+			.stdout(std::process::Stdio::null())
+			.stderr(std::process::Stdio::null())
+			.spawn()
+			.unwrap();
+		let mut runtime = holding(Engine::Started(Box::new(child)), true);
+		let dirs = scratch();
+		match runtime.start_skirmish(dirs, "0.0.0", &skirmish()).await {
+			Err(ClientError::Engine(reason)) => assert!(reason.contains("no engine"), "{reason}"),
+			other => panic!("{other:?}"),
+		}
+		assert!(runtime.engine.is_none(), "the replay was let go");
+		assert_eq!(runtime.engine_status, EngineStatus::Idle);
+	}
+
+	/// A sandboxed replay runs from the directories a sandboxed launch
+	/// resets, so a game waits for it rather than starting over it.
+	#[tokio::test]
+	async fn a_game_waits_for_a_sandboxed_replay() {
+		let (_exited, exit) = oneshot::channel();
+		let confined = sandbox::Confined::new(
+			99,
+			Box::new(Counting {
+				waiting: Arc::default(),
+				ended: Arc::default(),
+			}),
+		);
+		let mut runtime = holding(Engine::Confined(Arc::new(confined), exit), true);
+		let result = runtime
+			.start_skirmish(scratch(), "0.0.0", &skirmish())
+			.await;
+		assert!(
+			matches!(&result, Err(ClientError::Engine(reason)) if reason.contains("already running")),
+			"{result:?}"
+		);
+		assert!(runtime.engine.is_some(), "the replay keeps the slot");
+	}
+
 	#[tokio::test]
 	async fn hosting_a_modded_game_is_refused_in_this_version() {
 		let (connector, server) = in_memory();
@@ -8466,6 +8643,7 @@ mod tests {
 			snapshot: None,
 			set: Some((set.clone(), mods.clone())),
 			home: None,
+			replay: false,
 		};
 		let capture = capture_at_exit(&run, "2026-10-22T10:00:00Z")
 			.expect("a modded run keeps its settings")
@@ -8480,6 +8658,7 @@ mod tests {
 			snapshot: None,
 			set: None,
 			home: None,
+			replay: false,
 		};
 		assert!(capture_at_exit(&open, "2026-10-22T10:00:00Z").is_none());
 	}

@@ -622,8 +622,10 @@ fn minisign_text(encoded: &str) -> std::result::Result<String, String> {
 /// that went wrong (see `UpdateMemory::interval`). Quiet about being
 /// offline: an update is not something to be told about failing to look
 /// for. Not while a download still waits on disk: [`resume`] has just asked
-/// the manifest about it and had no answer.
+/// the manifest about it and had no answer. Not before the start's logins
+/// have lapsed either, so the restart it offers is not held back by them.
 pub async fn daily(handle: AppHandle) {
+	crate::autologin::lapsed(&handle).await;
 	let app = handle.state::<App>();
 	let staged = handle.state::<Staged>();
 	if staged.stored_version().is_some() {

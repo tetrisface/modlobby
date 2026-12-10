@@ -762,6 +762,9 @@ export function Room() {
 	 */
 	const loading = () => asked() || launching() || pressed() !== null
 
+	/** Our engine plays a game; a replay leaves the room's game to start. */
+	const playing = () => lobby.engine.state === 'running' && !lobby.engine.replay
+
 	/**
 	 * Escape goes back to the battle list, still in the room: the seat or the
 	 * place in the queue is kept, and joining another room there leaves this
@@ -786,7 +789,7 @@ export function Room() {
 	createEffect(() => {
 		const start = pressed()
 		if (start === null) return
-		const up = lobby.engine.state === 'running' && !launching()
+		const up = playing() && !launching()
 		const late = !launching() && now() - start.at >= LAUNCH_WAIT_MS
 		if (up || late || refusal() !== null) setPressed(null)
 	})
@@ -988,7 +991,7 @@ export function Room() {
 							<Welcome lines={welcome()} />
 						</Show>
 						<div class='card-actions'>
-							{/* While our own engine runs, the useful button is not another
+							{/* While our own game runs, the useful button is not another
                   launch — it is the way back to the game the lobby is
                   sitting on top of. Until it has a window there is nothing
                   to go back to, and the column waits. */}
@@ -998,7 +1001,7 @@ export function Room() {
 										{pressed()?.label ?? 'Loading the game'}
 									</button>
 								</Match>
-								<Match when={lobby.engine.state === 'running'}>
+								<Match when={playing()}>
 									<button
 										class='primary'
 										title={
@@ -1069,7 +1072,7 @@ export function Room() {
 							{/* Ending the game belongs beside leaving the room: one column
                   for every way out, rather than two corners of the window
                   offering much the same thing. */}
-							<Show when={lobby.engine.state === 'running' && !launching()}>
+							<Show when={playing() && !launching()}>
 								<GameActions />
 							</Show>
 						</div>
