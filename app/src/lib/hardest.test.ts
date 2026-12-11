@@ -19,6 +19,7 @@ import {
 	setupSummary,
 	tierHelp,
 	tierMark,
+	tweakLines,
 } from './hardest'
 import type { Row } from './pve'
 
@@ -232,24 +233,61 @@ describe('a clear’s setup', () => {
 		expect([line?.set, line?.note]).toEqual([false, '1000'])
 	})
 
+	test('a tweak takes a setting’s columns, and a cleared slot is left out', () => {
+		const tweaks: ClearSetup['tweaks'] = [
+			{ slot: 'tweakunits3', name: 'Boss no repair', bytes: 324 },
+			{ slot: 'tweakdefs5', name: null, bytes: 15047 },
+			// `0`, as SPADS clears a slot: the same as the empty default.
+			{ slot: 'tweakunits4', name: null, bytes: 2 },
+		]
+		const slots: ModOption[] = [
+			{ key: 'tweakunits3', name: 'Tweak Units 3', type: 'string', def: '' },
+		]
+		const lines = tweakLines({ ...setup([]), tweaks }, slots)
+		expect(
+			lines.map((line) => [line.name, line.tweak, line.size, line.note]),
+		).toEqual([
+			['Tweak Units 3', 'Boss no repair', '0.3 KB', '""'],
+			// A slot the game's table does not have keeps its key.
+			['tweakdefs5', null, '14.7 KB', '""'],
+		])
+		expect(setupSummary({ ...setup([]), tweaks }, 'Barbarian')).toBe(
+			'16 AIs · 70% bonus · 2 tweaks',
+		)
+		// Only cleared slots: no tweaks ran, which is not "custom tweaks".
+		expect(
+			setupSummary({ ...setup([]), tweaks: tweaks.slice(2) }, 'Barbarian'),
+		).toBe('16 AIs · 70% bonus')
+	})
+
 	test('the opponent goes first, then how many tweaks it ran', () => {
 		const tweak = { slot: 'tweakdefs', name: null, bytes: 10 }
-		expect(
-			setupSummary({
-				...setup([]),
-				tweaks: [tweak, { ...tweak, slot: 'tweakdefs1' }],
-			}),
-		).toBe('16 AIs · 70% bonus · 2 tweaks')
+		const tweaked = {
+			...setup([]),
+			tweaks: [tweak, { ...tweak, slot: 'tweakdefs1' }],
+		}
+		expect(setupSummary(tweaked, 'Barbarian')).toBe(
+			'16 AIs · 70% bonus · 2 tweaks',
+		)
+		// Raptors and Scavengers play as one side, however many AIs hold it.
+		expect(setupSummary({ ...tweaked, aiBonusPercent: null }, 'Raptors')).toBe(
+			'2 tweaks',
+		)
 		// A service from before tweaks were listed only says there were some.
-		expect(setupSummary(setup([]))).toBe('16 AIs · 70% bonus · custom tweaks')
+		expect(setupSummary(setup([]), 'Barbarian')).toBe(
+			'16 AIs · 70% bonus · custom tweaks',
+		)
 		expect(
-			setupSummary({
-				enemyAiCount: 1,
-				aiBonusPercent: null,
-				customTweaks: false,
-				settings: [],
-				tweaks: [],
-			}),
+			setupSummary(
+				{
+					enemyAiCount: 1,
+					aiBonusPercent: null,
+					customTweaks: false,
+					settings: [],
+					tweaks: [],
+				},
+				'Barbarian',
+			),
 		).toBe('1 AI')
 	})
 })

@@ -302,6 +302,8 @@ describe('hardest clears', () => {
 			tweaks: [
 				{ slot: 'tweakunits3', name: 'Boss no repair/assist/ca', bytes: 324 },
 				{ slot: 'tweakdefs5', name: null, bytes: 15047 },
+				// `0`, as SPADS clears a slot.
+				{ slot: 'tweakunits4', name: null, bytes: 2 },
 			],
 		}
 		const first = LISTS.lists[0]!
@@ -328,17 +330,42 @@ describe('hardest clears', () => {
 		await waitFor(() =>
 			expect(card()?.textContent).toContain('Starting energy'),
 		)
-		expect(card()?.textContent).toContain('1 AI · 2 tweaks')
+		// Against Raptors the AIs are not counted.
+		expect(card()?.querySelector('.occupants-head')?.textContent).toBe(
+			'2 tweaks',
+		)
 		// Default heads its column once, over the bare values.
 		const lines = card()?.querySelector('.clear-setup-lines')
 		expect(lines?.querySelector('.occupants-head')?.textContent).toBe('Default')
-		expect(lines?.textContent).toBe('DefaultStarting energy100001000')
-		// Every tweak, by name and size; one without a name still counts.
-		expect(card()?.textContent).toContain('Boss no repair/assist/ca')
-		expect(card()?.textContent).toContain('14.7 KB')
-		expect(card()?.textContent).toContain('tweakdefs5')
+		// Then every tweak in the same columns: the slot, the tweak, the slot's
+		// default. One without a name still counts; a cleared slot is its
+		// default, and is left out.
+		expect(lines?.textContent).toBe(
+			'DefaultStarting energy100001000' +
+				'TweaksDefault' +
+				'tweakunits3Boss no repair/assist/ca 0.3 KB""' +
+				'tweakdefs5unnamed 14.7 KB""',
+		)
 		fireEvent.mouseLeave(container.querySelector('table')!)
 		expect(card()).toBeNull()
+
+		// The tab picked, not the lobby's opponent: against the skirmish AIs
+		// they are counted.
+		click(container, 'Barbarian')
+		await waitFor(() =>
+			expect(invoke).toHaveBeenCalledWith('pve_hardest_clears', {
+				mode: 'Barbarian',
+			}),
+		)
+		await waitFor(() =>
+			expect(container.textContent).toContain('Mithril Mountain'),
+		)
+		fireEvent.mouseEnter(container.querySelector('tbody tr')!)
+		await waitFor(() =>
+			expect(card()?.querySelector('.occupants-head')?.textContent).toBe(
+				'1 AI · 2 tweaks',
+			),
+		)
 	})
 
 	test('Load offers a BAR lobby, a skirmish and a preset; outside a BAR lobby that one says why', async () => {

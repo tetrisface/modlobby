@@ -4,6 +4,7 @@ import type { EngineProgress } from '../ipc/bindings/EngineProgress'
 import type { FamilyClears } from '../ipc/bindings/FamilyClears'
 import type { ListedClear } from '../ipc/bindings/ListedClear'
 import type { ModOption } from '../ipc/bindings/ModOption'
+import type { SetupTweak } from '../ipc/bindings/SetupTweak'
 import type { Row } from './pve'
 import { label, sameValue, wordsFor } from './setup'
 import { type WatchStep, watchStep } from './watch'
@@ -171,20 +172,62 @@ export function setupLines(
 }
 
 /**
- * A listed clear's opponent and how many tweaks it ran: `16 AIs · 70% bonus
- * · 13 tweaks`. A service from before tweaks were listed only says there were
- * some.
+ * Whether a tweak slot holds a tweak. Base64 of even one byte pads to 4
+ * characters, so anything shorter is a cleared slot, as SPADS's `0`: the
+ * same as its empty default.
  */
-export function setupSummary(setup: ClearSetup): string {
-	const count = setup.enemyAiCount
+function holdsTweak(tweak: SetupTweak): boolean {
+	return tweak.bytes >= 4
+}
+
+/** One tweak of a listed clear, in a setting's columns, as its hover lists it. */
+export type TweakLine = {
+	/** The slot's name: `Tweak Units 3`. */
+	name: string
+	/** The tweak's own name, from its leading comment. */
+	tweak: string | null
+	size: string
+	/** The slot's default, `""` in every slot BAR has. */
+	note: string
+}
+
+/**
+ * A listed clear's tweaks as its settings are listed: the slot, the tweak in
+ * it, and the slot's default. A cleared slot equals that default and is left
+ * out.
+ */
+export function tweakLines(
+	setup: ClearSetup,
+	catalogue: readonly ModOption[],
+): TweakLine[] {
+	const options = new Map(catalogue.map((option) => [option.key, option]))
+	return setup.tweaks.filter(holdsTweak).map((tweak) => {
+		const option = options.get(tweak.slot)
+		return {
+			name: option ? label(option) : tweak.slot,
+			tweak: tweak.name,
+			size: `${(tweak.bytes / 1024).toFixed(1)} KB`,
+			note: '""',
+		}
+	})
+}
+
+/**
+ * A listed clear's opponent and how many tweaks it ran: `16 AIs · 70% bonus
+ * · 13 tweaks`. Against `mode`'s Raptors or Scavengers the AIs are not
+ * counted: they play as one side, however many hold it. A service from before
+ * tweaks were listed only says there were some.
+ */
+export function setupSummary(setup: ClearSetup, mode: string): string {
+	const count = mode === SKIRMISH ? setup.enemyAiCount : null
 	const bonus = setup.aiBonusPercent
-	const tweaks = setup.tweaks.length
+	const tweaks = setup.tweaks.filter(holdsTweak).length
 	return [
 		count === null ? null : `${count} ${count === 1 ? 'AI' : 'AIs'}`,
 		bonus === null ? null : `${Math.round(bonus)}% bonus`,
 		tweaks > 0
 			? `${tweaks} ${tweaks === 1 ? 'tweak' : 'tweaks'}`
-			: setup.customTweaks
+			: setup.customTweaks && setup.tweaks.length === 0
 				? 'custom tweaks'
 				: null,
 	]

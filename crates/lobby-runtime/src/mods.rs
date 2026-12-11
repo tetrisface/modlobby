@@ -83,7 +83,8 @@ pub fn adopt_builds(write: &Path, mods: &ModsLayout) -> io::Result<()> {
 }
 
 /// One real data root as a confined engine sees it: a directory of ours
-/// holding a link per content subdirectory the root has, and nothing else.
+/// holding a link per content subdirectory the root has, at the same path
+/// under it, and nothing else.
 /// The engine opens every directory it finds under a root and makes a
 /// fatal of one it cannot open; a view has none it cannot.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -110,22 +111,21 @@ pub fn views(mods: &ModsLayout, roots: impl IntoIterator<Item = PathBuf>) -> io:
 			continue;
 		}
 		seen.push(real.clone());
-		let subdirs: Vec<PathBuf> = CONTENT_SUBDIRS
+		let shown: Vec<(&str, PathBuf)> = CONTENT_SUBDIRS
 			.iter()
-			.map(|sub| real.join(sub))
-			.filter(|dir| dir.is_dir())
+			.map(|sub| (*sub, content_dir(&real, sub)))
+			.filter(|(_, target)| target.is_dir())
 			.collect();
-		if subdirs.is_empty() {
+		if shown.is_empty() {
 			continue;
 		}
 		let dir = mods.views.join(views.len().to_string());
-		std::fs::create_dir_all(&dir)?;
-		for target in &subdirs {
-			let name = target
-				.file_name()
-				.expect("a content subdirectory has a name");
-			show(&dir.join(name), target)?;
+		for (sub, target) in &shown {
+			let at = under(&dir, sub);
+			std::fs::create_dir_all(at.parent().expect("a view entry is under the view"))?;
+			show(&at, target)?;
 		}
+		let subdirs = shown.into_iter().map(|(_, target)| target).collect();
 		views.push(View { dir, subdirs });
 	}
 	Ok(views)
@@ -152,6 +152,22 @@ pub fn trusted_view(mods: &ModsLayout, builds: &[PathBuf]) -> io::Result<PathBuf
 		link(&games.join(name), build)?;
 	}
 	Ok(dir)
+}
+
+/// `root`'s content directory `sub`, at its target when the directory is
+/// itself a link: a grant stops at a link, so it belongs on the directory.
+fn content_dir(root: &Path, sub: &str) -> PathBuf {
+	let dir = under(root, sub);
+	match std::fs::read_link(&dir) {
+		Ok(target) => folded(&dir.parent().unwrap_or(root).join(target)),
+		Err(_) => dir,
+	}
+}
+
+/// `sub`, spelled with `/`, under `dir` with the platform's separators.
+fn under(dir: &Path, sub: &str) -> PathBuf {
+	sub.split('/')
+		.fold(dir.to_path_buf(), |path, part| path.join(part))
 }
 
 /// One entry of a real content directory: itself, or a link and where it
@@ -736,6 +752,57 @@ mod tests {
 			policy.roots[0].subdirs,
 			vec![data.join("games"), data.join("pool")]
 		);
+	}
+
+	/// Players keep widgets in the install they started with, the BAR
+	/// launcher's above all: a view shows them, and nothing else of `LuaUI`.
+	#[test]
+	fn a_view_shows_the_roots_widgets_and_nothing_else_of_luaui() {
+		let dir = tempfile::tempdir().unwrap();
+		let data = dir.path().join("install").join("data");
+		touch(&data.join("LuaUI").join("Widgets").join("w.lua"));
+		touch(&data.join("LuaUI").join("Config").join("BYAR.lua"));
+		let mods = layout(&dir.path().join("own").join("data"));
+		let views = views(&mods, [data.clone()]).unwrap();
+		let shown = views[0].dir.join("LuaUI");
+		assert!(shown.join("Widgets").join("w.lua").is_file());
+		assert!(
+			!shown.join("Config").exists(),
+			"BYAR.lua holds chat history"
+		);
+		assert_eq!(views[0].subdirs, vec![data.join("LuaUI").join("Widgets")]);
+	}
+
+	/// A widgets folder that is itself a link -- to a checkout, by a
+	/// relative path -- is shown and granted at its target: a grant stops at
+	/// a link.
+	#[cfg(windows)]
+	#[test]
+	fn a_linked_widgets_folder_is_viewed_at_its_target() {
+		let dir = tempfile::tempdir().unwrap();
+		let data = dir.path().join("install").join("data");
+		let checkout = dir.path().join("checkout").join("Widgets");
+		touch(&checkout.join("w.lua"));
+		std::fs::create_dir_all(data.join("LuaUI")).unwrap();
+		// Three up from `LuaUI`: data, install, then the temp dir.
+		if let Err(err) = std::os::windows::fs::symlink_dir(
+			"..\\..\\..\\checkout\\Widgets",
+			data.join("LuaUI").join("Widgets"),
+		) {
+			eprintln!("skipped: a symbolic link needs Developer Mode or admin here: {err}");
+			return;
+		}
+		let mods = layout(&dir.path().join("own").join("deeper").join("data"));
+		let views = views(&mods, [data.clone()]).unwrap();
+		assert!(
+			views[0]
+				.dir
+				.join("LuaUI")
+				.join("Widgets")
+				.join("w.lua")
+				.is_file()
+		);
+		assert_eq!(views[0].subdirs, vec![checkout]);
 	}
 
 	#[test]

@@ -4,9 +4,17 @@ use std::ffi::OsString;
 use std::path::PathBuf;
 
 /// The subdirectories of a data root that hold game content and nothing
-/// personal. The root itself holds the player's settings, configs and logs,
-/// which stay unreadable.
-pub const CONTENT_SUBDIRS: &[&str] = &["games", "maps", "packages", "pool", "rapid"];
+/// personal, and the player's widgets, which a game loads from every root.
+/// The root itself holds the player's settings, configs and logs, which stay
+/// unreadable. Nested ones are spelled with `/`.
+pub const CONTENT_SUBDIRS: &[&str] = &[
+	"games",
+	"maps",
+	"packages",
+	"pool",
+	"rapid",
+	"LuaUI/Widgets",
+];
 
 /// The platforms a boundary is built for. A report is judged by the rules of
 /// the platform it came from: a file hidden by a mount namespace is proof on

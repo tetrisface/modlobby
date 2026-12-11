@@ -5036,19 +5036,19 @@ input[type='checkbox'].v-edit {
 }
 
 /* A listed clear's setup: a line per setting, its name, value and how it
-   stands to the defaults. One grid, so the columns line up across lines; a
-   long value or note wraps rather than squeezing the names out. Above the
-   sheet it is drawn from, as the load menu is. */
+   stands to the defaults. One grid, so the columns line up across lines; as
+   wide as its longest line, so none breaks until the window is too narrow.
+   Above the sheet it is drawn from, as the load menu is. */
 .occupants.clear-setup {
-	/* `WIDTH` in ClearSetupCard.tsx. */
-	width: 24rem;
+	width: max-content;
+	max-width: calc(100vw - 2rem);
 	max-height: calc(100vh - 2rem);
 	z-index: 70;
 }
 
 .clear-setup-lines {
 	display: grid;
-	grid-template-columns: minmax(0, 5fr) minmax(0, 3fr) minmax(0, 4fr);
+	grid-template-columns: repeat(3, auto);
 	gap: 0.125rem 0.625rem;
 	font-size: 0.75rem;
 	line-height: 1.0625rem;
@@ -5057,6 +5057,21 @@ input[type='checkbox'].v-edit {
 
 .clear-setup-lines > div {
 	display: contents;
+}
+
+/* The tweaks' heading, apart from the settings above it. */
+.clear-setup-lines > * + .occupants-head > span {
+	padding-top: 0.375rem;
+}
+
+/* A tweak slot's default is `""` in every slot BAR has, so it is not drawn:
+   the tweak takes its column. */
+.clear-setup-tweak > :nth-child(2) {
+	grid-column: span 2;
+}
+
+.clear-setup-tweak > :last-child {
+	display: none;
 }
 
 .occupants-running {

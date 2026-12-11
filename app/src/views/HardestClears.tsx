@@ -500,6 +500,7 @@ export function HardestClears(props: {
 					<ClearSetupCard
 						setup={held().setup}
 						catalogue={catalogue() ?? []}
+						mode={mode()}
 						top={held().top}
 						x={held().x}
 					/>
