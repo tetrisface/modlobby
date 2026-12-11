@@ -30,13 +30,17 @@ export function progressShare(progress: FamilyProgress): number | null {
 	return Math.min(99, Math.floor((100 * progress.games) / progress.needed))
 }
 
-/** When the count arrives at the recent pace: a month, a year away, or no telling. */
+/**
+ * When the count arrives at the recent pace, as a month; '' when that is not
+ * clear. The service sends a day only when its pace makes the month clear, and
+ * a day past a year (from a service before that rule) is no forecast either:
+ * no date reads better than a guessed one.
+ */
 export function arrivalText(progress: FamilyProgress): string {
 	const at = day(progress.expectedDay)
-	if (Number.isNaN(at)) return 'with too few games lately to tell when'
+	if (Number.isNaN(at)) return ''
 	const from = day(progress.asOf)
-	if (!Number.isNaN(from) && at - from > YEAR_MS)
-		return 'more than a year away at the current pace'
+	if (!Number.isNaN(from) && at - from > YEAR_MS) return ''
 	return `about ${MONTH.format(at)} at the current pace`
 }
 
@@ -44,7 +48,9 @@ export function arrivalText(progress: FamilyProgress): string {
 export function progressClause(progress: FamilyProgress): string {
 	const share = progressShare(progress)
 	if (progress.games == null || !progress.needed || share == null) return ''
-	return `${COUNT.format(progress.games)} of the ${COUNT.format(progress.needed)} games it needs (${share}%), ${arrivalText(progress)}`
+	const arrival = arrivalText(progress)
+	const count = `${COUNT.format(progress.games)} of the ${COUNT.format(progress.needed)} games it needs (${share}%)`
+	return arrival ? `${count}, ${arrival}` : count
 }
 
 /** One sentence on where the AI stands; '' for one that has a win chance. */
@@ -71,7 +77,7 @@ export function progressHelp(progress: FamilyProgress): string {
 		case 'tracking':
 			return `Once ${progress.family} has ${needed}games against it alone, the service tracks it as an AI of its own: figures for its exact settings and everyone’s records against it. A win chance needs more games after that.`
 		case 'collecting':
-			return `At ${needed}games the service tests a win chance for ${progress.family} on its newest games, and serves it only if it beats a plain guess: reaching the count earns a test, not a number. The date assumes the last four weeks’ pace holds.`
+			return `At ${needed}games the service tests a win chance for ${progress.family} on its newest games, and serves it only if it beats a plain guess: reaching the count earns a test, not a number. A date is given only when the last four weeks’ pace makes it clear, and assumes that pace holds.`
 		case 'not_passed':
 			return `The service tests ${progress.family}’s win chance again with every release, as more games come in.`
 		default:

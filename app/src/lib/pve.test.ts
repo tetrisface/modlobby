@@ -476,13 +476,13 @@ describe('pve view logic', () => {
 			declinedText(
 				counted({
 					stage: 'tracking',
-					games: 163,
-					needed: 500,
+					games: 16,
+					needed: 50,
 					expectedDay: null,
 				}),
 			),
 		).toMatch(
-			/^No win chance or challenge: the service does not track Apex yet \(163 of the 500 games it needs \(32%\), with too few games lately to tell when\)\./,
+			/^No win chance or challenge: the service does not track Apex yet \(16 of the 50 games it needs \(32%\)\)\./,
 		)
 		expect(declinedText(counted({ stage: 'not_passed' }))).toMatch(
 			/^No win chance or challenge: the model for Apex did not pass the service’s accuracy test this release\./,

@@ -99,7 +99,7 @@ describe('the lobby’s own list', () => {
 		]
 
 		expect(
-			lobbyClears(rows).map((held) => [
+			lobbyClears(rows, 'Barbarian', 'BARb').map((held) => [
 				held.rank,
 				held.gameId,
 				held.challenge,
@@ -110,6 +110,50 @@ describe('the lobby’s own list', () => {
 			[2, SHARED, 32.6, ['tetrisface', 'other']],
 			[3, THIRD, 30, ['other']],
 		])
+	})
+})
+
+describe('the family a lobby row names', () => {
+	const SMRT_GAME = '4d1c0b2a9e8f7d6c5b4a39281706f5e4'
+	// As the service sends them: the BARb game unnamed, the SMRTBARb one named.
+	const rows = [
+		row('tetrisface', [
+			clear(GAME, 20),
+			{ ...clear(SMRT_GAME, 19), aiFamily: 'SMRTBARb' },
+		]),
+	]
+	const named = (mode: string, family: string) =>
+		Object.fromEntries(
+			lobbyClears(rows, mode, family).map((held) => [
+				held.gameId,
+				held.aiFamily,
+			]),
+		)
+
+	test('a SMRTBARb lobby names the BARb games among its players’ clears', () => {
+		// The service leaves BARb, the mode's own, unnamed (2026-12-10: a BARb
+		// clear read as SMRTBARb under the SMRTBARb tab).
+		expect(named('Barbarian', 'SMRTBARb')).toEqual({
+			[GAME]: 'BARb',
+			[SMRT_GAME]: null,
+		})
+	})
+
+	test('a BARb lobby names the other families and not its own', () => {
+		expect(named('Barbarian', 'BARb')).toEqual({
+			[GAME]: null,
+			[SMRT_GAME]: 'SMRTBARb',
+		})
+	})
+
+	test('a scenario lobby names nothing: its clears are all its own', () => {
+		expect(
+			lobbyClears(
+				[row('tetrisface', [clear(GAME, 20)])],
+				'Raptors',
+				'RaptorsAI',
+			).map((held) => held.aiFamily),
+		).toEqual([null])
 	})
 })
 
