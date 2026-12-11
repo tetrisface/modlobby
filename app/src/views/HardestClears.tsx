@@ -123,7 +123,10 @@ export function HardestClears(props: {
 	const list = createMemo(
 		() => lists().find((held) => held.key === chosen()) ?? lists()[0],
 	)
-	const ours = createMemo(() => lobbyClears(props.rows))
+	// Rows are tagged against the lobby's own opponent, not the mode's usual one.
+	const ours = createMemo(() =>
+		lobbyClears(props.rows, props.mode, props.family ?? ownFamily(props.mode)),
+	)
 	/** The years' lists, newest first: those past the row's room fold into one menu. */
 	const years = () =>
 		lists().filter((held) => held.key !== MONTH && held.key !== RECENT)

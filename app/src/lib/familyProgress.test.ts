@@ -29,18 +29,22 @@ describe('how far an AI is from a win chance', () => {
 		expect(progressShare(progress({ needed: null }))).toBeNull()
 	})
 
-	test('when it arrives: a month, a year away, or no telling', () => {
+	test('when it arrives: a month, or nothing when that is not clear', () => {
 		expect(arrivalText(progress())).toBe(
 			'about January 2027 at the current pace',
 		)
-		expect(arrivalText(progress({ expectedDay: '2059-04-26' }))).toBe(
-			'more than a year away at the current pace',
+		// A year out is no forecast, and the service sends no day it is unsure of.
+		expect(arrivalText(progress({ expectedDay: '2059-04-26' }))).toBe('')
+		expect(arrivalText(progress({ expectedDay: null }))).toBe('')
+		expect(arrivalText(progress({ expectedDay: 'soon' }))).toBe('')
+	})
+
+	test('without a clear date the count stands alone', () => {
+		expect(progressClause(progress({ expectedDay: null }))).toBe(
+			'760 of the 1,498 games it needs (50%)',
 		)
-		expect(arrivalText(progress({ expectedDay: null }))).toBe(
-			'with too few games lately to tell when',
-		)
-		expect(arrivalText(progress({ expectedDay: 'soon' }))).toBe(
-			'with too few games lately to tell when',
+		expect(progressText(progress({ expectedDay: '2059-04-26' }))).toBe(
+			'No win chance for Apex yet: 760 of the 1,498 games it needs (50%).',
 		)
 	})
 
@@ -51,15 +55,13 @@ describe('how far an AI is from a win chance', () => {
 		expect(
 			progressText(
 				progress({
-					family: 'ReaperAI',
+					family: 'Sweet',
 					stage: 'tracking',
-					games: 163,
-					needed: 500,
+					games: 42,
+					needed: 50,
 				}),
 			),
-		).toMatch(
-			/^ReaperAI is not tracked as an AI of its own yet: 163 of the 500/,
-		)
+		).toMatch(/^Sweet is not tracked as an AI of its own yet: 42 of the 50/)
 		expect(progressText(progress({ stage: 'not_passed' }))).toBe(
 			'Apex has the games, but its win chance did not pass the service’s accuracy test this release.',
 		)
@@ -72,9 +74,9 @@ describe('how far an AI is from a win chance', () => {
 
 	test('the help says a count earns a test, not a number', () => {
 		expect(progressHelp(progress())).toContain('a test, not a number')
-		expect(
-			progressHelp(progress({ stage: 'tracking', needed: 500 })),
-		).toContain('Once Apex has 500 games')
+		expect(progressHelp(progress({ stage: 'tracking', needed: 50 }))).toContain(
+			'Once Apex has 50 games',
+		)
 		expect(progressHelp(progress({ stage: 'scored' }))).toBe('')
 	})
 })
