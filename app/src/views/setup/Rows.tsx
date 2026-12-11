@@ -10,6 +10,7 @@ import {
 	defaultText,
 	defaultWords,
 	displayText,
+	inRange,
 	isOn,
 	notInForce,
 	resetValue,
@@ -354,6 +355,9 @@ function Control(props: { row: Row; set?: Put }) {
 							field.value = value()
 							return
 						}
+						// Written back by hand: a value the room already holds sends
+						// nothing, so nothing would redraw the field.
+						field.value = inRange(option(), field.value)
 						set(
 							field.value ||
 								resetValue(option(), !props.set && room.caps.spads),

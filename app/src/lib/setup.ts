@@ -701,6 +701,20 @@ export function resetValue(option: ModOption, host: boolean): string {
 	return option.type === 'string' && !host ? '' : '0'
 }
 
+/**
+ * A number held to the option's range, at the nearer end when past it, since
+ * the host refuses what is outside. Within it, the text stays as typed.
+ */
+export function inRange(option: ModOption, text: string): string {
+	if (text === '') return text
+	const value = Number(text)
+	const low = option.min ?? -Infinity
+	const high = option.max ?? Infinity
+	if (value < low) return String(low)
+	if (value > high) return String(high)
+	return text
+}
+
 /** The newest thing the lobby has seen happen to this option, if anything. */
 export function latestChange(
 	history: readonly OptionChangeView[],

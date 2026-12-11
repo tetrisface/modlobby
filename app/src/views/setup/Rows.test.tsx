@@ -231,6 +231,17 @@ describe('a number being edited', () => {
 		expect(field.value).toBe('10000')
 	})
 
+	test('past its range is held to the nearer end, in the field and in what it sends', () => {
+		const { calls, row } = draw([rowOf(MAX_UNITS, '32000')])
+		const field = input(row('maxunits'))
+		fireEvent.change(field, { target: { value: '99999' } })
+		expect(calls).toEqual([])
+		expect(field.value).toBe('32000')
+		fireEvent.change(field, { target: { value: '100' } })
+		expect(calls).toEqual([['setOption', ['maxunits', '500']]])
+		expect(field.value).toBe('500')
+	})
+
 	test('left empty goes back to that default rather than sending nothing', () => {
 		const { calls, row } = draw([rowOf(MAX_UNITS, '10000')])
 		fireEvent.change(input(row('maxunits')), { target: { value: '' } })
