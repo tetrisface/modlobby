@@ -34,6 +34,28 @@ export type Pick = {
 	key?: string
 	/** Where it stands with you, for one loaded by the room. */
 	standing?: StandingView
+	/** The programs and archives its build left out, for one loaded by the room. */
+	leftOut?: readonly string[]
+}
+
+/**
+ * What a loaded mod's row says under its name about the files its build left
+ * out, with all of them in its tooltip; nothing for one that left none.
+ */
+export function leftOutNote(pick: Pick): { text: string; tip: string } | null {
+	const files = pick.leftOut ?? []
+	if (files.length === 0) return null
+	const named =
+		files.length <= 3
+			? files.join(', ')
+			: `${files.slice(0, 2).join(', ')} and ${files.length - 2} more`
+	return {
+		text: `left out ${named}`,
+		tip: [
+			'Programs and archives: the game never loads them, so modlobby does not unpack them',
+			...files,
+		].join('\n'),
+	}
 }
 
 /**
@@ -108,6 +130,7 @@ export function picksOf(
 		description: mutator.description,
 		key: mutator.key,
 		standing: mutator.standing,
+		leftOut: mutator.leftOut,
 	}))
 }
 
@@ -227,6 +250,7 @@ export function editPick(pick: Pick, text: string): Pick | null {
 		description: same ? pick.description : null,
 		key: same ? pick.key : undefined,
 		standing: same ? pick.standing : undefined,
+		leftOut: same ? pick.leftOut : undefined,
 	}
 }
 

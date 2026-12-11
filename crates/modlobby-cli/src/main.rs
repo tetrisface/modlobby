@@ -177,6 +177,7 @@ async fn main() -> anyhow::Result<()> {
 				None,
 				&games,
 				&content::git::Budget::default(),
+				content::git::program_or_archive,
 				|_, _| {},
 			)
 			.await

@@ -38,6 +38,48 @@ const MOST_TEXT: u64 = 256 << 20;
 /// The most a `.gitattributes` may be, since it is held whole to parse.
 const MOST_ATTRIBUTES: u64 = 1 << 20;
 
+/// What a mod's build leaves out, by the file's last extension: programs
+/// and archives. People cannot read them on GitHub and the engine never
+/// loads them -- it skips an archive inside a directory archive -- and an
+/// archive would hide whatever it holds from this very list. Scripts stay:
+/// they are a repository's tooling, and anyone can read them.
+const PROGRAMS_AND_ARCHIVES: &[&str] = &[
+	"exe", "com", "scr", "pif", "msi", "msix", "appx", "dll", "sys", "cpl", "ocx", "lnk", "so",
+	"dylib", "jar", "apk", "deb", "rpm", "dmg", "pkg", "appimage", "zip", "7z", "rar", "sdz",
+	"sd7", "tar", "gz", "tgz", "bz2", "xz", "zst", "cab", "iso", "img", "vhd", "vhdx",
+];
+
+/// Whether `path`, as a tree names it, is a program or an archive: what a
+/// mod's build leaves out. A name says what a file is, not what it holds;
+/// the sandbox is what holds a renamed one.
+pub fn program_or_archive(path: &str) -> bool {
+	let name = path.rsplit('/').next().unwrap_or(path);
+	name.rsplit_once('.').is_some_and(|(_, extension)| {
+		PROGRAMS_AND_ARCHIVES
+			.iter()
+			.any(|left| extension.eq_ignore_ascii_case(left))
+	})
+}
+
+/// Appended to a build's file name, where what it left out is recorded:
+/// beside it, since the build holds only what its tree had for the engine.
+pub const LEFT_OUT_RECORD: &str = ".left-out.json";
+
+fn left_out_record(build: &Path) -> PathBuf {
+	let mut name = build.file_name().unwrap_or_default().to_os_string();
+	name.push(LEFT_OUT_RECORD);
+	build.with_file_name(name)
+}
+
+/// What `build` was built without, as its tree names the files; nothing for
+/// a build that left nothing out.
+pub fn left_out(build: &Path) -> Vec<String> {
+	std::fs::read_to_string(left_out_record(build))
+		.ok()
+		.and_then(|text| serde_json::from_str(&text).ok())
+		.unwrap_or_default()
+}
+
 /// Set when the build that asked for an unpack is gone -- its download
 /// stopped, its future dropped -- so the unpack, which runs off the async
 /// threads and cannot be dropped with it, stops at its next entry.
@@ -489,12 +531,26 @@ struct TreeEntry {
 pub struct Listed {
 	blobs: BTreeSet<String>,
 	pins: HashMap<String, String>,
+	/// Blobs the tree names that the build leaves out.
+	left_out: BTreeSet<String>,
 }
 
 impl Listed {
 	/// The submodules' directories, case-folded: each its own checkout's.
 	fn pinned_dirs(&self) -> HashSet<String> {
 		self.pins.keys().map(|path| path.to_lowercase()).collect()
+	}
+
+	/// The listing with the blobs `leave_out` names moved out of the build.
+	fn leaving_out(mut self, leave_out: fn(&str) -> bool) -> Self {
+		let (left_out, blobs) = std::mem::take(&mut self.blobs)
+			.into_iter()
+			.partition(|path| leave_out(path));
+		Self {
+			blobs,
+			left_out,
+			..self
+		}
 	}
 }
 
@@ -534,7 +590,11 @@ fn listed(tree: &Tree) -> Result<Listed, String> {
 			blobs.insert(entry.path.clone());
 		}
 	}
-	Ok(Listed { blobs, pins })
+	Ok(Listed {
+		blobs,
+		pins,
+		left_out: BTreeSet::new(),
+	})
 }
 
 /// Removes every file under `into` that the tree does not name, and every
@@ -653,6 +713,8 @@ pub async fn build(
 		Some((placeholder, version)),
 		games,
 		&Budget::default(),
+		// A game is held to the room's checksum, so it is built whole.
+		|_| false,
 		report,
 	)
 	.await
@@ -862,8 +924,9 @@ pub async fn commit_of(
 /// Builds `repo` at `sha`, a whole commit hash, into a `.sdd` under `games`:
 /// the commit's tree as committed and its submodules -- and theirs -- at the
 /// commits they pin, with `stamp`'s version written over its placeholder
-/// where there is one. What a mutator's host pins is built this way, as it
-/// stands. Where the build is.
+/// where there is one, and without the files `leave_out` names, which
+/// [`left_out`] tells afterwards. What a mutator's host pins is built this
+/// way, as it stands. Where the build is.
 #[allow(clippy::too_many_arguments)]
 pub async fn build_commit(
 	http: &reqwest::Client,
@@ -873,6 +936,7 @@ pub async fn build_commit(
 	stamp: Option<(&str, &str)>,
 	games: &Path,
 	budget: &Budget,
+	leave_out: fn(&str) -> bool,
 	mut report: impl FnMut(u64, u64),
 ) -> Result<PathBuf, String> {
 	let failed = |reason: String| format!("git {repo}: {reason}");
@@ -887,16 +951,24 @@ pub async fn build_commit(
 	std::fs::create_dir_all(&staging).map_err(|err| failed(err.to_string()))?;
 
 	let mut spent = Spent::default();
-	let mut pending = vec![(repo.to_owned(), sha.to_owned(), staging.clone(), 0_u8)];
+	let mut left_out = Vec::new();
+	// Each checkout with where it is in the build, as a tree path.
+	let mut pending = vec![(
+		repo.to_owned(),
+		sha.to_owned(),
+		staging.clone(),
+		String::new(),
+		0_u8,
+	)];
 	let built = async {
-		while let Some((at_repo, sha, into, depth)) = pending.pop() {
+		while let Some((at_repo, sha, into, prefix, depth)) = pending.pop() {
 			if depth > budget.depth {
 				return Err(failed(format!(
 					"{at_repo} nests submodules deeper than {}",
 					budget.depth
 				)));
 			}
-			let pinned = checkout(
+			let listed = checkout(
 				http,
 				api,
 				&at_repo,
@@ -904,18 +976,26 @@ pub async fn build_commit(
 				&into,
 				games,
 				budget,
+				leave_out,
 				&mut spent,
 				&mut report,
 			)
 			.await
 			.map_err(|err| failed(format!("{at_repo} at {}: {err}", &sha[..sha.len().min(7)])))?;
+			left_out.extend(listed.left_out.iter().map(|path| format!("{prefix}{path}")));
 			for (at, sub) in submodules(&into, &at_repo) {
-				let Some(sub_sha) = pinned.get(&at) else {
+				let Some(sub_sha) = listed.pins.get(&at) else {
 					return Err(failed(format!(
 						"{at_repo} names a submodule at {at} and pins nothing there"
 					)));
 				};
-				pending.push((sub, sub_sha.clone(), into.join(&at), depth + 1));
+				pending.push((
+					sub,
+					sub_sha.clone(),
+					into.join(&at),
+					format!("{prefix}{at}/"),
+					depth + 1,
+				));
 			}
 		}
 		if let Some((placeholder, version)) = stamp {
@@ -932,6 +1012,16 @@ pub async fn build_commit(
 	}
 	let built = games.join(&name);
 	let _ = std::fs::remove_dir_all(&built);
+	// Recorded before the build is in place, so no build is without its
+	// record; one whose build never lands goes in the sweep.
+	let record = left_out_record(&built);
+	if left_out.is_empty() {
+		let _ = std::fs::remove_file(&record);
+	} else {
+		left_out.sort();
+		let text = serde_json::to_string(&left_out).map_err(|err| failed(err.to_string()))?;
+		std::fs::write(&record, text).map_err(|err| failed(err.to_string()))?;
+	}
 	std::fs::rename(&staging, &built).map_err(|err| failed(err.to_string()))?;
 	Ok(built)
 }
@@ -941,8 +1031,8 @@ pub async fn build_commit(
 /// then GitHub's archive of it unpacked against that tree, and every file
 /// proved against the blob the commit names. What `git archive` left out
 /// (`export-ignore`) or wrote otherwise (`export-subst`, line ends the root
-/// `.gitattributes` does not explain) is fetched as committed. The
-/// submodules it pins, by path.
+/// `.gitattributes` does not explain) is fetched as committed. What
+/// `leave_out` names is neither unpacked nor fetched. Its tree, as built.
 ///
 /// ponytail: files fetched one at a time; a repository whose archive differs
 /// from its tree in thousands of files builds slowly.
@@ -955,9 +1045,10 @@ async fn checkout(
 	into: &Path,
 	games: &Path,
 	budget: &Budget,
+	leave_out: fn(&str) -> bool,
 	spent: &mut Spent,
 	report: &mut impl FnMut(u64, u64),
-) -> Result<HashMap<String, String>, String> {
+) -> Result<Listed, String> {
 	spent.spend_checkout(budget, repo)?;
 	let tree: Tree = api
 		.json(
@@ -969,7 +1060,7 @@ async fn checkout(
 	if tree.truncated {
 		return Err("the tree is too large to list whole, so its files cannot be proved".into());
 	}
-	let listed = listed(&tree)?;
+	let listed = listed(&tree)?.leaving_out(leave_out);
 	spent.spend_files(
 		u32::try_from(listed.blobs.len()).unwrap_or(u32::MAX),
 		budget,
@@ -1018,10 +1109,14 @@ async fn checkout(
 	};
 	let _ = std::fs::remove_file(&zipball);
 	unpacked?;
-	for entry in &tree.tree {
-		if entry.kind == "blob" {
-			prove(http, api, repo, sha, into, entry, budget, spent).await?;
-		}
+	// Only what the build holds: one left out is missing, and would be
+	// fetched raw.
+	for entry in tree
+		.tree
+		.iter()
+		.filter(|entry| listed.blobs.contains(&entry.path))
+	{
+		prove(http, api, repo, sha, into, entry, budget, spent).await?;
 	}
 	// What the archive held that the tree does not name goes: the build is
 	// the tree, nothing else.
@@ -1035,7 +1130,7 @@ async fn checkout(
 		);
 	}
 	matches_tree(into, &listed)?;
-	Ok(listed.pins)
+	Ok(listed)
 }
 
 /// A file as committed: kept when its blob hash is the tree's, else fetched
@@ -1785,6 +1880,7 @@ mod tests {
 			None,
 			&games,
 			&budget,
+			|_| false,
 			|_, _| {},
 		)
 		.await
@@ -1855,6 +1951,7 @@ mod tests {
 			None,
 			&games,
 			&budget,
+			|_| false,
 			|_, _| {},
 		)
 		.await
@@ -1957,12 +2054,80 @@ mod tests {
 			None,
 			&games,
 			&budget,
+			|_| false,
 			|_, _| {},
 		)
 		.await
 		.unwrap_err();
 		assert!(err.contains("bytes"), "{err}");
 		assert!(!staging_left(&games));
+	}
+
+	/// A mod's build holds no program or archive, its submodules' included,
+	/// and says which it left out; a build of the same name that leaves
+	/// nothing out, a game's, holds them and says nothing.
+	#[tokio::test]
+	async fn a_mod_is_built_without_programs_and_archives() {
+		let dir = tempfile::tempdir().unwrap();
+		let games = dir.path().join("games");
+		std::fs::create_dir(&games).unwrap();
+		let server = MockServer::start().await;
+		let modules: &[u8] = b"[submodule \"lib\"]\n\tpath = lib\n\turl = ../lib.git\n";
+		repo_at(
+			&server,
+			"dev/Mod",
+			BUILD_SHA,
+			&[
+				(".gitmodules", modules),
+				("modinfo.lua", b"name = 'Mod'\n"),
+				("tools/Setup.EXE", b"MZ"),
+				("tools/build.bat", b"@echo off\n"),
+				("assets.zip", b"PK"),
+			],
+			&[("lib", LIB_SHA)],
+		)
+		.await;
+		repo_at(
+			&server,
+			"dev/lib",
+			LIB_SHA,
+			&[("x.lua", b"return 1\n"), ("bin/helper.dll", b"MZ")],
+			&[],
+		)
+		.await;
+		let build = |leave_out: fn(&str) -> bool| {
+			let (server, games) = (&server, &games);
+			async move {
+				build_commit(
+					&client(),
+					&Api::at(&server.uri()),
+					"dev/Mod",
+					BUILD_SHA,
+					None,
+					games,
+					&Budget::default(),
+					leave_out,
+					|_, _| {},
+				)
+				.await
+				.unwrap()
+			}
+		};
+
+		let built = build(program_or_archive).await;
+		assert_eq!(
+			left_out(&built),
+			["assets.zip", "lib/bin/helper.dll", "tools/Setup.EXE"]
+		);
+		for gone in ["tools/Setup.EXE", "assets.zip", "lib/bin/helper.dll"] {
+			assert!(!built.join(gone).exists(), "{gone} was built");
+		}
+		assert!(built.join("tools/build.bat").exists());
+		assert!(built.join("lib/x.lua").exists());
+
+		let built = build(|_| false).await;
+		assert!(left_out(&built).is_empty());
+		assert!(built.join("assets.zip").exists());
 	}
 
 	// ------------------------------------------------------ the tree rules
@@ -2015,6 +2180,7 @@ mod tests {
 			None,
 			&games,
 			&Budget::default(),
+			|_| false,
 			|_, _| {},
 		)
 		.await
@@ -2088,6 +2254,7 @@ mod tests {
 			None,
 			&games,
 			&Budget::default(),
+			|_| false,
 			|_, _| {},
 		)
 		.await
@@ -2297,6 +2464,7 @@ mod tests {
 			None,
 			&games,
 			&budget,
+			|_| false,
 			|_, _| {},
 		)
 		.await
@@ -2340,6 +2508,7 @@ mod tests {
 			None,
 			&games,
 			&budget,
+			|_| false,
 			|_, _| {},
 		)
 		.await

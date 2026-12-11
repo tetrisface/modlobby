@@ -41,6 +41,7 @@ const sphere: MutatorView = {
 	source: SPHERE,
 	date: null,
 	key: SPHERE,
+	leftOut: [],
 	standing: { kind: 'trusted', sandboxed: true },
 }
 
@@ -145,6 +146,21 @@ describe('the mods pane', () => {
 		expect(rows()[0]?.row.querySelector('.mod-problem')?.textContent).toBe(
 			'A repository you have not allowed',
 		)
+	})
+
+	test('a loaded mod built without programs or archives says so on its row, every one in its tip', () => {
+		const files = [
+			'assets.zip',
+			'lib/bin/helper.dll',
+			'tools/a.exe',
+			'tools/b.exe',
+		]
+		const { rows } = pane({ loaded: [{ ...sphere, leftOut: files }] })
+		const note = rows()[0]?.row.querySelector('.mod-left-out')
+		expect(note?.textContent).toBe(
+			'left out assets.zip, lib/bin/helper.dll and 2 more',
+		)
+		expect(note?.getAttribute('title')?.split('\n').slice(1)).toEqual(files)
 	})
 
 	test('in a room whose host runs no mods, says where they are and opens the way in', () => {

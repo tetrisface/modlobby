@@ -69,6 +69,7 @@ describe('the content chip', () => {
 			source,
 			date: null,
 			key: source ?? `name:${title}`,
+			leftOut: [],
 			standing: { kind: 'trusted', sandboxed: true },
 		})
 		const container = chip({

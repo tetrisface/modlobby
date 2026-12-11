@@ -456,6 +456,7 @@ impl App {
 				None,
 				&builds,
 				&content::git::Budget::default(),
+				content::git::program_or_archive,
 				report,
 			)
 			.await

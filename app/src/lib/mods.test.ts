@@ -42,6 +42,7 @@ const sphere: MutatorView = {
 	source: SPHERE_SOURCE,
 	date: '2025-10-05T13:32:07Z',
 	key: SPHERE_SOURCE,
+	leftOut: [],
 	standing: { kind: 'trusted', sandboxed: true },
 }
 const tiny: MutatorView = {
@@ -53,6 +54,7 @@ const tiny: MutatorView = {
 	source: null,
 	date: null,
 	key: 'name:tiny maps v1',
+	leftOut: [],
 	standing: { kind: 'trusted', sandboxed: true },
 }
 
@@ -103,6 +105,7 @@ describe('the room as picks', () => {
 				description: null,
 				key: SPHERE_SOURCE,
 				standing: { kind: 'trusted', sandboxed: true },
+				leftOut: [],
 			},
 			{
 				ref: 'tiny maps v1',
@@ -113,6 +116,7 @@ describe('the room as picks', () => {
 				description: null,
 				key: 'name:tiny maps v1',
 				standing: { kind: 'trusted', sandboxed: true },
+				leftOut: [],
 			},
 		])
 	})

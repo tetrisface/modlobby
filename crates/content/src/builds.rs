@@ -54,7 +54,8 @@ fn used_write(games: &Path, record: &BTreeMap<String, u64>) -> io::Result<()> {
 /// time, and for a build by when a lobby last launched it too: `.part`
 /// staging and zipballs past [`STALE_PART_AFTER`], quarantined games past
 /// [`STALE_QUARANTINE_AFTER`], builds (by their name's shape) past
-/// [`STALE_BUILD_AFTER`]. Nothing else is touched; what cannot be removed
+/// [`STALE_BUILD_AFTER`], and the record of what a build left out once the
+/// build is gone. Nothing else is touched; what cannot be removed
 /// is logged and left. What went.
 pub fn sweep(games: &Path, data_dir: &Path, now: SystemTime) -> Vec<PathBuf> {
 	let mut gone = Vec::new();
@@ -73,6 +74,16 @@ pub fn sweep(games: &Path, data_dir: &Path, now: SystemTime) -> Vec<PathBuf> {
 			continue;
 		};
 		if older_than(&entry.path(), launched, now, window) {
+			remove(&entry.path(), &mut gone);
+		}
+	}
+	// What a build left out is recorded beside it, and goes with it.
+	for entry in entries(games) {
+		let name = entry.file_name().to_string_lossy().into_owned();
+		if name
+			.strip_suffix(crate::git::LEFT_OUT_RECORD)
+			.is_some_and(|build| !games.join(build).exists())
+		{
 			remove(&entry.path(), &mut gone);
 		}
 	}
@@ -209,11 +220,18 @@ mod tests {
 				.join("github-dev-b-000000000000.sdd")
 				.join("modinfo.lua"),
 		);
+		touch(&games.join("github-dev-b-000000000000.sdd.left-out.json"));
 		touch(&games.join("Game.sdd").join("modinfo.lua"));
 		let now = SystemTime::now();
 		assert!(sweep(&games, &data, now + days(89)).is_empty());
 		let gone = sweep(&games, &data, now + days(91));
-		assert_eq!(gone, [games.join("github-dev-b-000000000000.sdd")]);
+		assert_eq!(
+			gone,
+			[
+				games.join("github-dev-b-000000000000.sdd"),
+				games.join("github-dev-b-000000000000.sdd.left-out.json"),
+			]
+		);
 		assert!(
 			games.join("Game.sdd").is_dir(),
 			"a game that is not a build is never the sweep's"

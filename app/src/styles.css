@@ -5676,6 +5676,16 @@ input[type='checkbox'].v-edit {
 	color: var(--error);
 }
 
+/* Information, not a warning: the game never loads what was left out. */
+.mod-left-out {
+	flex-basis: 100%;
+	overflow: hidden;
+	font-size: 0.75rem;
+	color: var(--muted);
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
 /* Settings > Mods: one allowed repository a row, its warning under it;
    a game run outside the sandbox the same. */
 .mod-trust,

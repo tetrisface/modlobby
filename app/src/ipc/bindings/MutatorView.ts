@@ -40,4 +40,9 @@ export type MutatorView = {
 	 * Where it stands with the player.
 	 */
 	standing: StandingView
+	/**
+	 * The programs and archives its build left out, as its tree names
+	 * them; the engine would never have loaded them.
+	 */
+	leftOut: Array<string>
 }

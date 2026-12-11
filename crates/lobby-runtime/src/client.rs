@@ -1828,6 +1828,7 @@ fn mutator_view(
 	inside: Option<(String, Option<String>)>,
 	check: Option<lobby_ui::CheckView>,
 	standing: &Standing,
+	left_out: Vec<String>,
 ) -> lobby_ui::MutatorView {
 	let (title, description) = inside.unzip();
 	lobby_ui::MutatorView {
@@ -1845,6 +1846,7 @@ fn mutator_view(
 			.as_ref()
 			.map(|pin| format!("github:{}@{}", pin.repo, pin.commit)),
 		date: mutator.date.clone(),
+		left_out,
 	}
 }
 
@@ -1913,9 +1915,22 @@ fn check_content(dirs: DataDirs, key: &CheckKey) -> lobby_ui::ContentCheckView {
 			.mutators
 			.iter()
 			.map(|(mutator, here, standing)| {
-				let inside = mutator_archive(&library, &key.engine, mutator)
-					.and_then(|path| content::map_name::game_and_description(&path));
-				mutator_view(mutator, *here, inside, announced(mutator), standing)
+				let archive = mutator_archive(&library, &key.engine, mutator);
+				let inside = archive
+					.as_ref()
+					.and_then(|path| content::map_name::game_and_description(path));
+				let left_out = archive
+					.as_ref()
+					.map(|path| content::git::left_out(path))
+					.unwrap_or_default();
+				mutator_view(
+					mutator,
+					*here,
+					inside,
+					announced(mutator),
+					standing,
+					left_out,
+				)
 			})
 			.collect(),
 	}
@@ -3327,7 +3342,7 @@ impl Runtime {
 				.map(|(mutator, here, standing)| {
 					let checking = (*here && mutator.checksum.is_some())
 						.then_some(lobby_ui::CheckView::Checking);
-					mutator_view(mutator, *here, None, checking, standing)
+					mutator_view(mutator, *here, None, checking, standing, Vec::new())
 				})
 				.collect(),
 		};
@@ -5675,6 +5690,7 @@ mod tests {
 					date: None,
 					key: "name:Sphere v1".into(),
 					standing: lobby_ui::StandingView::Trusted { sandboxed: true },
+					left_out: Vec::new(),
 				},
 				MutatorView {
 					name: "Sphere v1".into(),
@@ -5689,6 +5705,7 @@ mod tests {
 					date: None,
 					key: "name:Sphere v1".into(),
 					standing: lobby_ui::StandingView::Trusted { sandboxed: true },
+					left_out: Vec::new(),
 				},
 				MutatorView {
 					name: "Absent v1".into(),
@@ -5700,6 +5717,7 @@ mod tests {
 					date: None,
 					key: "name:Absent v1".into(),
 					standing: lobby_ui::StandingView::Trusted { sandboxed: true },
+					left_out: Vec::new(),
 				},
 			]
 		);
@@ -5763,6 +5781,11 @@ mod tests {
 
 		std::fs::create_dir_all(games.join(&built)).unwrap();
 		std::fs::write(games.join(&built).join("modinfo.lua"), modinfo).unwrap();
+		std::fs::write(
+			games.join(format!("{built}{}", content::git::LEFT_OUT_RECORD)),
+			r#"["tools/setup.exe"]"#,
+		)
+		.unwrap();
 		assert_eq!(
 			mutator_archive(&library, "2026.09.01", &mutator),
 			Some(games.join(&built))
@@ -5785,6 +5808,7 @@ mod tests {
 				date: Some("2025-10-05T13:32:09Z".into()),
 				key: format!("github:dev/sphere@{sha}"),
 				standing: lobby_ui::StandingView::Trusted { sandboxed: true },
+				left_out: vec!["tools/setup.exe".into()],
 			}]
 		);
 	}

@@ -27,6 +27,7 @@ import {
 	command,
 	commitOf,
 	editPick,
+	leftOutNote,
 	movePick,
 	offerOf,
 	picksOf,
@@ -640,6 +641,13 @@ function Row(props: {
 				</Show>
 				<Show when={standingNote(props.pick)}>
 					{(note) => <span class='mod-problem'>{note()}</span>}
+				</Show>
+				<Show when={leftOutNote(props.pick)}>
+					{(note) => (
+						<span class='mod-left-out' title={note().tip}>
+							{note().text}
+						</span>
+					)}
 				</Show>
 			</span>
 			<span class='mod-age'>{props.pick.date ? age(props.pick.date) : ''}</span>

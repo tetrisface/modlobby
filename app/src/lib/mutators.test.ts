@@ -48,6 +48,7 @@ describe('mutators', () => {
 			source: `github:dev/sphere@${SHA}`,
 			date: null,
 			key: `github:dev/sphere@${SHA}`,
+			leftOut: [],
 			standing: { kind: 'trusted', sandboxed: true },
 		}
 		const offer = { name: 'sphere-spawner', source: loaded.source, date: null }

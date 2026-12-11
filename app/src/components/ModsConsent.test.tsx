@@ -22,6 +22,7 @@ const sphere: MutatorView = {
 	source: `github:dev/sphere@${SHA}`,
 	date: '2025-10-05T13:32:07Z',
 	key: `github:dev/sphere@${SHA}`,
+	leftOut: [],
 	standing: {
 		kind: 'asks',
 		why: 'repo',
@@ -39,6 +40,7 @@ const tiny: MutatorView = {
 	source: null,
 	date: null,
 	key: 'name:tiny maps v1',
+	leftOut: [],
 	standing: {
 		kind: 'asks',
 		why: 'unpinned',

@@ -925,6 +925,7 @@ pub struct ContentCheckView {
 /// announced a checksum, this copy held to it. The engine checks a mutator
 /// against nothing, so this is the only thing that does.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct MutatorView {
 	/// What the room loads it by: the name inside it, or for one built from
@@ -945,6 +946,9 @@ pub struct MutatorView {
 	pub key: String,
 	/// Where it stands with the player.
 	pub standing: StandingView,
+	/// The programs and archives its build left out, as its tree names
+	/// them; the engine would never have loaded them.
+	pub left_out: Vec<String>,
 }
 
 /// Where a mutator stands with the player: it runs, inside the sandbox or
