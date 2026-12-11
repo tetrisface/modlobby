@@ -163,14 +163,19 @@ function fingerprint(room: RoomModel): string | undefined {
 	return [base, ...members].join('\n')
 }
 
-/** Whether these AIs are a PvE opponent. */
+/**
+ * Whether these AIs are a PvE opponent, as Rust reads them (`pve::opponent`):
+ * any AI but an idle `NullAI` slot. The service names families from its
+ * replays, so an AI this build never heard of is asked about all the same.
+ */
 function namesOpponent(bots: readonly BotView[]): boolean {
-	const names = bots.map((bot) => bot.ai.toLowerCase()).join(' ')
-	const raptors = names.includes('raptor')
-	const scavengers = names.includes('scavenger')
-	// Both at once is not a setup the model knows, so it is not asked about.
-	if (raptors && scavengers) return false
-	return raptors || scavengers || names.includes('barb')
+	const names = bots
+		.map((bot) => bot.ai.trim())
+		.filter((name) => name !== '' && name !== 'NullAI')
+	// Both scenario controllers at once is not a setup the model knows.
+	const scenarios =
+		names.includes('RaptorsAI') && names.includes('ScavengersAI')
+	return names.length > 0 && !scenarios
 }
 
 /**

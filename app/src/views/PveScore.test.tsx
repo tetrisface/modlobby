@@ -1415,6 +1415,23 @@ describe('PveScore', () => {
 		expect(container.querySelector('.pve-score')).toBeNull()
 	})
 
+	test('an AI with no BARb in its name is asked about, an idle slot is not', () => {
+		// The service names families from its replays, so Apex rooms were never
+		// asked while this read `barb` off the AI names.
+		asked.mockReturnValue(deferred<Score>().promise)
+		enter([bot('Apex'), bot('Apex')])
+		render(panel)
+		vi.advanceTimersByTime(STAGGER_STEP)
+		expect(asked).toHaveBeenCalledTimes(1)
+
+		cleanup()
+		asked.mockReset()
+		enter([bot('NullAI')])
+		render(panel)
+		vi.advanceTimersByTime(QUIET_FOR + STAGGER_STEP)
+		expect(asked).not.toHaveBeenCalled()
+	})
+
 	test('a room the setting turns off shows nothing', async () => {
 		asked.mockResolvedValue(null)
 		enter([bot('RaptorsAI')])
