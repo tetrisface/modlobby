@@ -118,10 +118,23 @@ export function disposeDiff(editor: monaco.editor.IStandaloneDiffEditor): void {
  * work after you have looked at another slot and come back -- and what lets
  * the editor be torn down and put back without losing anything. The view
  * state (cursor, scroll, folds) is kept beside it for the same reason.
+ *
+ * Filed by `modelKey`, since a workspace is one per kind of room.
  */
 const models = new Map<string, monaco.editor.ITextModel>()
-const ids = new WeakMap<monaco.editor.ITextModel, string>()
+const ids = new WeakMap<monaco.editor.ITextModel, DocId>()
+const keys = new WeakMap<monaco.editor.ITextModel, string>()
 const views = new Map<string, monaco.editor.ICodeEditorViewState | null>()
+
+/**
+ * Where document `id` of workspace `space` keeps its model. A slot and the
+ * scratch are the workspace's own (`store/tweakspaceInstance`): the same id
+ * in another kind of room is another model, with its own undo history. A
+ * draft is a file every room shares, and has one model.
+ */
+export function modelKey(space: string, id: DocId): string {
+	return id.startsWith('draft:') ? id : `${space}/${id}`
+}
 
 /**
  * The document's model, made on first sight and brought up to `text`.
@@ -132,11 +145,13 @@ const views = new Map<string, monaco.editor.ICodeEditorViewState | null>()
  * CRLF, and the store reads that as an edit nobody made.
  */
 export function modelFor(
-	id: string,
+	space: string,
+	id: DocId,
 	text: string,
 	language: Language,
 ): monaco.editor.ITextModel {
-	const found = models.get(id)
+	const key = modelKey(space, id)
+	const found = models.get(key)
 	if (found) {
 		seedModel(found, text)
 		return found
@@ -144,31 +159,34 @@ export function modelFor(
 	const model = monaco.editor.createModel(
 		text,
 		language,
-		monaco.Uri.from({ scheme: 'tweak', path: `/${id}.${language}` }),
+		monaco.Uri.from({ scheme: 'tweak', path: `/${key}.${language}` }),
 	)
 	model.setEOL(monaco.editor.EndOfLineSequence.LF)
 	model.updateOptions(MODEL_OPTIONS)
-	models.set(id, model)
+	models.set(key, model)
 	ids.set(model, id)
+	keys.set(model, key)
 	return model
 }
 
 /** Shows a document, remembering where the reader was in the last one. */
 export function switchModel(
 	editor: monaco.editor.IStandaloneCodeEditor,
-	id: string,
+	space: string,
+	id: DocId,
 	text: string,
 	language: Language,
 ): void {
 	const current = editor.getModel()
-	const leaving = current ? ids.get(current) : undefined
+	const leaving = current ? keys.get(current) : undefined
 	if (leaving !== undefined) views.set(leaving, editor.saveViewState())
-	if (leaving === id) {
+	const key = modelKey(space, id)
+	if (leaving === key) {
 		seedModel(current!, text)
 		return
 	}
-	editor.setModel(modelFor(id, text, language))
-	const view = views.get(id)
+	editor.setModel(modelFor(space, id, text, language))
+	const view = views.get(key)
 	if (view) editor.restoreViewState(view)
 }
 
@@ -207,10 +225,11 @@ export function setProblems(
 	])
 }
 
-export function dropModel(id: string): void {
-	models.get(id)?.dispose()
-	models.delete(id)
-	views.delete(id)
+export function dropModel(space: string, id: DocId): void {
+	const key = modelKey(space, id)
+	models.get(key)?.dispose()
+	models.delete(key)
+	views.delete(key)
 }
 
 /**

@@ -883,7 +883,7 @@ export function Room() {
 									<b
 										class='chat-link'
 										title={
-											room.caps.picksContent
+											room.caps.runs
 												? 'Play a different map'
 												: 'Ask the host for a different map'
 										}
@@ -963,7 +963,7 @@ export function Room() {
 								{/* A `[game]` key rather than a modoption, so it has no row in
                     the settings table and belongs here with the rest of what
                     the game is played on. */}
-								<Show when={room.caps.picksContent}>
+								<Show when={room.caps.runs}>
 									<label class='card-choice'>
 										Start
 										<Select

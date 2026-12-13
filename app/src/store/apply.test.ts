@@ -376,6 +376,27 @@ describe('apply', () => {
 		expect(at().battles[5]!.bots).toEqual([])
 	})
 
+	test('AIs and start boxes added live sit where a reload puts them', () => {
+		// Rust lists both out of a `BTreeMap`: AIs by name, byte by byte, so
+		// capitals first; boxes by ally team.
+		applySnapshot({
+			...snapshot,
+			servers: [{ ...session, myBattle: { ...room.my, id: 5 } }],
+		})
+		for (const name of ['zed', 'alpha', 'BARb'])
+			applyDelta({ type: 'bot', data: { id: 5, name, bot: bot(name) } }, S)
+		for (const allyTeam of [2, 0]) {
+			const rect = { allyTeam, left: 0, top: 0, right: 100, bottom: 100 }
+			applyDelta({ type: 'startRect', data: { allyTeam, rect } }, S)
+		}
+		expect(at().battles[5]!.bots.map((b) => b.name)).toEqual([
+			'BARb',
+			'alpha',
+			'zed',
+		])
+		expect(at().battles[5]!.startRects.map((r) => r.allyTeam)).toEqual([0, 2])
+	})
+
 	test('a change of room empties the battle chat, a repeat does not', () => {
 		const room = (id: number) => ({
 			type: 'myBattle' as const,

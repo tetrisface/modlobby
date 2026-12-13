@@ -47,10 +47,11 @@ export function balancing(room: RoomModel): boolean {
 /** A target with a name to put in a command: everybody except yourself. */
 type Named = Exclude<Target, { kind: 'me' }>
 
-/** Whether SPADS would take our word for it in this room. */
+/** Whether the room would take our word for it: ours to run, or SPADS's boss. */
 export function bossing(room: RoomModel): boolean {
-	// A room with no host to ask is one we already run.
-	if (!room.caps.spads) return true
+	if (room.caps.runs) return true
+	// With no host to ask, a room somebody else runs hears only them.
+	if (!room.caps.spads) return false
 	return isBoss(room.my()?.boss, room.me())
 }
 
@@ -59,9 +60,10 @@ export function bossing(room: RoomModel): boolean {
  * taken -- directly or as a vote, which is the host's call. Worded for anyone
  * who plays, not for anyone who runs an autohost.
  *
- * Only what BAR's autohosts refuse for certain (`spads_config_bar`,
- * `commands_*.conf` `[bSet]`), since a false "no" keeps somebody out of a
- * room they could have changed:
+ * A room we run takes every change; one somebody else runs with no host to
+ * ask, a LAN lobby, takes none. Elsewhere, only what BAR's autohosts refuse
+ * for certain (`spads_config_bar`, `commands_*.conf` `[bSet]`), since a false
+ * "no" keeps somebody out of a room they could have changed:
  * - a boss is raised to level 100 by BarManager and sets directly, seated or
  *   not, game running or not; a moderator is 110 and does too;
  * - with a boss in the room everybody else is level 0, which still calls the
@@ -72,7 +74,9 @@ export function bossing(room: RoomModel): boolean {
  * the command stays copyable for them.
  */
 export function setRefusal(room: RoomModel): string | null {
-	if (!room.caps.spads) return null
+	if (room.caps.runs) return null
+	if (!room.caps.spads)
+		return 'Only the host of this LAN lobby can change settings'
 	const me = room.me()
 	if (me === null) return null
 	const user = room.users()[me]
@@ -97,7 +101,8 @@ export function setRefusal(room: RoomModel): string | null {
  * not.
  */
 export function modRefusal(room: RoomModel): string | null {
-	if (!room.caps.spads) return null
+	if (room.caps.runs) return null
+	if (!room.caps.spads) return 'Only the host of this LAN lobby can change mods'
 	const me = room.me()
 	if (me === null) return null
 	const user = room.users()[me]
@@ -129,6 +134,8 @@ export function movable(room: RoomModel, target: Target): boolean {
  */
 export function bonusable(room: RoomModel, target: Target): boolean {
 	if (target.kind === 'bot' || bossing(room)) return movable(room, target)
+	// No vote to put it to without SPADS.
+	if (!room.caps.spads) return false
 	const me = room.me()
 	return me !== null && (room.users()[me]?.battleStatus?.player ?? false)
 }

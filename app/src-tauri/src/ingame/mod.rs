@@ -42,9 +42,12 @@
 //! Each carries a token of its own: a mod reads the file's from the widget we
 //! write beside it, and must never learn the socket's.
 
+mod arming;
 pub mod menu;
 pub mod protocol;
 pub mod widget;
+
+pub use arming::{Arming, Wanted};
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -587,7 +590,7 @@ mod tests {
 		assert_eq!(spy.raised.load(Ordering::SeqCst), 0);
 	}
 
-	fn a_run(port: u16, token: &str, file_token: &str) -> InGame {
+	pub(super) fn a_run(port: u16, token: &str, file_token: &str) -> InGame {
 		InGame {
 			port,
 			token: token.into(),
@@ -598,7 +601,7 @@ mod tests {
 	}
 
 	/// What a launch of this run leaves on disk: the widget and the archive.
-	fn launch_from(ingame: &mut InGame, home: &Path) -> (PathBuf, PathBuf) {
+	pub(super) fn launch_from(ingame: &mut InGame, home: &Path) -> (PathBuf, PathBuf) {
 		let files = ingame.launch_files(home, true, true);
 		lobby_runtime::launch::write_files(home, &files.open).unwrap();
 		(widget::path(home), menu::dir(home))

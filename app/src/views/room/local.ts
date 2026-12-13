@@ -48,6 +48,7 @@ export const skirmishIo = {
 /** A room nobody else is in. */
 const ALONE: RoomCaps = {
 	spads: false,
+	runs: true,
 	chat: false,
 	ready: false,
 	startsGame: true,
@@ -88,6 +89,7 @@ export function localRoom(): RoomModel {
 		// is nowhere better to be than waiting for it.
 		exit: () => null,
 		log: SKIRMISH_ROOM,
+		place: () => SKIRMISH_ROOM,
 		caps: ALONE,
 		io: skirmishIo,
 		// A preset saved in a room on the server plays here, and one made from a

@@ -17,6 +17,8 @@ import type { RoomCaps, RoomModel } from './model'
 /** A room on the server: someone else's, run by SPADS, full of people. */
 const ONLINE: RoomCaps = {
 	spads: true,
+	// Even a boss's word is SPADS's to apply.
+	runs: false,
 	chat: true,
 	ready: true,
 	// SPADS starts the game; what this end does is join the one that started.
@@ -52,6 +54,7 @@ export function onlineRoom(): RoomModel {
 		started,
 		exit,
 		log: BATTLE_ROOM,
+		place: roomServer,
 		caps: ONLINE,
 		io: {
 			...api,

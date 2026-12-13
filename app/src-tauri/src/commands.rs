@@ -1424,17 +1424,17 @@ pub fn settings_recovered(app: State<'_, App>) -> Option<String> {
 }
 
 /// Replaces the settings; the file keeps the user's comments and layout.
-/// What the runtime and the overlay go by is told to them here: the file
-/// watcher, which tells them of an edit made in the file, skips our own write.
+/// What the runtime, the overlay and the in-game files go by is told to them
+/// here: the file watcher, which tells them of an edit made in the file, skips
+/// our own write.
 #[tauri::command]
 pub async fn update_settings(
 	app: State<'_, App>,
-	overlay: State<'_, std::sync::Arc<crate::overlay::Controller>>,
-	log_filter: State<'_, crate::logging::LogFilter>,
+	handle: tauri::AppHandle,
 	settings: Settings,
 ) -> Result<Settings> {
 	let written = app.settings.update(|current| *current = settings)?;
-	crate::push_settings(&app.client, &overlay, &log_filter, &written).await;
+	crate::push_settings(&handle, &written).await;
 	Ok(written)
 }
 
@@ -1493,8 +1493,7 @@ pub fn merged(
 #[tauri::command]
 pub async fn trust_mods(
 	app: State<'_, App>,
-	overlay: State<'_, std::sync::Arc<crate::overlay::Controller>>,
-	log_filter: State<'_, crate::logging::LogFilter>,
+	handle: tauri::AppHandle,
 	asks: Vec<TrustAsk>,
 	sandboxed: bool,
 ) -> Result<Settings> {
@@ -1508,7 +1507,7 @@ pub async fn trust_mods(
 			&now,
 		);
 	})?;
-	crate::push_settings(&app.client, &overlay, &log_filter, &written).await;
+	crate::push_settings(&handle, &written).await;
 	Ok(written)
 }
 
@@ -1518,8 +1517,7 @@ pub async fn trust_mods(
 #[tauri::command]
 pub async fn run_game_outside_sandbox(
 	app: State<'_, App>,
-	overlay: State<'_, std::sync::Arc<crate::overlay::Controller>>,
-	log_filter: State<'_, crate::logging::LogFilter>,
+	handle: tauri::AppHandle,
 	label: String,
 ) -> Result<Settings> {
 	let (game, label) = lobby_runtime::games::game_key(Some(label.clone()), &label);
@@ -1529,7 +1527,7 @@ pub async fn run_game_outside_sandbox(
 		games.retain(|held| held.game != game);
 		games.push(settings::model::OpenGame { game, label, since });
 	})?;
-	crate::push_settings(&app.client, &overlay, &log_filter, &written).await;
+	crate::push_settings(&handle, &written).await;
 	Ok(written)
 }
 

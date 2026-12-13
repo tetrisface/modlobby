@@ -23,6 +23,8 @@ import { registerAssist } from './providers'
  * from chasing each other.
  */
 export function EditorHost(props: {
+	/** The workspace the document is of; see `spaceOf`. */
+	space: string
 	doc: Doc
 	problems: Problem[]
 	warnings: Warning[]
@@ -84,7 +86,7 @@ export function EditorHost(props: {
 			editor.addCommand(monaco.KeyMod.CtrlCmd | key, () =>
 				editor?.trigger('keyboard', action, null),
 			)
-		switchModel(editor, props.doc.id, props.doc.buffer, language())
+		switchModel(editor, props.space, props.doc.id, props.doc.buffer, language())
 		props.onEditor(editor)
 		registerAssist(() => ({
 			assist: props.assist,
@@ -96,7 +98,7 @@ export function EditorHost(props: {
 
 	createEffect(() => {
 		const { id, buffer } = props.doc
-		if (editor) switchModel(editor, id, buffer, language())
+		if (editor) switchModel(editor, props.space, id, buffer, language())
 	})
 
 	// The problems are the active document's; on a switch they are cleared

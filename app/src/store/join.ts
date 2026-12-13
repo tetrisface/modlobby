@@ -23,3 +23,23 @@ export function joinMilestone(label: string): void {
 		`join: ${label} at ${Math.round(performance.now() - askedAt)} ms`,
 	)
 }
+
+/**
+ * The room whose seat was settled on arrival, by its place (see
+ * `RoomModel.place`). Held here rather than in the seat bar, which is drawn
+ * afresh on every return from the battle list and after a reconnect, while
+ * the room and what was decided in it stay.
+ */
+const arrivals = new Map<string, number>()
+
+/** Claims the arrival in room `id` at `place`: true once, until we leave it. */
+export function claimArrival(place: string, id: number): boolean {
+	if (arrivals.get(place) === id) return false
+	arrivals.set(place, id)
+	return true
+}
+
+/** We left the room at `place`, so coming back is arriving again. */
+export function leftRoom(place: string): void {
+	arrivals.delete(place)
+}

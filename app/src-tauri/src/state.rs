@@ -74,6 +74,9 @@ pub struct App {
 	pub sandbox: Arc<dyn sandbox::Confinement>,
 	pub settings: Store,
 	pub credentials: Arc<dyn CredentialStore>,
+	/// The servers the settings listed when last pushed, so one they drop is
+	/// noticed however it was dropped.
+	pub servers: crate::servers::Listed,
 	pub hardware: Hardware,
 	/// Keeps us under teiserver's login limit across restarts.
 	pub login_guard: LoginGuard,
@@ -153,7 +156,11 @@ impl App {
 				Arc::clone(&sandbox),
 			)
 		});
+		// After BAR's entry has followed its launcher config, which carries
+		// the password along itself.
+		let servers = crate::servers::Listed::new(settings.get().servers);
 		Self {
+			servers,
 			login_guard: LoginGuard::new(settings.dir()),
 			rejoin: RejoinMemory::new(settings.dir()),
 			update_memory: UpdateMemory::new(settings.dir()),

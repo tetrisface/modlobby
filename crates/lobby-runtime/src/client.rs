@@ -365,6 +365,68 @@ async fn fetch_games(
 	(!failures.is_empty()).then(|| failures.join("; "))
 }
 
+/// Who fetches what a download wants, as the app installed them.
+struct Fetchers {
+	their_rapid: TheirRapid,
+	sources: GameSources,
+	map_search: MapSearch,
+	from_host: FromHost,
+}
+
+/// A download's runs, one after the other.
+///
+/// The map's runs are the same map from each search in turn: alternatives,
+/// not more work, so the first that answers ends it and only every one of
+/// them failing is a failure. A game has one source and must work -- but a
+/// game that cannot be had does not cost the map, which comes from elsewhere.
+async fn fetch_runs(
+	runs: Vec<recoil::Download>,
+	room: Room,
+	fetchers: Fetchers,
+	ask: Option<Ask>,
+	progress: mpsc::Sender<DownloadEvent>,
+) -> Result<(), String> {
+	let mut found_map = false;
+	let mut no_map = None;
+	// Games and mutators come as separate runs, and each must work.
+	let mut no_game = Vec::new();
+	for run in runs {
+		if run.has_games() {
+			no_game.extend(
+				fetch_games(
+					&run,
+					&room,
+					&fetchers.their_rapid,
+					&fetchers.sources,
+					&progress,
+				)
+				.await,
+			);
+			continue;
+		}
+		if found_map {
+			continue;
+		}
+		match fetch_map(&run, &fetchers.map_search, &progress).await {
+			Ok(()) => found_map = true,
+			Err(reason) => no_map = Some(reason),
+		}
+	}
+	let map = match no_map {
+		// Every search said no. The room's own host is playing the map, so it
+		// has the file even where nobody else publishes it -- which is every
+		// custom map on a LAN.
+		Some(reason) if !found_map => match ask {
+			Some(ask) => pumped(&progress, |tx| (fetchers.from_host)(ask, tx))
+				.await
+				.map_err(|from| format!("{reason}; and {from}")),
+			None => Err(reason),
+		},
+		_ => Ok(()),
+	};
+	fetched((!no_game.is_empty()).then(|| no_game.join("; ")), map)
+}
+
 /// What a download is for, beyond what it wants: the room's engine and the
 /// hash it announced, and where content lives.
 #[derive(Debug, Clone)]
@@ -2870,47 +2932,13 @@ impl Runtime {
 					.unwrap_or_default(),
 			});
 		tokio::spawn(async move {
-			let progress = events.clone();
-			// The runs, one after the other.
-			let work = async move {
-				// The map's runs are the same map from each search in turn:
-				// alternatives, not more work, so the first that answers ends
-				// it and only every one of them failing is a failure. A game
-				// has one source and must work -- but a game that cannot be
-				// had does not cost the map, which comes from elsewhere.
-				let mut found_map = false;
-				let mut no_map = None;
-				// Games and mutators come as separate runs, and each must work.
-				let mut no_game = Vec::new();
-				for run in runs {
-					if run.has_games() {
-						no_game.extend(
-							fetch_games(&run, &room, &their_rapid, &sources, &progress).await,
-						);
-						continue;
-					}
-					if found_map {
-						continue;
-					}
-					match fetch_map(&run, &map_search, &progress).await {
-						Ok(()) => found_map = true,
-						Err(reason) => no_map = Some(reason),
-					}
-				}
-				let map = match no_map {
-					// Every search said no. The room's own host is playing
-					// the map, so it has the file even where nobody else
-					// publishes it -- which is every custom map on a LAN.
-					Some(reason) if !found_map => match ask {
-						Some(ask) => pumped(&progress, |tx| from_host(ask, tx))
-							.await
-							.map_err(|from| format!("{reason}; and {from}")),
-						None => Err(reason),
-					},
-					_ => Ok(()),
-				};
-				fetched((!no_game.is_empty()).then(|| no_game.join("; ")), map)
+			let fetchers = Fetchers {
+				their_rapid,
+				sources,
+				map_search,
+				from_host,
 			};
+			let work = fetch_runs(runs, room, fetchers, ask, events.clone());
 			// The stop side owns a sender the runtime drops; either the work
 			// finishing or that drop ends the wait. Letting the work go is
 			// what stops the child — pr-downloader leaves a partial file
@@ -5569,6 +5597,49 @@ mod tests {
 	use super::*;
 	use spring_protocol::Security;
 
+	/// A room's game and the mutators it loads come as separate runs, and one
+	/// that cannot be had is told even when another after it cannot be either.
+	#[tokio::test]
+	async fn every_game_run_that_failed_is_told() {
+		let run = |want, name: &str| recoil::Download {
+			binary: PathBuf::new(),
+			data_dir: PathBuf::new(),
+			wants: vec![(want, name.to_owned())],
+			rapid_master: String::new(),
+			search_url: String::new(),
+		};
+		let room = Room {
+			dirs: DataDirs::only("data"),
+			engine: "2026.09.03".into(),
+			hash: None,
+			mutators: Vec::new(),
+			bars_master: String::new(),
+		};
+		let fetchers = Fetchers {
+			their_rapid: bars_rapid_only(),
+			sources: Arc::new(|ask, _, _| {
+				Box::pin(async move { Some(Err(format!("{} is nowhere", ask.name))) })
+			}),
+			map_search: no_map_search(),
+			from_host: no_host(),
+		};
+		let (progress, _events) = mpsc::channel(64);
+
+		let told = fetch_runs(
+			vec![
+				run(recoil::Want::Game, "Game 1"),
+				run(recoil::Want::Mutator, "tanks"),
+			],
+			room,
+			fetchers,
+			None,
+			progress,
+		)
+		.await;
+
+		assert_eq!(told, Err("Game 1 is nowhere; tanks is nowhere".to_owned()));
+	}
+
 	/// What the 2026.09.01 engine's pr-downloader printed to stderr for a game
 	/// springrts' rapid does not publish, joining a SplinterFaction room on
 	/// lobby.recoilengine.org (2026-09-22); the search line as it reads since
@@ -6528,6 +6599,57 @@ mod tests {
 	/// A second click on a room while its host takes its time is the same
 	/// join: one `JOINBATTLE` goes out, and both clicks are answered when it
 	/// lands.
+	/// The room takes five status changes in eight seconds; the sixth waits,
+	/// and the seat bar draws the wait from the view.
+	#[tokio::test]
+	async fn a_status_the_flood_window_holds_reaches_the_view() {
+		let (connector, mut servers) = in_memory_hosts(&["a"]);
+		let client = spawn(connector);
+		let ui = Collector::default();
+		client.subscribe(ui.clone()).await.unwrap();
+		let a = log_in(&client, "a");
+		let (mut lines, mut write) = accept_login_with(servers.remove("a").unwrap(), ROOM).await;
+		a.await.unwrap().unwrap();
+		let joining = tokio::spawn({
+			let client = client.clone();
+			async move { client.join_battle("a".into(), 5, None).await }
+		});
+		line_starting_with(&mut lines, "JOINBATTLE 5").await;
+		write
+			.write_all(b"JOINBATTLE 5 h\nJOINEDBATTLE 5 me\nREQUESTBATTLESTATUS\n")
+			.await
+			.unwrap();
+		joining.await.unwrap().unwrap();
+
+		client.take_seat(1, 0, false).await.unwrap();
+		for side in [1, 0, 1, 0, 1] {
+			client.set_side(side).await.unwrap();
+		}
+
+		let held_shown = tokio::time::timeout(Duration::from_secs(2), async {
+			loop {
+				let shown = ui
+					.take()
+					.into_iter()
+					.filter_map(|m| match m {
+						UiMessage::Deltas { deltas, .. } => Some(deltas),
+						_ => None,
+					})
+					.flatten()
+					.any(
+						|d| matches!(d, Delta::MyBattle(Some(ref my)) if my.held_until_ms.is_some()),
+					);
+				if shown {
+					return;
+				}
+				tokio::time::sleep(Duration::from_millis(20)).await;
+			}
+		})
+		.await;
+		assert!(held_shown.is_ok(), "the held status never reached the view");
+		client.shutdown().await;
+	}
+
 	#[tokio::test]
 	async fn a_second_ask_for_the_room_on_its_way_is_answered_with_the_first() {
 		let (connector, mut servers) = in_memory_hosts(&["a"]);

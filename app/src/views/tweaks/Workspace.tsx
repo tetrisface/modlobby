@@ -32,7 +32,7 @@ import {
 	type Side,
 } from '../../lib/tweakspace'
 import { pushNotice } from '../../store/chat'
-import { tweakspaceFor } from '../../store/tweakspaceInstance'
+import { spaceOf, tweakspaceFor } from '../../store/tweakspaceInstance'
 import { useRoom } from '../room/model'
 import { setRefusal } from '../room/move'
 import { VoteDiff } from '../VoteDiff'
@@ -252,7 +252,7 @@ export function Workspace(props: { drafts: boolean; onClose?: () => void }) {
 	const remove = (name: string) =>
 		act('delete draft', async () => {
 			await space.deleteDraft(name)
-			dropModel(draftId(name))
+			dropModel(spaceOf(room), draftId(name))
 		})
 
 	// Escape leaves fullscreen. Caught before the overlay's own Escape handler
@@ -342,6 +342,7 @@ export function Workspace(props: { drafts: boolean; onClose?: () => void }) {
 						when={space.ws.compare}
 						fallback={
 							<EditorHost
+								space={spaceOf(room)}
 								doc={doc()}
 								problems={space.check()?.problems ?? []}
 								warnings={warnings()}

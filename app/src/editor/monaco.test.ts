@@ -6,16 +6,42 @@ describe('a document model', () => {
 		// The slot's model is made before anything is written in it. Seeded
 		// with the room's text, it must hand that same text back: the store
 		// compares the two to say whether the slot holds an unsent edit.
-		const model = modelFor('slot:test-empty', '', 'lua')
+		const model = modelFor('#battle', 'slot:test-empty', '', 'lua')
 		const text = '-- Name\ndo\n\tlocal x = 1\nend\n'
 		seedModel(model, text)
 		expect(model.getValue()).toBe(text)
-		dropModel('slot:test-empty')
+		dropModel('#battle', 'slot:test-empty')
 	})
 
 	test('made from Windows line endings, holds the editor’s own', () => {
-		const model = modelFor('draft:test-crlf', '-- Name\r\nreturn {}\r\n', 'lua')
+		const model = modelFor(
+			'#battle',
+			'draft:test-crlf',
+			'-- Name\r\nreturn {}\r\n',
+			'lua',
+		)
 		expect(model.getValue()).toBe('-- Name\nreturn {}\n')
-		dropModel('draft:test-crlf')
+		dropModel('#battle', 'draft:test-crlf')
+	})
+
+	test('of a slot is its workspace’s, so undo never brings back another room’s text', async () => {
+		const online = modelFor('#battle', 'slot:test-rooms', '-- online\n', 'lua')
+		const skirmish = modelFor(
+			'#skirmish',
+			'slot:test-rooms',
+			'-- skirmish\n',
+			'lua',
+		)
+		await skirmish.undo()
+		expect(skirmish.getValue()).toBe('-- skirmish\n')
+		expect(online.getValue()).toBe('-- online\n')
+		// A draft is a file every room shares.
+		expect(modelFor('#skirmish', 'draft:test-rooms', '', 'lua')).toBe(
+			modelFor('#battle', 'draft:test-rooms', '', 'lua'),
+		)
+		for (const space of ['#battle', '#skirmish']) {
+			dropModel(space, 'slot:test-rooms')
+			dropModel(space, 'draft:test-rooms')
+		}
 	})
 })

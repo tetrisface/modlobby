@@ -16,11 +16,14 @@ export const isLan = (entry: { host: string }): boolean =>
 /**
  * What a LAN room may do, for whoever is in it.
  *
- * Nobody hosts it but a person, so the SPADS surfaces are off and the room
- * behaves as one you run: what you change applies. The founder alone starts
- * the game and picks what it is played on, since it is their engine that
- * runs it. Two readings are live, because who the founder is arrives with
- * the room.
+ * Nobody hosts it but a person, so the SPADS surfaces are off. The founder
+ * runs it: the room obeys their word alone (`crates/lan` `Room::command`),
+ * and they start the game, since it is their engine that runs it. Everyone
+ * else changes only their own seat and their own AIs. Two readings are live,
+ * because who the founder is arrives with the room.
+ *
+ * The game and engine are the ones it was opened with, and an AI keeps no
+ * options of its own here, so nobody picks content.
  *
  * Nobody is waiting on a ready flag either -- the founder presses Start when
  * they like -- so there is no button for one, and the room reports everyone
@@ -29,15 +32,16 @@ export const isLan = (entry: { host: string }): boolean =>
 export function lanCaps(founder: () => boolean): RoomCaps {
 	return {
 		spads: false,
+		get runs() {
+			return founder()
+		},
 		chat: true,
 		ready: false,
 		get startsGame() {
 			return founder()
 		},
 		leave: true,
-		get picksContent() {
-			return founder()
-		},
+		picksContent: false,
 		plays: true,
 		// Already open; this is what the button makes.
 		opensToLan: false,

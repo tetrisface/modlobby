@@ -4,6 +4,7 @@ import type { BotView } from '../../ipc/bindings/BotView'
 import type { MyBattleView } from '../../ipc/bindings/MyBattleView'
 import type { Prepared } from '../../ipc/bindings/Prepared'
 import type { UserView } from '../../ipc/bindings/UserView'
+import { TEST_SERVER } from '../../store/testing'
 import type { RoomCaps, RoomIo, RoomModel } from './model'
 
 /**
@@ -171,6 +172,7 @@ export function recordingIo(calls: Calls): RoomIo {
 /** A room nobody else is in: the shape a skirmish will have. */
 export const ALONE: RoomCaps = {
 	spads: false,
+	runs: true,
 	chat: false,
 	ready: false,
 	startsGame: true,
@@ -183,6 +185,7 @@ export const ALONE: RoomCaps = {
 /** A room on the server, as `onlineRoom()` describes one. */
 export const SERVED: RoomCaps = {
 	spads: true,
+	runs: false,
 	chat: true,
 	ready: true,
 	startsGame: false,
@@ -204,6 +207,7 @@ export function fakeRoom(over: Partial<RoomModel> = {}): RoomModel {
 		started: () => null,
 		exit: () => null,
 		log: '#battle',
+		place: () => TEST_SERVER,
 		caps: SERVED,
 		io: recordingIo([]),
 		presets: () => null,

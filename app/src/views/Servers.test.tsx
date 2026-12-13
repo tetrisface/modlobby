@@ -272,17 +272,16 @@ describe('the servers section', () => {
 		expect(card.querySelector('.server-connection .error')).toBeNull()
 	})
 
-	test('removing a server forgets what was kept for it', async () => {
+	// What was kept for it goes when the app sees the list without it, which
+	// it does for an edit of the file too.
+	test('removing a server takes it out at once, and leaves the forgetting to the save', () => {
 		const { container } = open()
 		const card = cards(container)[0]!
 		fireEvent.click(button(card, 'Remove'))
 		fireEvent.click(button(card, 'Really remove?'))
-		await vi.waitFor(() => expect(cards(container)).toHaveLength(0))
-		expect(asked).toHaveBeenCalledWith('clear_password', {
-			server: BAR,
-			username: 'me',
-		})
-		expect(asked).toHaveBeenCalledWith('forget_way', { host: BAR })
+		expect(cards(container)).toHaveLength(0)
+		expect(asked).not.toHaveBeenCalledWith('clear_password', expect.anything())
+		expect(asked).not.toHaveBeenCalledWith('forget_way', expect.anything())
 	})
 
 	test('a server added is looked at for a rapid server of its own', async () => {
@@ -456,12 +455,10 @@ describe('the servers section', () => {
 
 		fireEvent.input(field, { target: { value: 'other.example:4000' } })
 		fireEvent.submit(field.form!)
-		await vi.waitFor(() => expect(card.textContent).toContain('other.example'))
+		expect(card.textContent).toContain('other.example')
 		expect(
 			card.querySelector<HTMLInputElement>('.server-connection input')?.value,
 		).toBe('4000')
-		// Another host is another server: what was kept for the old one goes.
-		expect(asked).toHaveBeenCalledWith('forget_way', { host: BAR })
 	})
 
 	test("reset password opens the server's own page", async () => {

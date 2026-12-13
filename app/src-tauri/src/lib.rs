@@ -14,6 +14,7 @@ mod logging;
 mod overlay;
 mod presets;
 mod screen;
+mod servers;
 mod state;
 mod thumbs;
 mod transport;
@@ -81,18 +82,23 @@ fn boot_script(app: &state::App, staged: &update::Staged) -> String {
 	format!("window.__MODLOBBY_BOOT__ = {boot};")
 }
 
-/// Tells the runtime and the overlay what the settings now say. The one way
-/// they learn of it, whoever changed them: the file watcher for an edit made
-/// in the file, and `update_settings` for one made in the app — whose own
-/// write the watcher skips, so without this a box ticked on the Settings page
-/// took hold only at the next start.
-pub(crate) async fn push_settings(
-	client: &lobby_runtime::Client,
-	overlay: &overlay::Controller,
-	log_filter: &logging::LogFilter,
-	settings: &settings::Settings,
-) {
-	log_filter.set(&settings.logging.filter);
+/// Tells the runtime, the overlay and the in-game files what the settings now
+/// say. The one way they learn of it, whoever changed them: the file watcher
+/// for an edit made in the file, and `update_settings` for one made in the app
+/// — whose own write the watcher skips, so without this a box ticked on the
+/// Settings page took hold only at the next start.
+pub(crate) async fn push_settings(handle: &tauri::AppHandle, settings: &settings::Settings) {
+	let app = handle.state::<state::App>();
+	let client = &app.client;
+	handle
+		.state::<logging::LogFilter>()
+		.set(&settings.logging.filter);
+	servers::forget(
+		client,
+		&*app.credentials,
+		app.servers.replace(&settings.servers),
+	)
+	.await;
 	// The content check needs to know where BAR keeps its files.
 	let _ = client.set_data_dir(settings.paths.data_dir.clone()).await;
 	let _ = client.set_auto_launch(settings.play.auto_launch).await;
@@ -109,7 +115,13 @@ pub(crate) async fn push_settings(
 	let _ = client
 		.set_map_searches(per_server(settings, |entry| entry.maps.as_deref()))
 		.await;
-	overlay.settings_changed(overlay_settings(settings));
+	handle
+		.state::<std::sync::Arc<overlay::Controller>>()
+		.settings_changed(overlay_settings(settings));
+	handle
+		.state::<std::sync::Arc<ingame::Arming>>()
+		.arm(settings)
+		.await;
 }
 
 /// The settings' trust list as the runtime takes it.
@@ -403,65 +415,27 @@ pub fn run() {
 				)
 				.run(),
 			);
-			// The widget goes in the directory we write; the engine reads
-			// `LuaUI/Widgets` from every data directory it is given.
-			let widget_dir = lobby_runtime::launch::data_dirs(app.settings.get().paths.data_dir)
-				.map(|dirs| dirs.write);
-			// The menu archive buys BAR's in-game "Lobby" button, and what
-			// that button does is raise the overlay -- so it is only worth
-			// launching with where the overlay is on to be raised. The same goes
-			// for the widget: its file channel gets no "no" back, so with the
-			// overlay off it could only swallow Escape.
-			let overlay_on = app.settings.get().overlay.enabled;
-			let want_widget = overlay_on && app.settings.get().overlay.in_game_escape;
-			let want_menu = overlay_on;
-			let menu_client = app.client.clone();
 			// Held by the app so it lives as long as the process, and so the
 			// exit handler can drop it — dropping is what removes the widget.
 			let held: InGameHandle = std::sync::Arc::new(std::sync::Mutex::new(None));
 			tauri_app.manage(held.clone());
+			let arming = std::sync::Arc::new(ingame::Arming::new(
+				held.clone(),
+				app.client.clone(),
+				file_actions,
+			));
+			tauri_app.manage(arming.clone());
+			let settings_now = app.settings.clone();
 			tauri::async_runtime::spawn(async move {
-				if let Some(dir) = widget_dir.as_deref() {
-					ingame::sweep(dir, want_widget, want_menu);
+				let wanted = ingame::Wanted::of(&settings_now.get());
+				if let Some(dir) = wanted.dir.as_deref() {
+					ingame::sweep(dir, wanted.widget, wanted.menu);
 				}
 				match ingame::InGame::start(actions).await {
-					Ok(mut ingame) => {
+					Ok(ingame) => {
 						tracing::info!(port = ingame.port, "in-game control socket up");
-						// Where the socket does not answer -- a user widget has none
-						// since BAR #9547, and a game inside the sandbox none at
-						// all -- the Escape widget and the menu's Lobby button
-						// append to a file in the write directory of the game:
-						// the open one or the mods one, both watched here under a
-						// token of the file's own (the socket's must never be
-						// readable inside the sandbox).
-						if let Some(dir) =
-							widget_dir.as_deref().filter(|_| want_widget || want_menu)
-						{
-							let mods = lobby_runtime::mods::layout(dir);
-							for write_dir in [dir, mods.write.as_path()] {
-								ingame::watch_file(
-									ingame::widget::file(write_dir),
-									ingame.file_token.clone(),
-									ingame::menu::main_file(&ingame::menu::dir(dir)),
-									file_actions.clone(),
-								);
-							}
-							// Handed over, not written: a lobby beside this one may
-							// share the directory, and a game has to ask the lobby
-							// that launched it, so its launch is what writes them.
-							let _ = menu_client
-								.set_launch_files(ingame.launch_files(dir, want_widget, want_menu))
-								.await;
-							if want_menu {
-								let _ = menu_client
-									.set_menu_archive(Some(recoil::MenuArchive {
-										name: ingame::menu::menu_name(),
-										dir: ingame::menu::dir(dir),
-									}))
-									.await;
-							}
-						}
 						*held.lock().expect("in-game") = Some(ingame);
+						arming.arm(&settings_now.get()).await;
 					}
 					Err(err) => tracing::warn!(%err, "no in-game control socket"),
 				}
@@ -584,7 +558,7 @@ pub fn run() {
 					}))
 					.await;
 				let _ = client.set_bar_content(bar).await;
-				push_settings(&client, &controller, &log_filter, &at_start).await;
+				push_settings(&handle, &at_start).await;
 				// What the builds root collected and should not keep: staging a
 				// build never finished, games set aside, builds nobody asked
 				// for in months. Off the async threads; nothing waits for it.
@@ -623,7 +597,7 @@ pub fn run() {
 				}
 				while let Some(event) = watch.recv().await {
 					if let settings::SettingsEvent::Changed(settings) = &event {
-						push_settings(&client, &controller, &log_filter, settings).await;
+						push_settings(&handle, settings).await;
 					}
 					let _ = handle.emit("settings", &event);
 				}

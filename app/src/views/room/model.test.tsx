@@ -12,8 +12,10 @@ import { setWindowSeen } from '../../store/launch'
 import { setOver } from '../../store/overlay'
 import { setSettingsSignal } from '../../store/settings'
 import { emptyLobby, setLobby } from '../../store/lobby'
-import { seedSession } from '../../store/testing'
+import { applyDelta } from '../../store/apply'
+import { TEST_SERVER, seedSession } from '../../store/testing'
 import { PlayerMenu } from '../../components/PlayerMenu'
+import { lanCaps } from '../../lan/lan'
 import { Room } from '../Room'
 import {
 	ALONE,
@@ -367,6 +369,41 @@ describe('choosing a team', () => {
 	})
 })
 
+describe('the seat taken on arrival', () => {
+	afterEach(() => setSettingsSignal(null))
+
+	test('is taken once per stay, and again only after leaving', async () => {
+		setSettingsSignal({
+			play: { joinAs: 'player', lastWasPlayer: true },
+		} as unknown as Settings)
+		const calls: Calls = []
+		const sat = () => calls.filter(([name]) => name === 'takeSeat').length
+		// Watching: given up after the seat was taken, or specced by the host.
+		const model = fakeRoom({
+			caps: SERVED,
+			battle: () => battle({ id: 7 }),
+			users: () => ({
+				me: user('me', { battleStatus: status({ player: false }) }),
+			}),
+			io: recordingIo(calls),
+		})
+
+		await open(model)
+		expect(sat()).toBe(1)
+
+		// Back from the battle list, or the room drawn again after a reconnect.
+		cleanup()
+		await open(model)
+		expect(sat()).toBe(1)
+
+		cleanup()
+		seedSession({ myBattle: myBattle({ id: 7 }) })
+		applyDelta({ type: 'myBattle', data: null }, TEST_SERVER)
+		await open(model)
+		expect(sat()).toBe(2)
+	})
+})
+
 describe('copying an AI', () => {
 	test('brings its bonus along, said to the host like any bonus', async () => {
 		const calls: Calls = []
@@ -504,6 +541,40 @@ describe('the bonus, from a row to the host', () => {
 		expect(calls.filter(([name]) => name === 'sayBattle')).toEqual([
 			['sayBattle', ['!force alice bonus 40']],
 		])
+	})
+})
+
+describe('a LAN lobby somebody else opened', () => {
+	/** Their lobby: me seated on team 1, the host and their AI on team 2. */
+	function guest(calls: Calls): RoomModel {
+		return fakeRoom({
+			caps: lanCaps(() => false),
+			battle: () =>
+				battle({
+					founder: 'host',
+					members: ['host', 'me'],
+					bots: [bot('BARb', { owner: 'host' })],
+				}),
+			users: () => ({
+				me: user('me'),
+				host: user('host', { battleStatus: status({ allyTeam: 1, team: 1 }) }),
+			}),
+			io: recordingIo(calls),
+		})
+	}
+
+	test('offers no setting to change and no row but our own to move', async () => {
+		// The room obeys its founder's word alone, and drops anyone else's.
+		const { container } = await open(guest([]))
+
+		expect(container.querySelector('.opt input:not([readonly])')).toBeNull()
+		expect(container.querySelector('.setup-head .note')?.textContent).toBe(
+			'Only the host of this LAN lobby can change settings',
+		)
+		const movable = [...container.querySelectorAll('.movable .pname')].map(
+			(cell) => cell.textContent,
+		)
+		expect(movable).toEqual(['me'])
 	})
 })
 

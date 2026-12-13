@@ -40,10 +40,11 @@ describe('rooms heard on the network', () => {
 })
 
 describe('what a LAN room may do', () => {
-	test('the founder starts and picks; a guest neither', () => {
+	test('the founder runs and starts it; a guest neither', () => {
 		let founder = false
 		const caps = lanCaps(() => founder)
 		expect(caps.spads).toBe(false)
+		expect(caps.runs).toBe(false)
 		expect(caps.plays).toBe(true)
 		// Nobody is waiting on a flag here, so no button offers one; the room
 		// reports every seat ready instead.
@@ -52,9 +53,11 @@ describe('what a LAN room may do', () => {
 		// the skirmish, not to a room that is one.
 		expect(caps.opensToLan).toBe(false)
 		expect(caps.startsGame).toBe(false)
-		expect(caps.picksContent).toBe(false)
 		founder = true
+		expect(caps.runs).toBe(true)
 		expect(caps.startsGame).toBe(true)
-		expect(caps.picksContent).toBe(true)
+		// The room plays the game and engine it was opened with, and keeps no
+		// options for an AI: nothing here would take `!game`, `!engine` or one.
+		expect(caps.picksContent).toBe(false)
 	})
 })

@@ -19,11 +19,14 @@ import { createTweakspace, type Tweakspace } from './tweakspace'
  */
 const spaces = new Map<string, Tweakspace>()
 
+/** The name `room`'s workspace is kept under, which its editor models share. */
+export const spaceOf = (room: RoomModel): string => room.log
+
 export function tweakspaceFor(room: RoomModel): Tweakspace {
-	const held = spaces.get(room.log)
+	const held = spaces.get(spaceOf(room))
 	if (held !== undefined) return held
 	const made = wire(room)
-	spaces.set(room.log, made)
+	spaces.set(spaceOf(room), made)
 	return made
 }
 

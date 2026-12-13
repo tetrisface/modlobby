@@ -446,7 +446,7 @@ export function MapEditor(props: {
 						type='button'
 						class='link'
 						title={
-							room.caps.picksContent
+							room.caps.runs
 								? 'Play a different map'
 								: 'Ask the host for a different map'
 						}

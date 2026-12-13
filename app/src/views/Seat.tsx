@@ -13,6 +13,7 @@ import type { AiChoice } from '../ipc/bindings/AiChoice'
 import { api, describeError } from '../ipc/client'
 import { DEFAULT_TEAMS, freeTeam, unusedBotName } from '../lib/roster'
 import { pushNotice } from '../store/chat'
+import { claimArrival } from '../store/join'
 import { roomServer } from '../store/lobby'
 import { applySettings, settings } from '../store/settings'
 import { useRoom, type RoomModel } from './room/model'
@@ -245,7 +246,8 @@ export function Seat() {
 	 * Once, decided on arrival whichever way: leaving your seat is not to be
 	 * undone, and a seat you took yourself is not to be taken again behind
 	 * you. Both change what `remember` remembers, and the next room agrees
-	 * with what you just did.
+	 * with what you just did. Once per stay rather than per drawing of this
+	 * bar, which goes with the route and with a reconnect while we stay.
 	 *
 	 * The team is picked from the members known at that moment, which on a busy
 	 * room may be a moment before the last of them has arrived. Two people can
@@ -253,13 +255,12 @@ export function Seat() {
 	 * clicks the button the instant they walk in — and it matters as little,
 	 * because SPADS assigns teams itself when the game starts.
 	 */
-	let seatedIn: number | undefined
 	createEffect(() => {
 		const battle = battleOf()
 		const play = settings()?.play
-		if (!battle || !play || !room.caps.plays) return
-		if (seatedIn === battle.id) return
-		seatedIn = battle.id
+		const place = room.place()
+		if (!battle || !play || !room.caps.plays || place === undefined) return
+		if (!claimArrival(place, battle.id)) return
 		if (seated()) return
 		const wanted =
 			play.joinAs === 'remember' ? play.lastWasPlayer : play.joinAs === 'player'

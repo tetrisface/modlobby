@@ -244,22 +244,16 @@ function ServerCard(props: {
 			setTimeout(() => setRemoving(false), CONFIRM_FOR)
 			return
 		}
-		void act('remove', forget).then(props.remove)
+		// Saved without it, the app logs out of it and forgets its password and
+		// its way in, as it does for a server taken out of the file.
+		props.remove()
 	}
 
 	/**
-	 * A server that is gone from the list is not one to stay logged in to,
-	 * nor one to go on keeping a password and a way in for -- and a changed
-	 * host is a server gone, since the host is what it is known by.
+	 * A port typed after the host is its one port, as when it was added. A
+	 * changed host is a server gone, since the host is what it is known by: the
+	 * app forgets what it kept for the old one once this is saved.
 	 */
-	async function forget() {
-		if (connected()) await api.logout(id())
-		if (props.entry.username)
-			await api.clearPassword(id(), props.entry.username)
-		await api.forgetWay(props.entry.host)
-	}
-
-	/** A port typed after the host is its one port, as when it was added. */
 	function rehost(typed: string) {
 		setRehosting(false)
 		const { host, port } = splitHost(typed)
@@ -267,8 +261,7 @@ function ServerCard(props: {
 			props.change('ports', [port])
 			setPortsText(String(port))
 		}
-		if (serverId(host) === id()) return props.change('host', host)
-		void act('change the host', forget).then(() => props.change('host', host))
+		props.change('host', host)
 	}
 
 	return (

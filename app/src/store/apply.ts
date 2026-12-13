@@ -10,6 +10,7 @@ import { rememberSet } from './mods'
 import { noteToldStart } from './running'
 import {
 	BATTLE_ROOM,
+	SKIRMISH_ROOM,
 	applyChannel,
 	applyDirectory,
 	clearChat,
@@ -19,6 +20,7 @@ import {
 	pushNotice,
 	roomKey,
 } from './chat'
+import { leftRoom } from './join'
 import { raise } from '../ipc/alerts'
 import { offerRunOutside } from '../lib/sandbox'
 import {
@@ -109,6 +111,31 @@ function playerCount(battle: BattleView): number {
 	return Math.max(0, battle.members.length - battle.spectatorCount)
 }
 
+/**
+ * Adds `item` before the first entry `follows` says comes after it. Rust
+ * projects a room's AIs and start boxes out of a `BTreeMap`, in key order,
+ * so one added live goes where a reload would put it.
+ */
+function insertInOrder<T>(
+	list: T[],
+	item: T,
+	follows: (entry: T) => boolean,
+): void {
+	const at = list.findIndex(follows)
+	list.splice(at < 0 ? list.length : at, 0, item)
+}
+
+const utf8 = new TextEncoder()
+
+/** Rust's order of strings: byte by byte through their UTF-8, not `localeCompare`. */
+function byUtf8(a: string, b: string): number {
+	const x = utf8.encode(a)
+	const y = utf8.encode(b)
+	const shared = Math.min(x.length, y.length)
+	for (let i = 0; i < shared; i++) if (x[i] !== y[i]) return x[i]! - y[i]!
+	return x.length - y.length
+}
+
 /** The runtime's "in N seconds" as a moment on this clock. */
 function retryAt(seconds: number | null): number | null {
 	return seconds === null ? null : Date.now() + seconds * 1000
@@ -137,6 +164,7 @@ export function applyDelta(delta: Delta, server: string | null = null): void {
 			setLobby('paste', delta.data)
 			return
 		case 'skirmish':
+			if (delta.data === null) leftRoom(SKIRMISH_ROOM)
 			setLobby('skirmish', delta.data)
 			return
 		case 'ways':
@@ -365,7 +393,7 @@ function applySessionDelta(delta: SessionDelta, server: string): void {
 					} else if (index >= 0) {
 						bots[index] = bot
 					} else {
-						bots.push(bot)
+						insertInOrder(bots, bot, (b) => byUtf8(b.name, name) > 0)
 					}
 				}),
 			)
@@ -388,7 +416,7 @@ function applySessionDelta(delta: SessionDelta, server: string): void {
 					} else if (index >= 0) {
 						rects[index] = rect
 					} else {
-						rects.push(rect)
+						insertInOrder(rects, rect, (r) => r.allyTeam > allyTeam)
 					}
 				}),
 			)
@@ -433,7 +461,10 @@ function applySessionDelta(delta: SessionDelta, server: string): void {
 			// Another room is another conversation. Only on a change of room: a
 			// reconnect replays the same room through the snapshot and keeps the
 			// backlog, as the snapshot's own comment says.
-			if (session.myBattle?.id !== delta.data?.id) clearRoom(BATTLE_ROOM)
+			if (session.myBattle?.id !== delta.data?.id) {
+				clearRoom(BATTLE_ROOM)
+				leftRoom(server)
+			}
 			setLobby('servers', server, 'myBattle', delta.data)
 			return
 		case 'gameRunning':

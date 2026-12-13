@@ -82,6 +82,12 @@ export type RoomCaps = {
 	 * of your own means. All of that is one fact, so it is one flag.
 	 */
 	spads: boolean
+	/**
+	 * This room is ours to run: what we change in it is final, and nobody's
+	 * word but ours is. Off, a change is somebody else's to take -- SPADS's,
+	 * as a proposal, or the person who opened the room, who alone is heard.
+	 */
+	runs: boolean
 	/** Other people to talk to. Off, the composer is a local command console. */
 	chat: boolean
 	/** A ready flag means something, because somebody is waiting on it. */
@@ -91,8 +97,9 @@ export type RoomCaps = {
 	/** There is a room to leave, as opposed to one that is simply yours. */
 	leave: boolean
 	/**
-	 * The map, game and engine are chosen here rather than by whoever set the
-	 * room up. Off, they are shown as what they are and changed by asking.
+	 * The game and engine are chosen here, from what this machine has, and so
+	 * are an AI's own options. Off, they are shown as what they are: the host's,
+	 * changed by asking, or what the room was opened with.
 	 */
 	picksContent: boolean
 	/**
@@ -144,6 +151,12 @@ export type RoomModel = {
 	exit: Accessor<string | null>
 	/** Which chat room this room's lines are filed under. */
 	log: string
+	/**
+	 * Where the room is, by a name that outlives any view of it: its session's
+	 * server, or its log where there is none. With the battle id it names the
+	 * room for what has to be remembered past a view being torn down.
+	 */
+	place: Accessor<string | undefined>
 	caps: RoomCaps
 	io: RoomIo
 	/** Presets, where this room can carry them. */
