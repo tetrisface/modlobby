@@ -1124,14 +1124,23 @@ impl Session {
 		self.hosting = None;
 		self.seat = None;
 		self.in_flight.clear();
-		let Some(my) = self.state.my_battle.take() else {
+		let Some(id) = self.left_room() else {
 			return vec![];
 		};
-		self.state.forget_room_details(my.id);
 		vec![
 			Effect::Send(Envelope::queue(Area::Other, battle::LEAVE_BATTLE)),
-			Effect::LeftBattle { id: my.id },
+			Effect::LeftBattle { id },
 		]
+	}
+
+	/// Our room is gone, however it went: what lived only as long as we were
+	/// in it goes with it.
+	fn left_room(&mut self) -> Option<u32> {
+		let my = self.state.my_battle.take()?;
+		self.state.forget_room_details(my.id);
+		self.seat = None;
+		self.in_flight.clear();
+		Some(my.id)
 	}
 
 	pub fn handle(&mut self, event: ServerEvent) -> Vec<Effect> {
@@ -1297,7 +1306,7 @@ impl Session {
 			E::BattleClosed { id } => {
 				state.close_battle(id);
 				if state.my_battle.as_ref().is_some_and(|my| my.id == id) {
-					state.my_battle = None;
+					self.left_room();
 					return vec![Effect::LeftBattle { id }];
 				}
 				vec![]
@@ -1337,10 +1346,7 @@ impl Session {
 				state.leave_battle(id, &name);
 				let me = state.me.as_deref() == Some(name.as_str());
 				if me && state.my_battle.as_ref().is_some_and(|my| my.id == id) {
-					state.my_battle = None;
-					state.forget_room_details(id);
-					self.seat = None;
-					self.in_flight.clear();
+					self.left_room();
 					return vec![Effect::LeftBattle { id }];
 				}
 				vec![]
@@ -1498,15 +1504,12 @@ impl Session {
 			E::ForceQuitBattle => {
 				// The server has already dropped us; keeping the room on screen
 				// would leave every action in it silently doing nothing.
-				let Some(my) = state.my_battle.take() else {
+				let Some(id) = self.left_room() else {
 					return vec![];
 				};
-				state.forget_room_details(my.id);
-				self.seat = None;
-				self.in_flight.clear();
 				vec![
 					Effect::Notice("you were removed from the room".into()),
-					Effect::LeftBattle { id: my.id },
+					Effect::LeftBattle { id },
 				]
 			}
 			E::FriendListBegin => {
@@ -3787,6 +3790,30 @@ mod tests {
 		assert_eq!(sent_lines(&effects), ["LEAVEBATTLE"]);
 		assert!(effects.contains(&Effect::LeftBattle { id: 5 }));
 		assert!(s.leave_battle().is_empty());
+	}
+
+	/// A room closed under us takes the seat with it: the next room must not
+	/// be told the team we had in the last one.
+	#[test]
+	fn a_closed_room_takes_our_seat_with_it() {
+		let mut s = ready_with_room();
+		feed(
+			&mut s,
+			&["BATTLEOPENED 9 0 0 host2 1.2.3.4 8452 16 1 0 h R\tv\tm\tt\tg"],
+		);
+		s.join_battle(9, Some("pw"), "1".into());
+		feed(&mut s, &["JOINBATTLE 9 -1", "JOINEDBATTLE 9 me 1"]);
+		s.take_seat(2, 1, false).expect("a passworded room is ours");
+
+		assert_eq!(
+			feed(&mut s, &["BATTLECLOSED 9"]),
+			vec![Effect::LeftBattle { id: 9 }]
+		);
+		assert_eq!(s.seat(), None);
+
+		s.join_battle(5, None, "1".into());
+		feed(&mut s, &["JOINBATTLE 5 -1", "JOINEDBATTLE 5 me 1"]);
+		assert!(!sent_status(&feed(&mut s, &["REQUESTBATTLESTATUS"])).player);
 	}
 
 	#[test]

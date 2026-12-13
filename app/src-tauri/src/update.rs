@@ -426,6 +426,8 @@ async fn install_pending(
 
 	let outcome = install(handle, staged, &update, &bytes);
 	if let Err(err) = &outcome {
+		// Still downloaded, still on offer; the next click tries again.
+		*staged.held.lock().expect("staged update") = Some(Pending::Downloaded(update, bytes));
 		say(UpdateProgress::Failed {
 			reason: err.message.clone(),
 		});
@@ -798,15 +800,26 @@ fn install(
 	// in-game widget back out of the user's data directory will not run --
 	// nor the one that marks the session as ended, without which every
 	// update would read as a crash and the updated client would look hourly.
-	if let Some(held) = handle.try_state::<crate::InGameHandle>() {
-		drop(held.lock().expect("in-game").take());
-	}
+	// The widget's files go now; the listener behind them is kept until the
+	// install has worked, so a failed one leaves Escape to the next game.
+	let held = handle.try_state::<crate::InGameHandle>();
+	let ingame = held.as_ref().and_then(|held| {
+		let mut ingame = held.lock().expect("in-game").take()?;
+		ingame.uninstall();
+		Some(ingame)
+	});
 	if let Some(app) = handle.try_state::<App>() {
 		app.update_memory.ended();
 	}
-	update
-		.install(bytes)
-		.map_err(|err| ApiError::new("update", format!("installing {}: {err}", update.version)))?;
+	if let Err(err) = update.install(bytes) {
+		if let Some(held) = held {
+			*held.lock().expect("in-game") = ingame;
+		}
+		return Err(ApiError::new(
+			"update",
+			format!("installing {}: {err}", update.version),
+		));
+	}
 	// NSIS has exited this process by now; the kept file is for the next
 	// start to recognise as its own version and remove. The AppImage was
 	// rewritten under our feet and nothing relaunches anything, so that is

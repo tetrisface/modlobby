@@ -1,6 +1,15 @@
 import { MemoryRouter, Route, createMemoryHistory } from '@solidjs/router'
-import { fireEvent, render } from '@solidjs/testing-library'
-import { beforeAll, beforeEach, describe, expect, test, vi } from 'vitest'
+import { cleanup, fireEvent, render } from '@solidjs/testing-library'
+import { invoke } from '@tauri-apps/api/core'
+import {
+	afterEach,
+	beforeAll,
+	beforeEach,
+	describe,
+	expect,
+	test,
+	vi,
+} from 'vitest'
 import type { Settings } from '../ipc/bindings/Settings'
 import { setBuild } from '../store/build'
 import { applySettings } from '../store/settings'
@@ -300,6 +309,47 @@ describe('choosing where a notification goes', () => {
 
 		mention.click('In lobby')
 		expect(ring.lit()).toEqual(['Desktop'])
+	})
+})
+
+describe('a change made elsewhere while the page has one waiting', () => {
+	beforeEach(() => {
+		cleanup()
+		applySettings(loaded())
+	})
+	afterEach(() => {
+		cleanup()
+		vi.useRealTimers()
+		vi.mocked(invoke).mockImplementation(async () => {
+			throw new Error('not in this test')
+		})
+	})
+
+	test('keeps what is waiting to be saved', () => {
+		const { container } = openNotifications()
+		const mention = choiceFor(container, 'Someone says my name')
+		mention.click('In lobby')
+		// The wheel sizing the interface writes the settings meanwhile.
+		applySettings({ ...loaded(), ui: { scale: { '1920x1080': 110 } } })
+		expect(mention.lit()).toEqual(['In lobby', 'Desktop'])
+	})
+
+	test('takes what the app made of a save, rather than saving again', async () => {
+		vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+		const saves: Settings[] = []
+		vi.mocked(invoke).mockImplementation(async (_command, args) => {
+			const sent = (args as { settings: Settings }).settings
+			saves.push(sent)
+			return {
+				...sent,
+				notifications: { ...sent.notifications, mention: 'off' },
+			}
+		})
+		const { container } = openNotifications()
+		choiceFor(container, 'Someone says my name').click('In lobby')
+		await vi.advanceTimersByTimeAsync(5_000)
+		expect(saves).toHaveLength(1)
+		expect(choiceFor(container, 'Someone says my name').lit()).toEqual(['Off'])
 	})
 })
 

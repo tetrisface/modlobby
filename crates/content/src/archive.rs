@@ -127,19 +127,11 @@ pub fn package_files(data_dir: &Path, package_md5: &str) -> Result<Vec<String>, 
 	Ok(index(&sdp)?.into_iter().map(|(name, _)| name).collect())
 }
 
-/// Every file under `prefix` in an unpacked game directory, as paths the
-/// archive would list them by (`units/armcom.lua`).
-pub fn unpacked_files(data_dir: &Path, prefix: &str) -> Vec<String> {
-	let Ok(games) = std::fs::read_dir(data_dir.join("games")) else {
-		return Vec::new();
-	};
+/// Every file under `prefix` in the unpacked game directory `game`, as paths
+/// the archive would list them by (`units/armcom.lua`).
+pub fn unpacked_files(game: &Path, prefix: &str) -> Vec<String> {
 	let mut found = Vec::new();
-	for game in games.flatten() {
-		let root = game.path().join(prefix);
-		if root.is_dir() {
-			walk(&root, prefix.trim_end_matches('/'), &mut found);
-		}
-	}
+	walk(&game.join(prefix), prefix.trim_end_matches('/'), &mut found);
 	found
 }
 
@@ -180,22 +172,6 @@ pub fn from_package(data_dir: &Path, package_md5: &str, file: &str) -> Result<Ve
 		.take(MOST_WE_WILL_READ)
 		.read_to_end(&mut contents)?;
 	Ok(contents)
-}
-
-/// The same file from an unpacked game directory, for a game built locally.
-///
-/// `games/*.sdd` is how a developer runs a checkout of the game itself, and
-/// those never appear in rapid. The first directory holding the file wins;
-/// there is normally only one.
-pub fn from_unpacked(data_dir: &Path, file: &str) -> Option<Vec<u8>> {
-	let games = std::fs::read_dir(data_dir.join("games")).ok()?;
-	for entry in games.flatten() {
-		let candidate = entry.path().join(file);
-		if let Ok(bytes) = std::fs::read(&candidate) {
-			return Some(bytes);
-		}
-	}
-	None
 }
 
 #[cfg(test)]
@@ -301,17 +277,5 @@ mod tests {
 			from_package(dir.path(), &package, "modoptions.lua"),
 			Err(Error::Malformed(_))
 		));
-	}
-
-	#[test]
-	fn an_unpacked_game_is_read_straight_off_the_disk() {
-		let dir = tempfile::tempdir().unwrap();
-		let game = dir.path().join("games").join("Beyond-All-Reason.sdd");
-		std::fs::create_dir_all(&game).unwrap();
-		std::fs::write(game.join("modoptions.lua"), b"local x").unwrap();
-		assert_eq!(
-			from_unpacked(dir.path(), "modoptions.lua").unwrap(),
-			b"local x"
-		);
 	}
 }

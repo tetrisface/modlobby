@@ -6,6 +6,7 @@ import {
 	createSignal,
 	onCleanup,
 	type ParentProps,
+	untrack,
 } from 'solid-js'
 import { createStore, reconcile, unwrap } from 'solid-js/store'
 import { AboutRows } from '../components/AboutRows'
@@ -19,6 +20,7 @@ import { api, describeError } from '../ipc/client'
 import { pushNotice } from '../store/chat'
 import { REPO, SUPPORT } from '../lib/links'
 import { createOverview } from '../lib/overview'
+import { fingerprint, rebase } from '../lib/rebase'
 import { bounds } from '../lib/scale'
 import { MOD, shortcut } from '../lib/platform'
 import {
@@ -98,24 +100,6 @@ const anchor = (id: SectionId) => `settings-${id}`
  * for the overview to call that section the one being read.
  */
 const READ_LINE = 48
-
-/**
- * The draft as a string, with object keys in a fixed order.
- *
- * Used only to answer "has anything actually changed": the settings that come
- * back from Rust and the draft cloned from them agree on key order, but
- * [`blank`] need not, and a spurious first save would write the placeholder
- * over the file.
- */
-function fingerprint(value: unknown): string {
-	return JSON.stringify(value, (_key, held: unknown) =>
-		held && typeof held === 'object' && !Array.isArray(held)
-			? Object.fromEntries(
-					Object.entries(held).sort(([a], [b]) => a.localeCompare(b)),
-				)
-			: held,
-	)
-}
 
 /**
  * A number field's value, or `null` while it is not one yet.
@@ -214,19 +198,26 @@ export function SettingsView() {
 
 	/** What is in the file, as far as we know. */
 	let saved = fingerprint(unwrap(settings()) ?? blankSettings())
+	/** What the draft's edits are edits of. */
+	let base = structuredClone(unwrap(draft))
 	let pending: ReturnType<typeof setTimeout> | undefined
 
 	createEffect(() => {
 		const current = settings()
 		if (!current) return
-		// An edit made in the file, or our own write coming back. Either way this
-		// is now what the file says, so it is neither a change to save nor one to
-		// draw attention to.
-		saved = fingerprint(current)
+		// An edit made in the file, another part of the app writing -- the wheel
+		// sizing the interface -- or our own write coming back. Either way this
+		// is now what the file says, and edits still waiting to be saved go on
+		// top of it rather than being lost.
+		const theirs = structuredClone(unwrap(current))
+		saved = fingerprint(theirs)
+		const mine = untrack(() => structuredClone(unwrap(draft)))
+		const next = rebase(base, theirs, mine)
+		base = theirs
 		// Reconciled, not replaced: our own save comes back through here while
 		// its field is still being typed in, and a server card made anew for a
 		// list that only looks new takes the focus and the half-typed ports away.
-		setDraft(reconcile(structuredClone(unwrap(current))))
+		setDraft(reconcile(next))
 	})
 
 	// Reading the whole draft is what subscribes this to every field in it.
@@ -251,8 +242,12 @@ export function SettingsView() {
 
 	async function save() {
 		setState('saving')
+		const sent = structuredClone(unwrap(draft))
 		try {
-			const written = await api.updateSettings(structuredClone(unwrap(draft)))
+			const written = await api.updateSettings(sent)
+			// The answer is to what was sent: whatever the app made of it is
+			// taken, and only what was typed since stays waiting to be saved.
+			base = sent
 			saved = fingerprint(written)
 			applySettings(written)
 			setState('saved')

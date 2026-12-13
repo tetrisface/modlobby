@@ -6,7 +6,7 @@
 //! it can be searched with `rg` and sliced with `jq` without a log service.
 //!
 //! Started before the settings are read, so that reading them is logged too;
-//! their filter takes over once they are ([`Logging::set_filter`]).
+//! their filter takes over once they are ([`LogFilter::set`]).
 
 use std::path::Path;
 
@@ -19,15 +19,19 @@ use tracing_subscriber::{EnvFilter, Registry, fmt, reload};
 /// Dropping this stops the background writer, so it lives as long as the app.
 pub struct Logging {
 	_guard: Option<WorkerGuard>,
-	filter: reload::Handle<EnvFilter, Registry>,
+	filter: LogFilter,
 }
+
+/// The live filter, for whoever applies the settings.
+#[derive(Clone)]
+pub struct LogFilter(reload::Handle<EnvFilter, Registry>);
 
 /// How many daily files are kept. A fortnight covers "it broke last week"
 /// and stops the directory growing for as long as the app is installed.
 pub const KEEP_DAYS: usize = 14;
 
 /// Logs to the console and to `logs/` under `dir`, filtered by the setting's
-/// default until [`Logging::set_filter`]. A logs directory that cannot be
+/// default until [`LogFilter::set`]. A logs directory that cannot be
 /// made costs the file, not the app: the console is left.
 pub fn start(dir: &Path) -> Logging {
 	let first = settings::model::Logging::default().filter;
@@ -60,14 +64,20 @@ pub fn start(dir: &Path) -> Logging {
 	}
 	Logging {
 		_guard: guard,
-		filter: handle,
+		filter: LogFilter(handle),
 	}
 }
 
 impl Logging {
+	pub fn filter(&self) -> LogFilter {
+		self.filter.clone()
+	}
+}
+
+impl LogFilter {
 	/// The `logging.filter` setting. `RUST_LOG` still wins when set.
-	pub fn set_filter(&self, filter: &str) {
-		if let Err(err) = self.filter.reload(env_filter(filter)) {
+	pub fn set(&self, filter: &str) {
+		if let Err(err) = self.0.reload(env_filter(filter)) {
 			tracing::warn!(%err, "the log filter was not changed");
 		}
 	}

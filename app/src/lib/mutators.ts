@@ -47,12 +47,16 @@ export function offers(tags: { [key in string]: string } | undefined): Offer[] {
 /**
  * Whether the room's host runs mods: it says so, or offers or loads some.
  * The first alone is enough, so a host with nothing loaded or used yet still
- * shows where mods are added.
+ * shows where mods are added. `hosts_mutators` in `lobby-core` says the same.
  */
 export function hostsMods(
 	tags: { [key in string]: string } | undefined,
 ): boolean {
-	return Boolean(tags?.['game/mutatorhost']) || offers(tags).length > 0
+	return (
+		Boolean(tags?.['game/mutatorhost']) ||
+		offers(tags).length > 0 ||
+		Boolean(tags?.['game/mutator0'])
+	)
 }
 
 /**

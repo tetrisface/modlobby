@@ -31,9 +31,11 @@ describe('mutators', () => {
 		expect(offers(undefined)).toEqual([])
 	})
 
-	test('a host runs mods when it says so, or offers some', () => {
+	test('a host runs mods when it says so, or offers or loads some', () => {
 		expect(hostsMods({ 'game/mutatorhost': '0.4.0' })).toBe(true)
 		expect(hostsMods({ 'game/mutatoroffer0': 'tanks' })).toBe(true)
+		expect(hostsMods({ 'game/mutator0': 'tanks' })).toBe(true)
+		expect(hostsMods({ 'game/mutator0': '' })).toBe(false)
 		expect(hostsMods({ 'game/modoptions/startmetal': '1000' })).toBe(false)
 		expect(hostsMods(undefined)).toBe(false)
 	})

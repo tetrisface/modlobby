@@ -392,7 +392,6 @@ impl Library {
 			.find(|sdp| sdp.is_file())
 	}
 
-	/// The archive under `games/` in any data directory whose own name is
 	/// An archive under `games/` by its file name, in any data directory: how
 	/// the engine finds an archive no name inside it answers to. `None` for a
 	/// name that is not one plain file name.
@@ -424,9 +423,9 @@ impl Library {
 
 	/// One file out of the installed game, by the version a room reports.
 	///
-	/// Rapid first, then an unpacked `games/*.sdd` for anyone running a
-	/// checkout of the game itself. `None` when the game is not installed,
-	/// which is a normal state and not an error.
+	/// Rapid first, then the unpacked `games/*.sdd` of that name, for anyone
+	/// running a checkout of the game itself. `None` when the game is not
+	/// installed, which is a normal state and not an error.
 	pub fn game_file(&self, display_name: &str, file: &str) -> Option<Vec<u8>> {
 		if let Some(md5) = self.rapid_md5(display_name)
 			&& let Some(bytes) = self
@@ -436,9 +435,12 @@ impl Library {
 		{
 			return Some(bytes);
 		}
-		self.dirs
-			.all()
-			.find_map(|dir| archive::from_unpacked(dir, file))
+		std::fs::read(self.unpacked_game(display_name)?.join(file)).ok()
+	}
+
+	/// The unpacked `games/*.sdd` whose `modinfo.lua` names it `display_name`.
+	fn unpacked_game(&self, display_name: &str) -> Option<PathBuf> {
+		self.game_archive(display_name).filter(|game| game.is_dir())
 	}
 
 	/// Every file under `prefix` in the game with this display name --
@@ -456,10 +458,8 @@ impl Library {
 				.filter(|file| file.to_ascii_lowercase().starts_with(&wanted))
 				.collect();
 		}
-		self.dirs
-			.all()
-			.map(|dir| archive::unpacked_files(dir, prefix))
-			.find(|files| !files.is_empty())
+		self.unpacked_game(display_name)
+			.map(|game| archive::unpacked_files(&game, prefix))
 			.unwrap_or_default()
 	}
 
@@ -841,6 +841,32 @@ version = \"test-31115-21dbf79\"
 		let library = Library::new(DataDirs::only(dir.path()));
 		assert!(library.has_game("SplinterFaction 0.1.86"));
 		assert!(!library.has_game("SplinterFaction 0.1.87"));
+	}
+
+	/// An unpacked game answers for the name its `modinfo.lua` gives, and
+	/// only for that: another game's files are not this one's.
+	#[test]
+	fn an_unpacked_game_answers_only_for_its_own_name() {
+		let dir = tempfile::tempdir().unwrap();
+		for (folder, name) in [("A.sdd", "alpha"), ("B.sdd", "beta")] {
+			let game = dir.path().join("games").join(folder);
+			std::fs::create_dir_all(game.join("units")).unwrap();
+			std::fs::write(
+				game.join("modinfo.lua"),
+				format!("local modinfo = {{\n\tname = \"{name}\",\n\tversion = \"1\",\n}}\n"),
+			)
+			.unwrap();
+			std::fs::write(game.join("modoptions.lua"), name).unwrap();
+			std::fs::write(game.join("units").join(format!("{name}.lua")), "").unwrap();
+		}
+		let library = Library::new(DataDirs::only(dir.path()));
+		assert_eq!(
+			library.game_file("beta 1", "modoptions.lua").as_deref(),
+			Some(&b"beta"[..])
+		);
+		assert_eq!(library.game_files("beta 1", "units/"), ["units/beta.lua"]);
+		assert_eq!(library.game_file("gamma 1", "modoptions.lua"), None);
+		assert!(library.game_files("gamma 1", "units/").is_empty());
 	}
 
 	#[test]

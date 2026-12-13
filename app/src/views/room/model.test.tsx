@@ -626,6 +626,20 @@ describe('a room behind the seam', () => {
 		expect(container.querySelector('.room-title button')).toBeTruthy()
 	})
 
+	test('one of several bosses tells the host to start too', async () => {
+		const { container } = await open(
+			fakeRoom({
+				caps: SERVED,
+				my: () => myBattle({ boss: 'alice,me' }),
+				users: () => ({
+					me: user('me', { battleStatus: status({ ready: true }) }),
+				}),
+				io: recordingIo([]),
+			}),
+		)
+		expect(buttons(container, '.card-actions')).toContain('Start the game')
+	})
+
 	test('a start the host refuses but would force becomes a force start', async () => {
 		const calls: Calls = []
 		const { container } = await open(

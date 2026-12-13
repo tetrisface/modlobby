@@ -162,7 +162,26 @@ export function applyDelta(delta: Delta, server: string | null = null): void {
 	applySessionDelta(delta, server)
 }
 
-function applySessionDelta(delta: Delta, server: string): void {
+/** A change one server's session owns: none that `applyDelta` takes itself. */
+type SessionDelta = Exclude<
+	Delta,
+	{
+		type:
+			| 'engine'
+			| 'content'
+			| 'contentCheck'
+			| 'download'
+			| 'paste'
+			| 'skirmish'
+			| 'ways'
+			| 'alert'
+			| 'notice'
+			| 'sandboxRefused'
+			| 'chat'
+	}
+>
+
+function applySessionDelta(delta: SessionDelta, server: string): void {
 	if (!lobby.servers[server]) setLobby('servers', server, emptyServer())
 	const session = lobby.servers[server]
 	if (!session) return
@@ -439,5 +458,8 @@ function applySessionDelta(delta: Delta, server: string): void {
 		case 'friends':
 			setLobby('servers', server, 'friends', delta.data)
 			return
+		default:
+			// A change the runtime added and nothing here applies fails to build.
+			delta satisfies never
 	}
 }

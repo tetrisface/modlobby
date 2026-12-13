@@ -75,9 +75,13 @@ export function setScale(percent: number): void {
 	}
 	setSettingsSignal(written)
 	clearTimeout(pending)
+	// Read again when it is sent: a write made meanwhile is the whole file now,
+	// and this one replaces it.
 	pending = setTimeout(() => {
+		const latest = settings()
+		if (latest === null) return
 		api
-			.updateSettings(written)
+			.updateSettings(latest)
 			.catch(() => pushNotice('warning', 'could not save the interface size'))
 	}, SAVE_AFTER)
 }

@@ -177,11 +177,13 @@ fn set(room: &mut Room, tail: &str) -> Outcome {
 			room.set_layout(teams, size);
 			format!("{teams} teams")
 		}),
-		"startpostype" => count(value, "!set startPosType <0-2>", |pos| {
-			let pos = (pos - 1) as u8;
-			room.set_start_pos(pos);
-			format!("start positions: {}", crate::start_pos_name(pos))
-		}),
+		"startpostype" => match value.parse::<u8>() {
+			Ok(pos @ 0..=2) if room.set_start_pos(pos) => {
+				Outcome::Did(format!("start positions: {}", crate::start_pos_name(pos)))
+			}
+			Ok(pos @ 0..=2) => Outcome::Said(format!("startPosType is already {pos}")),
+			_ => Outcome::Said("!set startPosType <0-2>".to_owned()),
+		},
 		_ => Outcome::Said(format!("!set {key} is a host's setting; try !bSet.")),
 	}
 }
@@ -290,6 +292,19 @@ mod tests {
 			game: true,
 			map: true,
 		}
+	}
+
+	/// SPADS' own numbers: 0 the map's, 1 random, 2 boxes. Nothing else.
+	#[test]
+	fn start_pos_type_takes_the_number_as_spads_does() {
+		let mut room = room();
+		did(&mut room, "!set startPosType 0");
+		assert_eq!(room.start_pos(), 0);
+		did(&mut room, "!set startPosType 2");
+		assert_eq!(room.start_pos(), 2);
+		assert!(said(&mut room, "!set startPosType 2").contains("already"));
+		said(&mut room, "!set startPosType 3");
+		assert_eq!(room.start_pos(), 2);
 	}
 
 	#[test]

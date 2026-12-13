@@ -1430,10 +1430,11 @@ pub fn settings_recovered(app: State<'_, App>) -> Option<String> {
 pub async fn update_settings(
 	app: State<'_, App>,
 	overlay: State<'_, std::sync::Arc<crate::overlay::Controller>>,
+	log_filter: State<'_, crate::logging::LogFilter>,
 	settings: Settings,
 ) -> Result<Settings> {
 	let written = app.settings.update(|current| *current = settings)?;
-	crate::push_settings(&app.client, &overlay, &written).await;
+	crate::push_settings(&app.client, &overlay, &log_filter, &written).await;
 	Ok(written)
 }
 
@@ -1493,6 +1494,7 @@ pub fn merged(
 pub async fn trust_mods(
 	app: State<'_, App>,
 	overlay: State<'_, std::sync::Arc<crate::overlay::Controller>>,
+	log_filter: State<'_, crate::logging::LogFilter>,
 	asks: Vec<TrustAsk>,
 	sandboxed: bool,
 ) -> Result<Settings> {
@@ -1506,7 +1508,7 @@ pub async fn trust_mods(
 			&now,
 		);
 	})?;
-	crate::push_settings(&app.client, &overlay, &written).await;
+	crate::push_settings(&app.client, &overlay, &log_filter, &written).await;
 	Ok(written)
 }
 
@@ -1517,6 +1519,7 @@ pub async fn trust_mods(
 pub async fn run_game_outside_sandbox(
 	app: State<'_, App>,
 	overlay: State<'_, std::sync::Arc<crate::overlay::Controller>>,
+	log_filter: State<'_, crate::logging::LogFilter>,
 	label: String,
 ) -> Result<Settings> {
 	let (game, label) = lobby_runtime::games::game_key(Some(label.clone()), &label);
@@ -1526,7 +1529,7 @@ pub async fn run_game_outside_sandbox(
 		games.retain(|held| held.game != game);
 		games.push(settings::model::OpenGame { game, label, since });
 	})?;
-	crate::push_settings(&app.client, &overlay, &written).await;
+	crate::push_settings(&app.client, &overlay, &log_filter, &written).await;
 	Ok(written)
 }
 

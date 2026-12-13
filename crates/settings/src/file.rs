@@ -42,11 +42,18 @@ pub fn config_dir() -> PathBuf {
 #[derive(Debug, Clone)]
 pub struct Store {
 	dir: PathBuf,
-	current: Arc<Mutex<Settings>>,
-	/// Hash of what we wrote last, so the watcher can tell our writes from the user's.
-	last_written: Arc<Mutex<Option<u64>>>,
+	/// One lock for the copy and the hash, held across each read and write of
+	/// the file, so neither can be seen or left half changed.
+	held: Arc<Mutex<Held>>,
 	/// What was done at this start about a file that did not parse.
 	recovered: Option<String>,
+}
+
+#[derive(Debug)]
+struct Held {
+	current: Settings,
+	/// Hash of what we wrote last, so the watcher can tell our writes from the user's.
+	last_written: Option<u64>,
 }
 
 impl Store {
@@ -84,8 +91,10 @@ impl Store {
 		};
 		Ok(Self {
 			dir,
-			current: Arc::new(Mutex::new(settings)),
-			last_written: Arc::new(Mutex::new(None)),
+			held: Arc::new(Mutex::new(Held {
+				current: settings,
+				last_written: None,
+			})),
 			recovered,
 		})
 	}
@@ -105,14 +114,21 @@ impl Store {
 	}
 
 	pub fn get(&self) -> Settings {
-		self.current.lock().expect("settings lock").clone()
+		self.held.lock().expect("settings lock").current.clone()
 	}
 
 	/// Applies `change` to the file as minimal edits — comments, order and
 	/// unrelated keys stay as the user left them — and to the in-memory copy.
 	pub fn update(&self, change: impl FnOnce(&mut Settings)) -> Result<Settings, Error> {
 		let path = self.path();
-		let before = self.get();
+		let mut held = self.held.lock().expect("settings lock");
+		let text = std::fs::read_to_string(&path).map_err(|source| Error::Io {
+			path: path.clone(),
+			source,
+		})?;
+		// The change is to the file as it is: a hand edit the watcher has not
+		// re-read yet is kept in the copy, not just on disk.
+		let before = parse(&path, &text).unwrap_or_else(|_| held.current.clone());
 		let mut after = before.clone();
 		change(&mut after);
 		// What a change implies, whoever made it: the servers every install
@@ -124,10 +140,6 @@ impl Store {
 		if after == before {
 			return Ok(after);
 		}
-		let text = std::fs::read_to_string(&path).map_err(|source| Error::Io {
-			path: path.clone(),
-			source,
-		})?;
 		let root =
 			CstRootNode::parse(&text, &ParseOptions::default()).map_err(|err| Error::Invalid {
 				path: path.clone(),
@@ -144,23 +156,24 @@ impl Store {
 		// A backup of the last user-visible version before we touch it.
 		let _ = std::fs::copy(&path, self.dir.join(format!("{FILE_NAME}.bak")));
 		write_atomic(&path, &edited)?;
-		*self.last_written.lock().expect("hash lock") = Some(hash(&edited));
-		*self.current.lock().expect("settings lock") = after.clone();
+		held.last_written = Some(hash(&edited));
+		held.current = after.clone();
 		Ok(after)
 	}
 
 	/// Re-reads the file after an external change. `Ok(None)` means it was our own write.
 	pub(crate) fn reload(&self) -> Result<Option<Settings>, Error> {
 		let path = self.path();
+		let mut held = self.held.lock().expect("settings lock");
 		let text = std::fs::read_to_string(&path).map_err(|source| Error::Io {
 			path: path.clone(),
 			source,
 		})?;
-		if *self.last_written.lock().expect("hash lock") == Some(hash(&text)) {
+		if held.last_written == Some(hash(&text)) {
 			return Ok(None);
 		}
 		let settings = parse(&path, &text)?;
-		*self.current.lock().expect("settings lock") = settings.clone();
+		held.current = settings.clone();
 		Ok(Some(settings))
 	}
 }
@@ -657,6 +670,26 @@ mod tests {
 		assert_eq!(entry["builtin"], "later");
 		assert_eq!(entry["later"], 1);
 		assert_eq!(entry["username"], "me");
+	}
+
+	/// A hand edit the watcher has not re-read yet, then a write from the
+	/// app: the file and the copy the app works from both keep the edit.
+	#[test]
+	fn a_write_keeps_a_hand_edit_not_yet_reread() {
+		let dir = tempfile::tempdir().unwrap();
+		let store = Store::open(dir.path()).unwrap();
+		store.update(|s| s.chat.max_lines = 3).unwrap();
+		let text = std::fs::read_to_string(store.path()).unwrap();
+		let edited = text.replace("\"maxLines\": 3", "\"maxLines\": 7");
+		assert_ne!(edited, text);
+		std::fs::write(store.path(), edited).unwrap();
+
+		store
+			.update(|s| s.servers[0].username = "alice".into())
+			.unwrap();
+		assert_eq!(load(&store.path()).unwrap().chat.max_lines, 7);
+		assert_eq!(store.get().chat.max_lines, 7);
+		assert_eq!(store.get().servers[0].username, "alice");
 	}
 
 	#[test]

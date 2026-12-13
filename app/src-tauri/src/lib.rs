@@ -89,8 +89,10 @@ fn boot_script(app: &state::App, staged: &update::Staged) -> String {
 pub(crate) async fn push_settings(
 	client: &lobby_runtime::Client,
 	overlay: &overlay::Controller,
+	log_filter: &logging::LogFilter,
 	settings: &settings::Settings,
 ) {
+	log_filter.set(&settings.logging.filter);
 	// The content check needs to know where BAR keeps its files.
 	let _ = client.set_data_dir(settings.paths.data_dir.clone()).await;
 	let _ = client.set_auto_launch(settings.play.auto_launch).await;
@@ -290,7 +292,8 @@ pub fn run() {
 	// without settings, so it is told where the user is looking.
 	let settings = settings::Store::open(config_dir)
 		.unwrap_or_else(|err| fatal(&format!("modlobby cannot start.\n\n{err}")));
-	logging.set_filter(&settings.get().logging.filter);
+	let log_filter = logging.filter();
+	log_filter.set(&settings.get().logging.filter);
 	tracing::debug!(ms = since_start(), "startup: settings read");
 	let app = state::App::open(settings);
 	tracing::debug!(ms = since_start(), "startup: app opened");
@@ -324,6 +327,7 @@ pub fn run() {
 		// makes by itself need not wait for a window to begin.
 		.manage(staged)
 		.manage(app)
+		.manage(log_filter.clone())
 		.manage(autologin::StartLogins::default())
 		.append_invoke_initialization_script(boot)
 		.plugin(tauri_plugin_opener::init())
@@ -580,7 +584,7 @@ pub fn run() {
 					}))
 					.await;
 				let _ = client.set_bar_content(bar).await;
-				push_settings(&client, &controller, &at_start).await;
+				push_settings(&client, &controller, &log_filter, &at_start).await;
 				// What the builds root collected and should not keep: staging a
 				// build never finished, games set aside, builds nobody asked
 				// for in months. Off the async threads; nothing waits for it.
@@ -619,7 +623,7 @@ pub fn run() {
 				}
 				while let Some(event) = watch.recv().await {
 					if let settings::SettingsEvent::Changed(settings) = &event {
-						push_settings(&client, &controller, settings).await;
+						push_settings(&client, &controller, &log_filter, settings).await;
 					}
 					let _ = handle.emit("settings", &event);
 				}

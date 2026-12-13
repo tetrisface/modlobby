@@ -518,9 +518,10 @@ pub async fn spawn(
 		tracing::warn!(%err, "the mods' settings baseline was not written");
 	}
 
-	// A replay is a file the engine opens itself, and the replays directory
-	// holds every game's chat: the one being played goes in as a copy, and
-	// the engine is pointed at that.
+	// A file target -- a replay, or a skirmish's start script -- sits in a
+	// data root, which the engine only ever sees through views of its
+	// content directories. It goes in as a copy, and the engine is pointed at
+	// that. A replay must: the replays directory holds every game's chat.
 	let target = if Path::new(&target).is_file() {
 		let demos = mods.write.join("demos");
 		std::fs::create_dir_all(&demos)

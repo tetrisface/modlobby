@@ -173,7 +173,7 @@ export function Room() {
 		if (!room.caps.spads) return null
 		const me = room.me()
 		if (me === null) return null
-		if (room.my()?.boss === me) return 'boss'
+		if (isBoss(room.my()?.boss, me)) return 'boss'
 		const seated = room.users()[me]?.battleStatus?.player ?? false
 		return seated ? 'player' : null
 	})

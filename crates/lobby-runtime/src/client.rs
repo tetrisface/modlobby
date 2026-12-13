@@ -1669,9 +1669,6 @@ struct Runtime {
 	track_check: Option<TrackCheck>,
 	reach_tx: mpsc::Sender<(String, Reach)>,
 	reach_rx: mpsc::Receiver<(String, Reach)>,
-	/// The standing of each of the room's mods as last worked out, in load
-	/// order; empty for a room that loads none.
-	standings: Vec<Standing>,
 	/// Each server's rapid master index, by server id; see [`Self::rapid_master`].
 	rapid_masters: BTreeMap<String, String>,
 	map_searches: BTreeMap<String, String>,
@@ -2293,7 +2290,6 @@ impl Runtime {
 			track_check: None,
 			reach_tx,
 			reach_rx,
-			standings: Vec::new(),
 			rapid_masters: BTreeMap::new(),
 			map_searches: BTreeMap::new(),
 			bar_maps: BTreeSet::new(),
@@ -2884,10 +2880,13 @@ impl Runtime {
 				// had does not cost the map, which comes from elsewhere.
 				let mut found_map = false;
 				let mut no_map = None;
-				let mut no_game = None;
+				// Games and mutators come as separate runs, and each must work.
+				let mut no_game = Vec::new();
 				for run in runs {
 					if run.has_games() {
-						no_game = fetch_games(&run, &room, &their_rapid, &sources, &progress).await;
+						no_game.extend(
+							fetch_games(&run, &room, &their_rapid, &sources, &progress).await,
+						);
 						continue;
 					}
 					if found_map {
@@ -2910,7 +2909,7 @@ impl Runtime {
 					},
 					_ => Ok(()),
 				};
-				fetched(no_game, map)
+				fetched((!no_game.is_empty()).then(|| no_game.join("; ")), map)
 			};
 			// The stop side owns a sender the runtime drops; either the work
 			// finishing or that drop ends the wait. Letting the work go is
@@ -3181,7 +3180,6 @@ impl Runtime {
 		let mutators_here = mutators.iter().all(|(_, here, _)| *here);
 		let all_trusted = trust::all_trusted(&standings);
 		let mutators_to_fetch = fetchable(&mutators);
-		self.standings = standings;
 		self.start_check(
 			CheckKey {
 				engine: key.0.clone(),
@@ -3597,8 +3595,7 @@ impl Runtime {
 					return;
 				};
 				let effects = conn.session.leave_battle();
-				self.project_effects(&server, &effects);
-				self.apply_effects(&server, effects).await;
+				self.commit(&server, effects).await;
 			}
 			Command::Launch { dirs, reply } => {
 				let result = if self.linked().is_empty() {
@@ -4118,7 +4115,7 @@ impl Runtime {
 							.and_then(|conn| conn.session.status_held(until))
 							.into_iter()
 							.collect();
-						self.apply_effects(server, effects).await;
+						self.commit(server, effects).await;
 					}
 				}
 				PolicyEvent::Sent { area, lines, .. } => {
@@ -4129,7 +4126,7 @@ impl Runtime {
 							.and_then(|conn| conn.session.status_sent())
 							.into_iter()
 							.collect();
-						self.apply_effects(server, effects).await;
+						self.commit(server, effects).await;
 					}
 				}
 				// The status it replaced never leaves, so no answer to it comes.
@@ -4166,8 +4163,7 @@ impl Runtime {
 				// A command changes what the view shows as surely as a line from
 				// the server does: a ready given for later sends nothing, so no
 				// echo would ever carry it.
-				self.project_effects(server, &effects);
-				self.apply_effects(server, effects).await;
+				self.commit(server, effects).await;
 			}
 			Err(err) => {
 				let _ = reply.send(Err(ClientError::Refused(err.to_string())));
@@ -4209,6 +4205,14 @@ impl Runtime {
 				self.apply_effects(&server, effects).await;
 			}
 		}
+	}
+
+	/// What a session call produced outside a server line: shown first, then
+	/// acted on. `apply_effects` leaves what the projector handles to it, so
+	/// effects that skip this reach the runtime but never the view.
+	async fn commit(&mut self, server: &str, effects: Vec<Effect>) {
+		self.project_effects(server, &effects);
+		self.apply_effects(server, effects).await;
 	}
 
 	/// Applies what `server`'s session produced.
