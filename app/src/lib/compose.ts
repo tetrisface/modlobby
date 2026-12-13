@@ -186,7 +186,26 @@ export function suggestions(
 ): Completion[] {
 	const { before, bang, setting, needle } = place(text, caret)
 	if (!needle) return []
+	return ranked(needle, candidates(before, bang, setting, vocabulary))
+}
 
+/**
+ * What could finish the word under the caret in a search box, ranked as
+ * `suggestions` ranks a line's words. Every word is a plain one: nobody is
+ * addressed and nothing is a command. `keys` is only asked for when there is
+ * a word to finish.
+ */
+export function searchSuggestions(
+	text: string,
+	caret: number,
+	keys: () => readonly string[],
+): Completion[] {
+	const needle = wordAt(text, caret).word.toLowerCase()
+	if (!needle) return []
+	return ranked(needle, offer(keys(), bare))
+}
+
+function ranked(needle: string, candidates: Completion[]): Completion[] {
 	const rank = (key: string) => {
 		if (key === needle) return 0
 		if (key.startsWith(needle)) return 1
@@ -194,7 +213,7 @@ export function suggestions(
 		return letters(needle, key) ? 3 : 4
 	}
 	// ponytail: tiers only, alphabetical within; score gaps and word starts if fuzzy picks feel random.
-	return candidates(before, bang, setting, vocabulary)
+	return candidates
 		.map((candidate) => ({
 			candidate,
 			rank: rank(candidate.key.toLowerCase()),
@@ -204,6 +223,17 @@ export function suggestions(
 		.map(({ candidate }) => candidate)
 }
 
+const offer = (
+	keys: readonly string[],
+	lead: (key: string) => string,
+	tail = ' ',
+): Completion[] =>
+	[...keys]
+		.sort((a, b) => a.localeCompare(b))
+		.map((key) => ({ lead: lead(key), key, tail }))
+
+const bare = () => ''
+
 /** What the word could be, given the words before it on its line. */
 function candidates(
 	before: string[],
@@ -211,15 +241,6 @@ function candidates(
 	setting: boolean,
 	vocabulary: Vocabulary,
 ): Completion[] {
-	const offer = (
-		keys: readonly string[],
-		lead: (key: string) => string,
-		tail = ' ',
-	) =>
-		[...keys]
-			.sort((a, b) => a.localeCompare(b))
-			.map((key) => ({ lead: lead(key), key, tail }))
-	const bare = () => ''
 	const commands = [
 		...offer(vocabulary.commands, () => '!'),
 		...offer(vocabulary.settings, (key) =>

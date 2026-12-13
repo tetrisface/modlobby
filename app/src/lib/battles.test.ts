@@ -12,6 +12,7 @@ import {
 	matches,
 	medianChevron,
 	regrouped,
+	searchKeys,
 	spectators,
 	stabilize,
 	type Row,
@@ -111,6 +112,48 @@ describe('search', () => {
 
 	test('an empty query keeps everything', () => {
 		expect(matches(room, '   ')).toBe(true)
+	})
+})
+
+describe('what the search completes', () => {
+	/** As the list names maps: without the version. */
+	const shown = (maps: readonly string[]) =>
+		new Map(maps.map((map) => [map, map.replace(/ v[\d.]+$/, '')]))
+	const keys = (rows: Row[], query: string, over: Partial<BattleList> = {}) =>
+		searchKeys(rows, filters(over), query, query.length, shown)
+
+	const muff = row({
+		title: 'MUFF | 8v8 (Ranked!)',
+		mapName: 'Supreme Isthmus v2.1',
+		members: ['Host[US4][000]', 'RetDef'],
+	})
+	const raptors = row({
+		title: 'Raptors',
+		mapName: 'Comet Catcher Remake 1.8',
+		members: ['Skywalker'],
+	})
+	const locked = row({ title: 'Skirmish', locked: true, members: ['SkyHigh'] })
+
+	test('title words, the map as listed, the game and the people, once each', () => {
+		const again = row({ title: 'muff 8v8', members: ['retdef'] })
+		expect(keys([muff, again], '').sort()).toEqual([
+			'8v8',
+			'Beyond All Reason test-31115',
+			'Host[US4][000]',
+			'MUFF',
+			'Ranked',
+			'RetDef',
+			'Supreme Isthmus',
+		])
+	})
+
+	test('only what the rest of the query and the filters leave on screen', () => {
+		const rows = [muff, raptors, locked]
+		// The word being finished narrows nothing: it is not a word yet.
+		expect(keys(rows, 'muff sky')).toContain('RetDef')
+		expect(keys(rows, 'muff sky')).not.toContain('Skywalker')
+		expect(keys(rows, 'sky', { showLocked: false })).toContain('Skywalker')
+		expect(keys(rows, 'sky', { showLocked: false })).not.toContain('SkyHigh')
 	})
 })
 

@@ -5,6 +5,7 @@ import {
 	preview,
 	recall,
 	remember,
+	searchSuggestions,
 	settingKeys,
 	suggestions,
 	wordAt,
@@ -167,6 +168,24 @@ describe('finishing a command', () => {
 		expect(offered('!twd')).toEqual(['!bSet tweakdefs ', '!bSet tweakdefs1 '])
 		expect(offered('!stm')[0]).toBe('!startmetal ')
 		expect(offered('!dwt')).toEqual([])
+	})
+})
+
+describe('finishing a search word', () => {
+	const found = (text: string) =>
+		searchSuggestions(text, text.length, () => words.names).map(
+			(c) => c.lead + c.key + c.tail,
+		)
+
+	test('ranked as a line is, and nobody is addressed or commanded', () => {
+		expect(found('sky')).toEqual([
+			'sky_bot ',
+			'Skywalker ',
+			'BlueSky ',
+			'[Crd]XxStormKittyxX ',
+		])
+		expect(found('8v8 tet')).toEqual(['tetrisface '])
+		expect(found('!ri')).toEqual([])
 	})
 })
 

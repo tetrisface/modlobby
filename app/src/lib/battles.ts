@@ -12,6 +12,7 @@ import type { BattleList } from '../ipc/bindings/BattleList'
 import type { BattleSort } from '../ipc/bindings/BattleSort'
 import type { ModeFilter } from '../ipc/bindings/ModeFilter'
 import type { UserView } from '../ipc/bindings/UserView'
+import { wordAt } from './compose'
 import { ordered } from './reorder'
 import { hasEveryWord, wordsOf } from './search'
 
@@ -120,6 +121,46 @@ export function keep(
 	if (!matchesMode(row, filters.mode)) return false
 	return matches(battle, query)
 }
+
+/**
+ * What the search may finish the word under the caret with: the title's
+ * words, the map as the list names it, the game and the people of every room
+ * the filters and the rest of the query leave on screen, so a completion never
+ * asks for a room nobody can see. `shown` names the maps, as `shownMapNames`
+ * does.
+ */
+export function searchKeys(
+	rows: readonly Row[],
+	filters: BattleList,
+	query: string,
+	caret: number,
+	shown: (maps: readonly string[]) => ReadonlyMap<string, string>,
+): string[] {
+	const { from } = wordAt(query, caret)
+	const rest = wordsOf(`${query.slice(0, from)} ${query.slice(caret)}`)
+	const on = rows.filter((row) => keep(row, filters, rest))
+	const maps = shown(on.map((row) => row.battle.mapName))
+	const once = new Map<string, string>()
+	for (const { battle } of on) {
+		for (const key of [
+			...titleWords(battle.title),
+			maps.get(battle.mapName) ?? battle.mapName,
+			battle.gameName,
+			...battle.members,
+		]) {
+			const folded = key.toLowerCase()
+			if (!once.has(folded)) once.set(folded, key)
+		}
+	}
+	return [...once.values()]
+}
+
+/** A title's words without the punctuation around them: `(Ranked!)` is `Ranked`. */
+const titleWords = (title: string) =>
+	title
+		.split(/\s+/)
+		.map((word) => word.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, ''))
+		.filter(Boolean)
 
 /**
  * What people mean by empty. A running room with nobody in it is still worth

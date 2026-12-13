@@ -16,6 +16,7 @@ import type { BattleSort } from '../ipc/bindings/BattleSort'
 import type { BattleOn } from '../ipc/bindings/BattleOn'
 import type { UserView } from '../ipc/bindings/UserView'
 import type { ModeFilter } from '../ipc/bindings/ModeFilter'
+import { Ghost, createCompletion } from '../components/completion'
 import { dismiss } from '../components/dismiss'
 import { Chevrons, RankIcon } from '../components/icons'
 import { ListedChallenge } from '../components/ListedChallenge'
@@ -44,10 +45,12 @@ import {
 	layoutLabel,
 	medianChevron,
 	regrouped,
+	searchKeys,
 	spectators,
 	stabilize,
 	type Row,
 } from '../lib/battles'
+import { searchSuggestions } from '../lib/compose'
 import { LIST_TILE, shownMapNames, warmMapPictures } from '../lib/maps'
 import { remPx } from '../lib/rem'
 import { pushNotice } from '../store/chat'
@@ -162,13 +165,18 @@ export function BattleList() {
 		[],
 		{ equals: (a, b) => a.join('\n') === b.join('\n') },
 	)
-	const sorted = createMemo(() =>
-		arrange(
-			all().filter((row) => !leftOut().has(row.server)),
-			filters(),
-			search(),
-		),
+	const included = createMemo(() =>
+		all().filter((row) => !leftOut().has(row.server)),
 	)
+	const sorted = createMemo(() => arrange(included(), filters(), search()))
+	const completion = createCompletion({
+		text: search,
+		setText: setSearch,
+		suggest: (text, caret) =>
+			searchSuggestions(text, caret, () =>
+				searchKeys(included(), filters(), text, caret, shownMapNames),
+			),
+	})
 
 	/**
 	 * The order held still while the pointer is inside the list, as battle keys.
@@ -421,12 +429,19 @@ export function BattleList() {
 	return (
 		<section class='battles'>
 			<header class='toolbar'>
-				<input
-					class='search'
-					placeholder='Search title, map, host, game'
-					value={search()}
-					onInput={(e) => setSearch(e.currentTarget.value)}
-				/>
+				<div class='battle-search'>
+					<input
+						ref={completion.ref}
+						class='search'
+						placeholder='Search title, map, host, game'
+						value={search()}
+						onInput={completion.typed}
+						onKeyUp={completion.track}
+						onMouseUp={completion.track}
+						onKeyDown={completion.keyDown}
+					/>
+					<Ghost picture={completion.shadow()} />
+				</div>
 
 				{/* Each says what it lets through, so an unlit one is a room type
             you have switched off. No label needed above them. */}
