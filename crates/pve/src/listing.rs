@@ -50,7 +50,7 @@ const DEADLINE: Duration = Duration::from_secs(5);
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct ListedScore {
-	/// 0-34, where 17 is an estimated even game for a representative team,
+	/// 0-34, rated for a room of regular players, so it does not depend on who usually plays the setup,
 	/// with the players seated when the room was scored.
 	pub challenge: f64,
 	/// The same with every human seat taken. `None` for a room whose asker

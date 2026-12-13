@@ -14,6 +14,8 @@ import { Thinking } from '../components/Thinking'
 import type { Score } from '../ipc/bindings/Score'
 import { challengePair, chance, percentRank, tenths } from '../lib/challenge'
 import {
+	CHALLENGE_HELP,
+	WIN_HELP,
 	BY_NAME,
 	type Column,
 	type Measure,
@@ -379,7 +381,7 @@ export function PveStats(props: {
 												chance,
 												'—',
 											)}
-											help={`Estimated chance a representative current BAR human team wins this map and setup. The people in this room are not part of that estimate.${seats()}`}
+											help={`${WIN_HELP}${seats()}`}
 										/>
 										<Figure
 											label='Challenge'
@@ -389,7 +391,7 @@ export function PveStats(props: {
 												tenths,
 												'Unplaced',
 											)}
-											help={`Absolute difficulty on a 0-34 scale. 17 is an estimated even game for a representative human team; higher is harder. Harder than is its place among played games.${seats()}`}
+											help={`${CHALLENGE_HELP} Harder than is its place among played games.${seats()}`}
 										/>
 										<Figure
 											label='Harder than'

@@ -86,17 +86,17 @@ export function columns(tab: Tab, score: Score): Column[] {
 			return [
 				{
 					label: '20+ clears',
-					help: 'Eligible wins at governed challenge 20 or above: modeled population win chance at most 41.2%.',
+					help: 'Eligible wins at challenge 20 or above.',
 					value: (p) => p.accomplishments.challenges.challenge20Clears,
 				},
 				{
 					label: '25+ clears',
-					help: 'Eligible wins at governed challenge 25 or above: modeled population win chance at most 26.5%.',
+					help: 'Eligible wins at challenge 25 or above.',
 					value: (p) => p.accomplishments.challenges.challenge25Clears,
 				},
 				{
 					label: '30+ clears',
-					help: 'Eligible wins at governed challenge 30 or above: modeled population win chance at most 11.8%.',
+					help: 'Eligible wins at challenge 30 or above.',
 					value: (p) => p.accomplishments.challenges.challenge30Clears,
 				},
 				{
@@ -348,6 +348,14 @@ export function ownPlayer(score: Score, me: string | null): Player | undefined {
 
 /** The scale the challenge runs on. */
 export const TOP = 34
+
+/** What the Challenge figure is, wherever it is shown. */
+export const CHALLENGE_HELP =
+	'Difficulty on a 0-34 scale, rated for a room of regular players, so it does not depend on who usually plays the setup; higher is harder. The win chance is for the average room that plays this setup.'
+
+/** What the Win figure is, wherever it is shown. */
+export const WIN_HELP =
+	'Estimated chance the average room that plays this map and setup wins it. The people in this room are not part of that estimate.'
 
 /** Labels along the challenge axis: every five, and the top. */
 export const TICKS = [0, 5, 10, 15, 20, 25, 30, TOP]

@@ -17,7 +17,15 @@ import { age } from '../lib/age'
 import { asker } from '../lib/asking'
 import { challengePair, chance, percentRank, tenths } from '../lib/challenge'
 import { isVsAi } from '../lib/battles'
-import { NOTHING_YET, TOP, declinedText, headline, miniature } from '../lib/pve'
+import {
+	CHALLENGE_HELP,
+	NOTHING_YET,
+	TOP,
+	WIN_HELP,
+	declinedText,
+	headline,
+	miniature,
+} from '../lib/pve'
 import { askDelay } from '../lib/stagger'
 import {
 	playerHandicap,
@@ -536,7 +544,7 @@ export function PveScore() {
 					<span
 						class='pve-stat'
 						title={dated(
-							`Absolute difficulty on a 0-34 scale. 17 is an estimated even game for a representative human team; higher is harder. A dash means the service has not placed this setup among played games yet.${bothSeats(shown()?.challenge, shown()?.full?.challenge, tenths)}`,
+							`${CHALLENGE_HELP} A dash means the service has not placed this setup among played games yet.${bothSeats(shown()?.challenge, shown()?.full?.challenge, tenths)}`,
 						)}
 					>
 						<span class='pve-label'>Challenge</span>
@@ -548,7 +556,7 @@ export function PveScore() {
 					<span
 						class='pve-stat'
 						title={dated(
-							`Estimated chance a representative current BAR human team wins this map and setup. The people in this room are not part of that estimate.${bothSeats(shown()?.winChance, shown()?.full?.winChance, chance)}`,
+							`${WIN_HELP}${bothSeats(shown()?.winChance, shown()?.full?.winChance, chance)}`,
 						)}
 					>
 						<span class='pve-label'>Win</span>

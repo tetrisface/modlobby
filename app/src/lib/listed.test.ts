@@ -71,7 +71,7 @@ describe('a listed challenge', () => {
 
 	test('explains its scale, who each figure is for and how old they are', () => {
 		expect(challengeTip(filling, 3, twelveMinutesOn).split('\n')).toEqual([
-			'Challenge out of 34, where 17 is an even game; yellow from 25, red from 30.',
+			'Challenge out of 34, rated for a room of regular players; yellow from 25, red from 30.',
 			'With the 3 players seated when it was scored: 12.4',
 			'With every seat taken: 15.1',
 			'Last scored 12m ago by someone in this room; a change since then shows here only if it moved the map.',
@@ -84,7 +84,7 @@ describe('a listed challenge', () => {
 	test('an older row says only what it knows', () => {
 		const tip = challengeTip({ ...older, scoredAt: 'whenever' }, 3, Date.now())
 		expect(tip).toBe(
-			'Challenge out of 34, where 17 is an even game; yellow from 25, red from 30.\nAs it was scored: 16.4',
+			'Challenge out of 34, rated for a room of regular players; yellow from 25, red from 30.\nAs it was scored: 16.4',
 		)
 	})
 })
@@ -105,7 +105,7 @@ describe('a listed challenge with its table', () => {
 
 	test('says the figure is for the room as seated now', () => {
 		expect(challengeTip(tabled, 2, twelveMinutesOn).split('\n')).toEqual([
-			'Challenge out of 34, where 17 is an even game; yellow from 25, red from 30.',
+			'Challenge out of 34, rated for a room of regular players; yellow from 25, red from 30.',
 			'With the 2 players seated now: 17.0',
 			'With every seat taken: 12.0',
 			'Last scored 12m ago by someone in this room; seats taken since are counted, other changes show here only if they moved the map.',

@@ -429,7 +429,7 @@ fn confidence(held: Option<&serde_json::Value>) -> Option<Confidence> {
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct Score {
-	/// 0-34, where 17 is an estimated even game for a representative team.
+	/// 0-34, rated for a room of regular players, so it does not depend on who usually plays the setup; higher is harder. Rated apart from the win chance, so not `34 * (1 - win chance)`.
 	/// `None` when the service could not place this setup.
 	pub challenge: Option<f64>,
 	/// The same setup with every human seat taken
@@ -450,7 +450,7 @@ pub struct Score {
 	pub handicap: Option<f64>,
 	/// Where that sits among games actually played, 0-100.
 	pub percentile: Option<f64>,
-	/// Estimated chance a representative human team wins, 0-1.
+	/// Estimated chance the average room that plays this setup wins, 0-1.
 	pub win_chance: Option<f64>,
 	/// Eligible games behind the model. Not a confidence score, and the widget
 	/// is at pains to say so.
@@ -975,15 +975,15 @@ fn with_checked_clears(mut player: Player) -> Player {
 }
 
 /// One of the service's per-size figures (`full_team`, `team_sizes`), or
-/// nothing when it lacks a size or a finite challenge. A win chance the entry
-/// omits is the challenge's own: `challenge = 34 * (1 - p)`.
+/// nothing when it lacks a size, a finite challenge or a finite win chance.
+/// The challenge is rated apart from the win chance, so neither stands in for
+/// the other.
 fn size_score(held: &serde_json::Value) -> Option<SizeScore> {
 	let finite = |key: &str| held.get(key)?.as_f64().filter(|value| value.is_finite());
-	let challenge = finite("challenge")?;
 	Some(SizeScore {
 		players: u32::try_from(held.get("human_team_size")?.as_u64()?).ok()?,
-		challenge,
-		win_chance: finite("player_win_probability").unwrap_or(1.0 - challenge / 34.0),
+		challenge: finite("challenge")?,
+		win_chance: finite("player_win_probability")?,
 		percentile: finite("percentile"),
 		uncertain: held
 			.get("uncertain")
@@ -1420,7 +1420,8 @@ mod tests {
 			"full_team": {"human_team_size": 8, "challenge": 15.25, "player_win_probability": 0.55, "percentile": 61.5},
 			"team_sizes": [
 				{"human_team_size": 1, "challenge": 30.5, "player_win_probability": 0.1, "percentile": 99},
-				{"human_team_size": 7, "challenge": 16, "uncertain": true},
+				{"human_team_size": 6, "challenge": 18},
+				{"human_team_size": 7, "challenge": 16, "player_win_probability": 0.42, "uncertain": true},
 				{"human_team_size": 8, "challenge": 15.25, "player_win_probability": 0.55, "percentile": 61.5},
 				{"challenge": 3},
 				{"human_team_size": 9, "challenge": null}
@@ -1466,8 +1467,9 @@ mod tests {
 			uncertain: false,
 		};
 		assert_eq!(score.full, Some(full.clone()));
-		// Entries without a size or a challenge are dropped, a missing win
-		// chance is the challenge's own, and only a true uncertainty is one.
+		// Entries without a size, a challenge or a win chance are dropped: the
+		// challenge is rated apart from the win chance, so neither stands in for
+		// the other. Only a true uncertainty is one.
 		assert_eq!(
 			score.sizes,
 			vec![
@@ -1481,7 +1483,7 @@ mod tests {
 				SizeScore {
 					players: 7,
 					challenge: 16.0,
-					win_chance: 1.0 - 16.0 / 34.0,
+					win_chance: 0.42,
 					percentile: None,
 					uncertain: true,
 				},

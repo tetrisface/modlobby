@@ -13,7 +13,7 @@ import type { SizeScore } from './SizeScore'
  */
 export type Score = {
 	/**
-	 * 0-34, where 17 is an estimated even game for a representative team.
+	 * 0-34, rated for a room of regular players, so it does not depend on who usually plays the setup; higher is harder. Rated apart from the win chance, so not `34 * (1 - win chance)`.
 	 * `None` when the service could not place this setup.
 	 */
 	challenge: number | null
@@ -46,7 +46,7 @@ export type Score = {
 	 */
 	percentile: number | null
 	/**
-	 * Estimated chance a representative human team wins, 0-1.
+	 * Estimated chance the average room that plays this setup wins, 0-1.
 	 */
 	winChance: number | null
 	/**
