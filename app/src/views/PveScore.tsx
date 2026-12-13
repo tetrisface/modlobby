@@ -536,7 +536,7 @@ export function PveScore() {
 					<span
 						class='pve-stat'
 						title={dated(
-							`Absolute difficulty on a 0-34 scale. 17 is an estimated even game for a representative human team; higher is harder. A dash means the service has not placed this setup among played games yet.${bothSeats(shown()?.challenge, shown()?.full?.challenge, tenths)}`,
+							`Difficulty on a 0-34 scale, rated for a room of regular players, so it does not depend on who usually plays the setup; higher is harder. The win chance is for the average room that plays this setup. A dash means the service has not placed this setup among played games yet.${bothSeats(shown()?.challenge, shown()?.full?.challenge, tenths)}`,
 						)}
 					>
 						<span class='pve-label'>Challenge</span>

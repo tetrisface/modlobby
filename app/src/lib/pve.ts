@@ -86,17 +86,17 @@ export function columns(tab: Tab, score: Score): Column[] {
 			return [
 				{
 					label: '20+ clears',
-					help: 'Eligible wins at governed challenge 20 or above: modeled population win chance at most 41.2%.',
+					help: 'Eligible wins at challenge 20 or above.',
 					value: (p) => p.accomplishments.challenges.challenge20Clears,
 				},
 				{
 					label: '25+ clears',
-					help: 'Eligible wins at governed challenge 25 or above: modeled population win chance at most 26.5%.',
+					help: 'Eligible wins at challenge 25 or above.',
 					value: (p) => p.accomplishments.challenges.challenge25Clears,
 				},
 				{
 					label: '30+ clears',
-					help: 'Eligible wins at governed challenge 30 or above: modeled population win chance at most 11.8%.',
+					help: 'Eligible wins at challenge 30 or above.',
 					value: (p) => p.accomplishments.challenges.challenge30Clears,
 				},
 				{

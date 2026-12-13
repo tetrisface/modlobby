@@ -429,7 +429,7 @@ fn confidence(held: Option<&serde_json::Value>) -> Option<Confidence> {
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct Score {
-	/// 0-34, where 17 is an estimated even game for a representative team.
+	/// 0-34, rated for a room of regular players, so it does not depend on who usually plays the setup; higher is harder. Since 2026-12-10 it is not `34 * (1 - win chance)`.
 	/// `None` when the service could not place this setup.
 	pub challenge: Option<f64>,
 	/// The same setup with every human seat taken

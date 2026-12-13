@@ -389,7 +389,7 @@ export function PveStats(props: {
 												tenths,
 												'Unplaced',
 											)}
-											help={`Absolute difficulty on a 0-34 scale. 17 is an estimated even game for a representative human team; higher is harder. Harder than is its place among played games.${seats()}`}
+											help={`Difficulty on a 0-34 scale, rated for a room of regular players, so it does not depend on who usually plays the setup; higher is harder. The win chance is for the average room that plays this setup. Harder than is its place among played games.${seats()}`}
 										/>
 										<Figure
 											label='Harder than'

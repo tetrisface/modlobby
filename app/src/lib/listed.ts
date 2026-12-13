@@ -98,7 +98,7 @@ export function challengeTip(
 ): string {
 	const held = seated(score, players)
 	const lines = [
-		`Challenge out of 34, where 17 is an even game; yellow from ${HARD}, red from ${EXTREME}.`,
+		`Challenge out of 34, rated for a room of regular players; yellow from ${HARD}, red from ${EXTREME}.`,
 	]
 	if (held.challenge !== null) {
 		const who =
