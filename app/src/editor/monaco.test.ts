@@ -35,13 +35,25 @@ describe('a document model', () => {
 		await skirmish.undo()
 		expect(skirmish.getValue()).toBe('-- skirmish\n')
 		expect(online.getValue()).toBe('-- online\n')
-		// A draft is a file every room shares.
-		expect(modelFor('#skirmish', 'draft:test-rooms', '', 'lua')).toBe(
-			modelFor('#battle', 'draft:test-rooms', '', 'lua'),
-		)
 		for (const space of ['#battle', '#skirmish']) {
 			dropModel(space, 'slot:test-rooms')
-			dropModel(space, 'draft:test-rooms')
 		}
+	})
+
+	test('of a draft is its workspace’s too, and deleting the draft drops every room’s', async () => {
+		// The file is shared; what each room has typed into it since is not.
+		const online = modelFor('#battle', 'draft:test-rooms', '-- online\n', 'lua')
+		const skirmish = modelFor(
+			'#skirmish',
+			'draft:test-rooms',
+			'-- skirmish\n',
+			'lua',
+		)
+		await skirmish.undo()
+		expect(skirmish.getValue()).toBe('-- skirmish\n')
+
+		dropModel('#battle', 'draft:test-rooms')
+		expect(online.isDisposed()).toBe(true)
+		expect(skirmish.isDisposed()).toBe(true)
 	})
 })

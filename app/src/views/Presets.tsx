@@ -24,6 +24,7 @@ import {
 } from '../lib/presets'
 import { pushNotice } from '../store/chat'
 import { useRoom } from './room/model'
+import { unheard } from './room/move'
 
 /**
  * The columns the pane has room for. Settings and Created are still sortable
@@ -107,6 +108,8 @@ export function Presets() {
 	 * reachable from the nav with nobody logged in.
 	 */
 	const inRoom = () => room.presets() !== null
+	/** Why the room would drop what a Load sends without a word. */
+	const refusal = () => unheard(room)
 
 	function head(next: Column) {
 		if (next === column()) return setDescending(!descending())
@@ -192,10 +195,10 @@ export function Presets() {
 				</button>
 				<button
 					class='primary'
-					disabled={busy() || !selected() || !inRoom()}
+					disabled={busy() || !selected() || !inRoom() || refusal() !== null}
 					title={
 						inRoom()
-							? 'Apply the selected preset to this room'
+							? (refusal() ?? 'Apply the selected preset to this room')
 							: 'Join a room first'
 					}
 					onClick={() => {

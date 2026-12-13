@@ -3,10 +3,13 @@ import { invoke } from '@tauri-apps/api/core'
 import { reconcile } from 'solid-js/store'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import type { Book } from '../ipc/bindings/Book'
+import type { Plan } from '../ipc/bindings/Plan'
 import type { Preset } from '../ipc/bindings/Preset'
 import { emptyLobby, emptyServer, setLobby } from '../store/lobby'
 import { onlySession } from '../store/testing'
 import { Presets } from './Presets'
+import { lanCaps } from '../lan/lan'
+import { fakeRoom } from './room/fixture'
 import { RoomProvider } from './room/model'
 import { onlineRoom } from './room/online'
 
@@ -46,6 +49,17 @@ function preset(name: string, over: Partial<Preset> = {}): Preset {
 }
 
 const BOOK: Book = { version: 1, presets: [preset('raptors'), preset('ffa')] }
+
+/** A whole plan, for a room's own preset io. */
+const PLAN: Plan = {
+	lines: [],
+	alreadySet: 0,
+	startBoxes: [],
+	startBoxesUnsent: false,
+	bots: 0,
+	botsRemoved: 0,
+	botOptionsUnsent: false,
+}
 
 const NO_PLAN = {
 	lines: [],
@@ -183,6 +197,30 @@ describe('Presets', () => {
 		expect(exportButton.disabled).toBe(false)
 		expect(container.querySelector('.preset-row.on')?.textContent).toContain(
 			'raptors',
+		)
+	})
+
+	test('a LAN lobby somebody else opened greys Load, saying why', async () => {
+		// The room drops a guest's settings, so a Load would change nothing.
+		const room = fakeRoom({
+			caps: lanCaps(() => false),
+			presets: () => ({
+				savePreset: async () => ({ version: 1, presets: [] }),
+				applyPreset: async () => PLAN,
+				applyHistory: async () => PLAN,
+			}),
+		})
+		const { getByRole, getByText } = render(() => (
+			<RoomProvider value={room}>
+				<Presets />
+			</RoomProvider>
+		))
+		await settle()
+		fireEvent.click(getByText('raptors'))
+		const load = getByRole('button', { name: 'Load' }) as HTMLButtonElement
+		expect(load.disabled).toBe(true)
+		expect(load.title).toBe(
+			'Only the host of this LAN lobby can change settings',
 		)
 	})
 

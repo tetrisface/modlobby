@@ -337,7 +337,7 @@ function applySessionDelta(delta: SessionDelta, server: string): void {
 					produce((battle) => {
 						const members = battle.members.filter((m) => m !== name)
 						if (joined) members.push(name)
-						battle.members = members.sort()
+						battle.members = members.sort(byUtf8)
 						battle.playerCount = playerCount(battle)
 					}),
 				)

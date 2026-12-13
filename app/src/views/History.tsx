@@ -49,6 +49,7 @@ import { readModOptions } from '../lib/setup'
 import { pushNotice } from '../store/chat'
 import { lobby } from '../store/lobby'
 import { useRoom } from './room/model'
+import { unheard } from './room/move'
 
 /** The list's columns; one with no key is not sorted by. */
 const COLUMNS: Array<[HistoryColumn | null, string, string]> = [
@@ -293,11 +294,16 @@ export function History(props: { catalogue: readonly ModOption[] }) {
 				/>
 				<button
 					class='primary'
-					disabled={busy() || !selected() || room.presets() === null}
+					disabled={
+						busy() ||
+						!selected() ||
+						room.presets() === null ||
+						unheard(room) !== null
+					}
 					title={
 						room.presets() === null
 							? 'Join a room first'
-							: 'Put the selected setting into this room'
+							: (unheard(room) ?? 'Put the selected setting into this room')
 					}
 					onClick={() => {
 						const row = selected()

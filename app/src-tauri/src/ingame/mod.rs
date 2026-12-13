@@ -184,15 +184,28 @@ impl InGame {
 	}
 
 	fn uninstall_with(&mut self, engine_running: impl Fn() -> bool) {
-		if let Some(archive) = self.menu.take()
-			&& carries(&menu::main_file(&archive), &self.file_token)
+		self.take_out_with(engine_running);
+		self.menu = None;
+		self.installed = None;
+	}
+
+	/// Takes both files out and goes on knowing them as this run's: for a
+	/// step that can fail and leave the run going, whose next launch writes
+	/// them again.
+	pub fn take_out(&self) {
+		self.take_out_with(menu::engine_running_anywhere);
+	}
+
+	fn take_out_with(&self, engine_running: impl Fn() -> bool) {
+		if let Some(archive) = &self.menu
+			&& carries(&menu::main_file(archive), &self.file_token)
 		{
-			remove_menu(&archive, engine_running);
+			remove_menu(archive, engine_running);
 		}
-		if let Some(path) = self.installed.take()
-			&& carries(&path, &self.file_token)
+		if let Some(path) = &self.installed
+			&& carries(path, &self.file_token)
 		{
-			remove_widget(&path);
+			remove_widget(path);
 		}
 	}
 }
@@ -649,6 +662,25 @@ mod tests {
 	/// Two lobbies sharing a data directory, a release and a dev build: the
 	/// files belong to whoever launched last, and the other's exit, which a dev
 	/// build's restart is, must not take them from under that game.
+	/// An update takes them out before its installer, which can fail and
+	/// leave this run going: what the next launch writes is still ours to
+	/// take back on the way down.
+	#[test]
+	fn files_taken_out_for_an_update_are_still_taken_back_after_it_fails() {
+		let home = tempfile::tempdir().unwrap();
+		let mut ingame = a_run(4242, "abc", "filesecret");
+		let files = ingame.launch_files(home.path(), true, true);
+		lobby_runtime::launch::write_files(home.path(), &files.open).unwrap();
+
+		ingame.take_out_with(|| false);
+		assert!(!widget::path(home.path()).exists());
+		lobby_runtime::launch::write_files(home.path(), &files.open).unwrap();
+		ingame.uninstall_with(|| false);
+
+		assert!(!widget::path(home.path()).exists());
+		assert!(!menu::dir(home.path()).exists());
+	}
+
 	#[test]
 	fn a_lobby_takes_back_only_the_files_that_are_its_own() {
 		let home = tempfile::tempdir().unwrap();

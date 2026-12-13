@@ -11,6 +11,7 @@ import { chat } from '../store/chat'
 import { emptyLobby, emptyServer, setLobby } from '../store/lobby'
 import { onlySession } from '../store/testing'
 import { History } from './History'
+import { lanCaps } from '../lan/lan'
 import { ALONE, fakeRoom } from './room/fixture'
 import { RoomProvider } from './room/model'
 import { onlineRoom } from './room/online'
@@ -333,6 +334,30 @@ describe('History', () => {
 		const ais = getByText('AIs') as HTMLButtonElement
 		expect(ais.disabled).toBe(false)
 		expect(ais.classList.contains('on')).toBe(true)
+	})
+
+	test('a LAN lobby somebody else opened greys Load, saying why', async () => {
+		// The room drops a guest's settings, so a Load would change nothing.
+		const room = fakeRoom({
+			caps: lanCaps(() => false),
+			presets: () => ({
+				savePreset: async () => ({ version: 1, presets: [] }),
+				applyPreset: async () => NO_PLAN,
+				applyHistory: async () => NO_PLAN,
+			}),
+		})
+		const { getByRole, getByText } = render(() => (
+			<RoomProvider value={room}>
+				<History catalogue={fixtureOptions()} />
+			</RoomProvider>
+		))
+		await settle()
+		fireEvent.click(getByText('Comet Catcher'))
+		const load = getByRole('button', { name: 'Load' }) as HTMLButtonElement
+		expect(load.disabled).toBe(true)
+		expect(load.title).toBe(
+			'Only the host of this LAN lobby can change settings',
+		)
 	})
 
 	test('in a skirmish a Load seats the AIs too', async () => {

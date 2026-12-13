@@ -397,6 +397,19 @@ describe('apply', () => {
 		expect(at().battles[5]!.startRects.map((r) => r.allyTeam)).toEqual([0, 2])
 	})
 
+	test('members who join live sit where a reload puts them', () => {
+		// Rust keeps them in a `BTreeSet`, by UTF-8 bytes. UTF-16's order, which
+		// a bare `sort()` uses, puts a character past U+FFFF before U+FF5E.
+		applySnapshot({ ...snapshot, servers: [session] })
+		for (const name of ['a\u{1F600}', 'a\u{FF5E}'])
+			applyDelta({ type: 'member', data: { id: 5, name, joined: true } }, S)
+		expect(at().battles[5]!.members).toEqual([
+			'a\u{FF5E}',
+			'a\u{1F600}',
+			'host',
+		])
+	})
+
 	test('a change of room empties the battle chat, a repeat does not', () => {
 		const room = (id: number) => ({
 			type: 'myBattle' as const,

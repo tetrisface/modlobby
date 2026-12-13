@@ -800,21 +800,18 @@ fn install(
 	// in-game widget back out of the user's data directory will not run --
 	// nor the one that marks the session as ended, without which every
 	// update would read as a crash and the updated client would look hourly.
-	// The widget's files go now; the listener behind them is kept until the
-	// install has worked, so a failed one leaves Escape to the next game.
-	let held = handle.try_state::<crate::InGameHandle>();
-	let ingame = held.as_ref().and_then(|held| {
-		let mut ingame = held.lock().expect("in-game").take()?;
-		ingame.uninstall();
-		Some(ingame)
-	});
+	// The widget's files go now. The listener behind them stays, and so does
+	// what they are: a failed install leaves Escape to the next game, whose
+	// launch writes them again for the way down to take back.
+	if let Some(held) = handle.try_state::<crate::InGameHandle>()
+		&& let Some(ingame) = held.lock().expect("in-game").as_ref()
+	{
+		ingame.take_out();
+	}
 	if let Some(app) = handle.try_state::<App>() {
 		app.update_memory.ended();
 	}
 	if let Err(err) = update.install(bytes) {
-		if let Some(held) = held {
-			*held.lock().expect("in-game") = ingame;
-		}
 		return Err(ApiError::new(
 			"update",
 			format!("installing {}: {err}", update.version),

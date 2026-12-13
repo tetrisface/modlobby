@@ -42,7 +42,7 @@ import { shortcut } from '../lib/platform'
 import { isBoss } from '../lib/roster'
 import { pushNotice } from '../store/chat'
 import { useRoom } from '../views/room/model'
-import { setRefusal } from '../views/room/move'
+import { setRefusal, unheard } from '../views/room/move'
 
 /** The modoption a drawn arrangement is sent as; `"0"` clears it. */
 const OVERRIDE = BOX_KEYS[0]
@@ -442,18 +442,20 @@ export function MapEditor(props: {
 			>
 				<header class='ed-head'>
 					<h2>Start boxes · {props.mapName}</h2>
-					<button
-						type='button'
-						class='link'
-						title={
-							room.caps.runs
-								? 'Play a different map'
-								: 'Ask the host for a different map'
-						}
-						onClick={props.onChangeMap}
-					>
-						Change map
-					</button>
+					<Show when={unheard(room) === null}>
+						<button
+							type='button'
+							class='link'
+							title={
+								room.caps.runs
+									? 'Play a different map'
+									: 'Ask the host for a different map'
+							}
+							onClick={props.onChangeMap}
+						>
+							Change map
+						</button>
+					</Show>
 					<span class='note'>{applyNote()}</span>
 					<button type='button' onClick={close}>
 						Close

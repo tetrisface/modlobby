@@ -47,6 +47,19 @@ export function balancing(room: RoomModel): boolean {
 /** A target with a name to put in a command: everybody except yourself. */
 type Named = Exclude<Target, { kind: 'me' }>
 
+/** What a room that hears only its founder says to anybody else. */
+const NOT_HEARD = 'Only the host of this LAN lobby can change settings'
+
+/**
+ * Why what we send from here would be dropped without a word, or `null` where
+ * it is taken or refused out loud. A room somebody else runs with no host to
+ * ask hears only its founder. Anywhere else the host answers, so an explicit
+ * click is left to it rather than greyed ahead.
+ */
+export function unheard(room: RoomModel): string | null {
+	return room.caps.runs || room.caps.spads ? null : NOT_HEARD
+}
+
 /** Whether the room would take our word for it: ours to run, or SPADS's boss. */
 export function bossing(room: RoomModel): boolean {
 	if (room.caps.runs) return true
@@ -75,8 +88,7 @@ export function bossing(room: RoomModel): boolean {
  */
 export function setRefusal(room: RoomModel): string | null {
 	if (room.caps.runs) return null
-	if (!room.caps.spads)
-		return 'Only the host of this LAN lobby can change settings'
+	if (!room.caps.spads) return NOT_HEARD
 	const me = room.me()
 	if (me === null) return null
 	const user = room.users()[me]

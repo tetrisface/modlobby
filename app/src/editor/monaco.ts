@@ -127,13 +127,13 @@ const keys = new WeakMap<monaco.editor.ITextModel, string>()
 const views = new Map<string, monaco.editor.ICodeEditorViewState | null>()
 
 /**
- * Where document `id` of workspace `space` keeps its model. A slot and the
- * scratch are the workspace's own (`store/tweakspaceInstance`): the same id
- * in another kind of room is another model, with its own undo history. A
- * draft is a file every room shares, and has one model.
+ * Where document `id` of workspace `space` keeps its model. Every document is
+ * the workspace's own (`store/tweakspaceInstance`): the same id in another
+ * kind of room is another model, with its own undo history. A draft too: the
+ * file is shared, but what each room has typed into it since is not.
  */
 export function modelKey(space: string, id: DocId): string {
-	return id.startsWith('draft:') ? id : `${space}/${id}`
+	return `${space}/${id}`
 }
 
 /**
@@ -225,11 +225,21 @@ export function setProblems(
 	])
 }
 
+/**
+ * Forgets a document's model. A draft is a file every room shares, so a
+ * deleted one goes from every workspace.
+ */
 export function dropModel(space: string, id: DocId): void {
-	const key = modelKey(space, id)
-	models.get(key)?.dispose()
-	models.delete(key)
-	views.delete(key)
+	const dropped = id.startsWith('draft:')
+		? [...models]
+				.filter(([, model]) => ids.get(model) === id)
+				.map(([key]) => key)
+		: [modelKey(space, id)]
+	for (const key of dropped) {
+		models.get(key)?.dispose()
+		models.delete(key)
+		views.delete(key)
+	}
 }
 
 /**

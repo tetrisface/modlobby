@@ -112,6 +112,12 @@ impl Arming {
 				dir: menu::dir(dir),
 			});
 		let _ = self.client.set_menu_archive(menu).await;
+		tracing::info!(
+			dir = ?wanted.dir,
+			widget = wanted.widget,
+			menu = wanted.menu,
+			"in-game files armed"
+		);
 		armed.wanted = Some(wanted);
 	}
 }

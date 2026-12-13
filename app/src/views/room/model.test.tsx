@@ -576,6 +576,14 @@ describe('a LAN lobby somebody else opened', () => {
 		)
 		expect(movable).toEqual(['me'])
 	})
+
+	test('names the map without offering to ask for another', async () => {
+		// A guest's `!map` is shown as chat and never obeyed.
+		const { container, getAllByText } = await open(guest([]))
+
+		expect(getAllByText('Comet Catcher Remake 1.8').length).toBeGreaterThan(0)
+		expect(container.querySelector('.card-meta .chat-link')).toBeNull()
+	})
 })
 
 describe('a room behind the seam', () => {

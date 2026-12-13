@@ -100,6 +100,7 @@ import {
 	bossing,
 	movable,
 	moveTo,
+	unheard,
 	setBonus,
 	type Target,
 } from './room/move'
@@ -880,17 +881,22 @@ export function Room() {
                       asks. The page Chobby opens for a map is still here,
                       behind the arrow, where it is a second thing to want
                       rather than the only one on offer. */}
-									<b
-										class='chat-link'
-										title={
-											room.caps.runs
-												? 'Play a different map'
-												: 'Ask the host for a different map'
-										}
-										onClick={() => setPicking('map')}
+									<Show
+										when={unheard(room) === null}
+										fallback={<b>{b().mapName}</b>}
 									>
-										{b().mapName || 'choose one'}
-									</b>
+										<b
+											class='chat-link'
+											title={
+												room.caps.runs
+													? 'Play a different map'
+													: 'Ask the host for a different map'
+											}
+											onClick={() => setPicking('map')}
+										>
+											{b().mapName || 'choose one'}
+										</b>
+									</Show>
 									<Show
 										when={
 											b().mapName &&
