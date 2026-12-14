@@ -39,6 +39,7 @@ import { isMuted, rememberChannel, toggleMute } from '../store/channels'
 import { TabStrip, type Tab as StripTab } from '../components/TabStrip'
 import { clock } from '../lib/age'
 import { SPADS_COMMANDS, settingKeys, type Vocabulary } from '../lib/compose'
+import { followLog } from '../lib/follow'
 import { isTable } from '../lib/hostTable'
 import { ordered } from '../lib/reorder'
 import { clashes } from '../lib/servers'
@@ -111,7 +112,6 @@ export function Chat() {
 	 * not what anyone means by it.
 	 */
 	const [joining, setJoining] = createSignal<string | null>(null)
-	let log: HTMLDivElement | undefined
 
 	// These read the store, so they recompute as channels and people come and go.
 	const channels = createMemo(() => {
@@ -290,10 +290,7 @@ export function Chat() {
 	createEffect(() => {
 		watchRoom(room())
 	})
-	createEffect(() => {
-		lines().length
-		log?.scrollTo({ top: log.scrollHeight })
-	})
+	const follow = followLog(lines, room)
 
 	createEffect(() => {
 		const wanted = joining()
@@ -768,7 +765,7 @@ export function Chat() {
             a channel with two hundred people in it would otherwise push the
             conversation off the screen. */}
 				<div class='chat-body' classList={{ roster: showMembers() }}>
-					<div class='chat-log' ref={log}>
+					<div class='chat-log' ref={follow}>
 						<For
 							each={entries()}
 							fallback={

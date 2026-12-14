@@ -55,6 +55,7 @@ import {
 	type Vocabulary,
 } from '../lib/compose'
 import { downloadFraction } from '../lib/download'
+import { followLog } from '../lib/follow'
 import { isTable } from '../lib/hostTable'
 import { TILES, mapFacts, mapSiteName } from '../lib/maps'
 import {
@@ -133,7 +134,6 @@ const NAMES = new Intl.ListFormat('en', { type: 'conjunction' })
 export function Room() {
 	const navigate = useNavigate()
 	const room = useRoom()
-	let log: HTMLDivElement | undefined
 
 	const battle = createMemo(room.battle)
 	const lines = () => chat.rooms[room.log] ?? []
@@ -630,10 +630,7 @@ export function Room() {
 		return `${joinWhat()} [${stopwatch(started.since, now())}]`
 	}
 
-	createEffect(() => {
-		lines().length
-		log?.scrollTo({ top: log.scrollHeight })
-	})
+	const follow = followLog(lines)
 
 	/** The AI a name points at, while it is still in the room. */
 	const botOf = (name: string | null) =>
@@ -1319,7 +1316,7 @@ export function Room() {
 							/>
 
 							<div class='room-chat' ref={chatPane}>
-								<div class='chat-log' ref={log}>
+								<div class='chat-log' ref={follow}>
 									<For each={entries()}>
 										{(entry) =>
 											isTable(entry) ? (

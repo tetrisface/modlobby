@@ -1776,7 +1776,7 @@ body.resizing-y {
 	/* Its own paint layer. Without it, WebView2 smears stale lines over new
      ones after the window has been hidden and shown while messages arrived --
      double-drawn text offset by half a row. Scroll anchoring is also off,
-     since the log is scrolled to the bottom by hand on every line. */
+     since the log follows its newest line by hand (lib/follow.ts). */
 	contain: paint;
 	overflow-anchor: none;
 }
