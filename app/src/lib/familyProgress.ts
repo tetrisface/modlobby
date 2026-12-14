@@ -16,7 +16,6 @@ const MONTH = new Intl.DateTimeFormat('en', {
 	year: 'numeric',
 	timeZone: 'UTC',
 })
-const YEAR_MS = 365 * 24 * 60 * 60 * 1000
 
 function day(text: string | null): number {
 	return text && /^\d{4}-\d{2}-\d{2}$/.test(text)
@@ -32,15 +31,12 @@ export function progressShare(progress: FamilyProgress): number | null {
 
 /**
  * When the count arrives at the recent pace, as a month; '' when that is not
- * clear. The service sends a day only when its pace makes the month clear, and
- * a day past a year (from a service before that rule) is no forecast either:
- * no date reads better than a guessed one.
+ * clear. The service sends a day only when its pace makes the month clear and
+ * it is less than a year away: no date reads better than a guessed one.
  */
 export function arrivalText(progress: FamilyProgress): string {
 	const at = day(progress.expectedDay)
 	if (Number.isNaN(at)) return ''
-	const from = day(progress.asOf)
-	if (!Number.isNaN(from) && at - from > YEAR_MS) return ''
 	return `about ${MONTH.format(at)} at the current pace`
 }
 

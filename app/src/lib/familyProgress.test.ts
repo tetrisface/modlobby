@@ -33,8 +33,8 @@ describe('how far an AI is from a win chance', () => {
 		expect(arrivalText(progress())).toBe(
 			'about January 2027 at the current pace',
 		)
-		// A year out is no forecast, and the service sends no day it is unsure of.
-		expect(arrivalText(progress({ expectedDay: '2059-04-26' }))).toBe('')
+		// The service sends no day it is unsure of, nor one past a year: a day it
+		// sends is shown as it is.
 		expect(arrivalText(progress({ expectedDay: null }))).toBe('')
 		expect(arrivalText(progress({ expectedDay: 'soon' }))).toBe('')
 	})
@@ -43,7 +43,7 @@ describe('how far an AI is from a win chance', () => {
 		expect(progressClause(progress({ expectedDay: null }))).toBe(
 			'760 of the 1,498 games it needs (50%)',
 		)
-		expect(progressText(progress({ expectedDay: '2059-04-26' }))).toBe(
+		expect(progressText(progress({ expectedDay: null }))).toBe(
 			'No win chance for Apex yet: 760 of the 1,498 games it needs (50%).',
 		)
 	})

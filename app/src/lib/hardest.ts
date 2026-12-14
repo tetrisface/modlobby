@@ -245,13 +245,16 @@ export type ShownClear = ListedClear & { aiFamily?: string | null }
  * A player's best clears span the mode's AI families, and the service names a
  * clear's family only when it is not the mode's own (BARb). The lobby itself
  * can be against another (SMRTBARb), so a row names its family whenever that
- * is not the lobby's `family`: a BARb game in a SMRTBARb lobby reads `· BARb`.
+ * is not the lobby's `family` (the mode's own when the service named none): a
+ * BARb game in a SMRTBARb lobby reads `· BARb`.
  */
 export function lobbyClears(
 	rows: readonly Row[],
 	mode: string,
-	family: string,
+	family?: string | null,
 ): ShownClear[] {
+	const own = ownFamily(mode)
+	const lobby = family ?? own
 	const games = new Map<string, Omit<ShownClear, 'rank'>>()
 	for (const row of rows) {
 		for (const clear of row.player?.accomplishments.challenges.bestClears ??
@@ -262,10 +265,10 @@ export function lobbyClears(
 				held.winners.push(row.name)
 				continue
 			}
-			const against = clear.aiFamily ?? ownFamily(mode)
+			const against = clear.aiFamily ?? own
 			games.set(clear.gameId, {
 				...clear,
-				aiFamily: against === family ? null : against,
+				aiFamily: against === lobby ? null : against,
 				winners: [row.name],
 				setup: null,
 			})

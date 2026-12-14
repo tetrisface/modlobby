@@ -29,6 +29,16 @@ edition = "2024"
 rust-version = "1.100.0"
 license = "MIT"
 
+# Line tables keep file:line in this workspace's panics and backtraces; full
+# debug info roughly doubled every target dir (7.8 GB to 3.1 GB measured on the
+# workspace without the Tauri app, builds no slower). Dependencies keep symbol
+# names.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+
 # A debug build decodes a map picture twenty times slower than a release one,
 # which is the difference between a room's map appearing at once and after a
 # second. The decoders are leaf crates nobody steps through, so they are

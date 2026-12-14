@@ -125,7 +125,7 @@ export function HardestClears(props: {
 	)
 	// Rows are tagged against the lobby's own opponent, not the mode's usual one.
 	const ours = createMemo(() =>
-		lobbyClears(props.rows, props.mode, props.family ?? ownFamily(props.mode)),
+		lobbyClears(props.rows, props.mode, props.family),
 	)
 	/** The years' lists, newest first: those past the row's room fold into one menu. */
 	const years = () =>
