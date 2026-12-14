@@ -17,6 +17,17 @@ import { onCleanup } from 'solid-js'
  * drag does not select text, and a cancelled press fires no mouse events at
  * all -- which would leave a menu open behind the row being dragged.
  */
+/**
+ * Hangs a popover from its button's left edge where the usual right edge
+ * would push it past the window's: a header that wraps puts its last button
+ * at the left. Measured before the first paint, so it never jumps.
+ */
+export function keepInView(el: HTMLElement) {
+	requestAnimationFrame(() => {
+		if (el.getBoundingClientRect().left < 0) el.classList.add('from-left')
+	})
+}
+
 export function dismiss(root: () => Node | undefined, close: () => void) {
 	const onDown = (event: MouseEvent) => {
 		if (root()?.contains(event.target as Node)) return

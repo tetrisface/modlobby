@@ -17,8 +17,9 @@ import type { BattleOn } from '../ipc/bindings/BattleOn'
 import type { UserView } from '../ipc/bindings/UserView'
 import type { ModeFilter } from '../ipc/bindings/ModeFilter'
 import { Ghost, createCompletion } from '../components/completion'
-import { dismiss } from '../components/dismiss'
-import { Chevrons, RankIcon } from '../components/icons'
+import { dismiss, keepInView } from '../components/dismiss'
+import { Chevrons, Glyph, RankIcon } from '../components/icons'
+import { HostChoices } from '../components/HostChoices'
 import { ListedChallenge } from '../components/ListedChallenge'
 import { MapPicture } from '../components/MapPicture'
 import { Thinking } from '../components/Thinking'
@@ -358,8 +359,13 @@ export function BattleList() {
 		navigate('/room')
 	})
 
-	/** Which server to host on, asked while there is more than one. */
-	const [choosing, setChoosing] = createSignal(false)
+	/**
+	 * What the host menu asks: which server, while there is more than one,
+	 * or, behind the arrow, which cluster as well.
+	 */
+	const [choosing, setChoosing] = createSignal<'server' | 'cluster' | null>(
+		null,
+	)
 	/** The LAN is a server you are on, not one you host on: it has its own entry. */
 	const hostable = () => readyServers().filter((server) => server !== LAN)
 	const lanOn = () => settings()?.lan.enabled ?? false
@@ -368,16 +374,16 @@ export function BattleList() {
 		if (choosing())
 			dismiss(
 				() => hostPick,
-				() => setChoosing(false),
+				() => setChoosing(null),
 			)
 	})
 
-	async function host(server: string | undefined) {
-		setChoosing(false)
+	async function host(server: string | undefined, cluster?: string) {
+		setChoosing(null)
 		setHostBusy(true)
 		try {
 			if (server === undefined) throw new Error('not logged in')
-			setHosting({ server, id: await api.hostPublic(server) })
+			setHosting({ server, id: await api.hostPublic(server, cluster) })
 		} catch (error) {
 			pushNotice('warning', `host a room: ${describeError(error)}`)
 		} finally {
@@ -544,23 +550,59 @@ export function BattleList() {
 					)}{' '}
 					users
 				</span>
-				<div class='host-pick' ref={hostPick}>
+				<div class='host-pick host-split' ref={hostPick}>
 					<button
-						class='primary'
+						class='primary host-main'
 						disabled={hostBusy() || (hostable().length === 0 && !lanOn())}
-						aria-expanded={choosing()}
+						aria-expanded={choosing() === 'server'}
 						title='Take over an empty autohost near you and become its boss, or open a room on your network'
 						onClick={() => {
 							// One server and no LAN on offer: there is nothing to choose.
 							const only = hostable()
 							if (only.length === 1 && !lanOn()) return void host(only[0])
-							setChoosing(!choosing())
+							setChoosing(choosing() === 'server' ? null : 'server')
 						}}
 					>
 						Host battle
 					</button>
-					<Show when={choosing()}>
-						<div class='popover host-menu'>
+					<button
+						class='primary host-more'
+						disabled={hostBusy() || hostable().length === 0}
+						aria-expanded={choosing() === 'cluster'}
+						aria-label='Choose where to host'
+						title='Choose the autohost to host on'
+						onClick={() =>
+							setChoosing(choosing() === 'cluster' ? null : 'cluster')
+						}
+					>
+						<Glyph id='act-expand' />
+					</button>
+					<Show when={choosing() === 'cluster'}>
+						<div class='popover host-menu' ref={keepInView}>
+							<For each={hostable()}>
+								{(server) => (
+									<>
+										<Show when={hostable().length > 1}>
+											<span class='muted'>{serverLabel(server)}</span>
+										</Show>
+										<button
+											type='button'
+											class='host-choice'
+											onClick={() => void host(server)}
+										>
+											Nearest
+										</button>
+										<HostChoices
+											server={server}
+											onPick={(cluster) => void host(server, cluster)}
+										/>
+									</>
+								)}
+							</For>
+						</div>
+					</Show>
+					<Show when={choosing() === 'server'}>
+						<div class='popover host-menu' ref={keepInView}>
 							<For each={hostable()}>
 								{(server) => (
 									<button type='button' onClick={() => void host(server)}>
@@ -572,7 +614,7 @@ export function BattleList() {
 								<button
 									type='button'
 									onClick={() => {
-										setChoosing(false)
+										setChoosing(null)
 										navigate('/lan/host')
 									}}
 								>

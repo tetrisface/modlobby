@@ -808,6 +808,7 @@ pub fn run() {
 			commands::release_seat,
 			commands::request_private_host,
 			commands::host_public,
+			commands::host_choices,
 			commands::tweak_decode,
 			commands::tweak_format,
 			commands::tweak_prepare,

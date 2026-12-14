@@ -26,6 +26,7 @@ import type { ModOption } from './bindings/ModOption'
 import type { ModSetView } from './bindings/ModSetView'
 import type { FoldKinds } from './bindings/FoldKinds'
 import type { HistoryView } from './bindings/HistoryView'
+import type { HostChoice } from './bindings/HostChoice'
 import type { Plan } from './bindings/Plan'
 import type { PlayerFilesView } from './bindings/PlayerFilesView'
 import type { HardestClears } from './bindings/HardestClears'
@@ -403,7 +404,12 @@ export const api = {
 	setSide: (side: number) => invoke<void>('set_side', { side }),
 	requestPrivateHost: (server: string) =>
 		invoke<string>('request_private_host', { server }),
-	hostPublic: (server: string) => invoke<number>('host_public', { server }),
+	/** Takes an empty autohost on `server`, in `cluster` where one is named. */
+	hostPublic: (server: string, cluster?: string) =>
+		invoke<number>('host_public', { server, cluster }),
+	/** The clusters on `server` with a room free to take, nearest first. */
+	hostChoices: (server: string) =>
+		invoke<HostChoice[]>('host_choices', { server }),
 
 	tweakDecode: (blob: string, kind: Kind) =>
 		invoke<TweakView>('tweak_decode', { blob, kind }),

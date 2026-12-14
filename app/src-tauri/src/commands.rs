@@ -1405,10 +1405,24 @@ pub async fn request_private_host(app: State<'_, App>, server: String) -> Result
 }
 
 /// Joins an empty public autohost, which makes it your room. The runtime
-/// picks one by latency and by which cluster has rooms to spare.
+/// picks one by latency and by which cluster has rooms to spare, inside
+/// `cluster` where one is named.
 #[tauri::command]
-pub async fn host_public(app: State<'_, App>, server: String) -> Result<u32> {
-	Ok(app.client.host_public(server).await?)
+pub async fn host_public(
+	app: State<'_, App>,
+	server: String,
+	cluster: Option<String>,
+) -> Result<u32> {
+	Ok(app.client.host_public(server, cluster).await?)
+}
+
+/// The clusters on `server` with a room free to take, nearest first.
+#[tauri::command]
+pub async fn host_choices(
+	app: State<'_, App>,
+	server: String,
+) -> Result<Vec<lobby_ui::HostChoice>> {
+	Ok(app.client.host_choices(server).await?)
 }
 
 #[tauri::command]

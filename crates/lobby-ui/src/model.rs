@@ -428,6 +428,18 @@ impl From<&GameRoster> for GameRosterView {
 	}
 }
 
+/// A cluster of autohosts with a room free to take: somewhere to host.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct HostChoice {
+	/// The manager that runs it, `Host[EU6]`; a bot hosting on its own under
+	/// its own name.
+	pub cluster: String,
+	/// Round trip to its nearest machine; `null` where none answered yet.
+	pub rtt_ms: Option<u32>,
+}
+
 /// The posture a request of ours asks for: a seat on an ally team, or none.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]

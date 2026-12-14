@@ -16,8 +16,8 @@ use content::DataDirs;
 use content::git::Reach;
 use lobby_core::{Effect, Session, hosting};
 use lobby_ui::{
-	Batcher, ContentView, Delta, DownloadStatus, EngineStatus, GameRunningView, PasteStatus, Phase,
-	Projector, SKIRMISH_ROOM, ServerSnapshot, Snapshot, UiMessage, UiTransport,
+	Batcher, ContentView, Delta, DownloadStatus, EngineStatus, GameRunningView, HostChoice,
+	PasteStatus, Phase, Projector, SKIRMISH_ROOM, ServerSnapshot, Snapshot, UiMessage, UiTransport,
 };
 use spring_protocol::battle::TooLong;
 use spring_protocol::policy::PolicyEvent;
@@ -830,10 +830,17 @@ enum Command {
 		server: String,
 		reply: Reply<String>,
 	},
-	/// Joins an empty public autohost, making it ours. Replies with its id.
+	/// Joins an empty public autohost, making it ours: in `cluster` where one
+	/// is named. Replies with its id.
 	HostPublic {
 		server: String,
+		cluster: Option<String>,
 		reply: Reply<u32>,
+	},
+	/// The clusters with a room free to take, nearest first.
+	HostChoices {
+		server: String,
+		reply: Reply<Vec<HostChoice>>,
 	},
 	Shutdown,
 }
@@ -842,12 +849,25 @@ enum Command {
 enum Wanted {
 	Public {
 		server: String,
+		cluster: Option<String>,
 		reply: Reply<u32>,
 	},
 	Private {
 		server: String,
 		reply: Reply<String>,
 	},
+	Choices {
+		server: String,
+		reply: Reply<Vec<HostChoice>>,
+	},
+}
+
+impl Wanted {
+	/// Whether this ends in taking a room. Two of those at once could land
+	/// in one; a list of choices takes nothing, so it measures beside them.
+	fn takes_room(&self) -> bool {
+		!matches!(self, Wanted::Choices { .. })
+	}
 }
 
 /// The latencies a request went out to measure, back from the probe task.
@@ -1546,9 +1566,25 @@ impl Client {
 
 	/// Joins an empty public autohost; the first person in it becomes its
 	/// boss, which is how a public room of your own is made. Which one is
-	/// decided by latency and by which cluster has rooms to spare.
-	pub async fn host_public(&self, server: String) -> Result<u32, ClientError> {
-		self.ask(|reply| Command::HostPublic { server, reply })
+	/// decided by latency and by which cluster has rooms to spare, inside
+	/// `cluster` where one is named.
+	pub async fn host_public(
+		&self,
+		server: String,
+		cluster: Option<String>,
+	) -> Result<u32, ClientError> {
+		self.ask(|reply| Command::HostPublic {
+			server,
+			cluster,
+			reply,
+		})
+		.await
+	}
+
+	/// Where on `server` a room could be hosted: the clusters with one free,
+	/// nearest first, measured as for hosting.
+	pub async fn host_choices(&self, server: String) -> Result<Vec<HostChoice>, ClientError> {
+		self.ask(|reply| Command::HostChoices { server, reply })
 			.await
 	}
 
@@ -2959,7 +2995,8 @@ impl Runtime {
 	/// comes back through [`Runtime::on_probe`], so the actor keeps reducing
 	/// the server's lines meanwhile.
 	fn start_probe(&mut self, ips: Vec<Ipv4Addr>, wanted: Wanted) {
-		if self.probing {
+		let takes_room = wanted.takes_room();
+		if takes_room && self.probing {
 			let refused = ClientError::Refused("still looking for a room".into());
 			match wanted {
 				Wanted::Public { reply, .. } => {
@@ -2968,6 +3005,7 @@ impl Runtime {
 				Wanted::Private { reply, .. } => {
 					let _ = reply.send(Err(refused));
 				}
+				Wanted::Choices { .. } => unreachable!("a list takes no room"),
 			}
 			return;
 		}
@@ -2978,7 +3016,7 @@ impl Runtime {
 			remembered = self.cache.remembered(&ips, now),
 			"host latency"
 		);
-		self.probing = true;
+		self.probing |= takes_room;
 		let latency = Arc::clone(&self.latency);
 		let events = self.probe_tx.clone();
 		tokio::spawn(async move {
@@ -2995,7 +3033,9 @@ impl Runtime {
 	/// Picks the room, or the manager, now that the distances are known.
 	/// The list is read again here: it may have moved while we measured.
 	async fn on_probe(&mut self, probe: Probe) {
-		self.probing = false;
+		if probe.wanted.takes_room() {
+			self.probing = false;
+		}
 		for (ip, rtt) in &probe.measured {
 			tracing::debug!(%ip, ?rtt, "host latency");
 		}
@@ -3006,16 +3046,24 @@ impl Runtime {
 		let rtts = self.known_rtts();
 		let roll = rand::random::<f64>();
 		match probe.wanted {
-			Wanted::Public { server, reply } => {
+			Wanted::Public {
+				server,
+				cluster,
+				reply,
+			} => {
 				let Some(conn) = self.link_mut(&server) else {
 					let _ = reply.send(Err(ClientError::NotConnected));
 					return;
 				};
-				let spares = conn.session.spare_rooms();
+				let mut spares = conn.session.spare_rooms();
+				if let Some(cluster) = &cluster {
+					spares.retain(|room| room.cluster == *cluster);
+				}
 				let Some(id) = hosting::pick(&spares, &rtts, roll) else {
-					let _ = reply.send(Err(ClientError::Refused(
-						"no empty autohost right now".into(),
-					)));
+					let on = cluster.map_or_else(String::new, |cluster| format!(" on {cluster}"));
+					let _ = reply.send(Err(ClientError::Refused(format!(
+						"no empty autohost{on} right now"
+					))));
 					return;
 				};
 				let script_password = format!("{}{}", rand::random::<u16>(), rand::random::<u16>());
@@ -3044,6 +3092,20 @@ impl Runtime {
 						let _ = reply.send(Err(ClientError::Refused(err.to_string())));
 					}
 				}
+			}
+			Wanted::Choices { server, reply } => {
+				let Some(conn) = self.link(&server) else {
+					let _ = reply.send(Err(ClientError::NotConnected));
+					return;
+				};
+				let choices = hosting::choices(&conn.session.spare_rooms(), &rtts)
+					.into_iter()
+					.map(|(cluster, rtt)| HostChoice {
+						cluster,
+						rtt_ms: rtt.map(|rtt| rtt.as_millis().try_into().unwrap_or(u32::MAX)),
+					})
+					.collect();
+				let _ = reply.send(Ok(choices));
 			}
 		}
 	}
@@ -4029,13 +4091,32 @@ impl Runtime {
 				let effects = conn.session.release_seat();
 				self.apply_effects(&server, effects).await;
 			}
-			Command::HostPublic { server, reply } => {
+			Command::HostPublic {
+				server,
+				cluster,
+				reply,
+			} => {
 				let Some(conn) = self.link(&server) else {
 					let _ = reply.send(Err(ClientError::NotConnected));
 					return;
 				};
 				let ips = conn.session.spare_machines();
-				self.start_probe(ips, Wanted::Public { server, reply });
+				self.start_probe(
+					ips,
+					Wanted::Public {
+						server,
+						cluster,
+						reply,
+					},
+				);
+			}
+			Command::HostChoices { server, reply } => {
+				let Some(conn) = self.link(&server) else {
+					let _ = reply.send(Err(ClientError::NotConnected));
+					return;
+				};
+				let ips = conn.session.spare_machines();
+				self.start_probe(ips, Wanted::Choices { server, reply });
 			}
 			Command::RequestPrivateHost { server, reply } => {
 				let Some(conn) = self.link(&server) else {
@@ -7470,12 +7551,18 @@ mod tests {
 		.unwrap_or_else(|_| panic!("no line starting with {prefix}"))
 	}
 
-	#[tokio::test]
-	async fn hosting_a_public_room_takes_the_spare_and_bosses_it() {
+	/// A client logged in to a fake server that told it `lobby` at login,
+	/// and the server's ends of the connection.
+	async fn logged_in(
+		lobby: &[u8],
+	) -> (
+		Client,
+		tokio::io::Lines<BufReader<tokio::io::ReadHalf<DuplexStream>>>,
+		tokio::io::WriteHalf<DuplexStream>,
+	) {
 		let (connector, server) = in_memory();
 		let (server_read, mut server_write) = tokio::io::split(server);
 		let mut server_lines = BufReader::new(server_read).lines();
-
 		let client = Client::spawn_with(
 			ThrottlePolicy::default(),
 			Hardware::stub(),
@@ -7501,23 +7588,27 @@ mod tests {
 			.await
 			.unwrap();
 		line_starting_with(&mut server_lines, "LOGIN ").await;
-		// One busy room and one spare, on the same cluster.
-		server_write
-			.write_all(
-				b"ACCEPTED me\nADDUSER me SE 1 LuaLobby Chobby\n\
-                  ADDUSER Host[EU1][001] DE 2 SPADS\nADDUSER Host[EU1][002] DE 3 SPADS\n\
-                  ADDUSER alice DE 4 x\n\
-                  BATTLEOPENED 5 0 0 Host[EU1][001] 1.2.3.4 8452 16 0 0 h R\tv\tm\tt\tg\n\
-                  BATTLEOPENED 6 0 0 Host[EU1][002] 1.2.3.4 8452 16 0 0 h R\tv\tm\tt\tg\n\
-                  JOINEDBATTLE 5 alice\nLOGININFOEND\n",
-			)
-			.await
-			.unwrap();
+		server_write.write_all(lobby).await.unwrap();
 		login.await.unwrap().unwrap();
+		(client, server_lines, server_write)
+	}
+
+	#[tokio::test]
+	async fn hosting_a_public_room_takes_the_spare_and_bosses_it() {
+		// One busy room and one spare, on the same cluster.
+		let (client, mut server_lines, mut server_write) = logged_in(
+			b"ACCEPTED me\nADDUSER me SE 1 LuaLobby Chobby\n\
+              ADDUSER Host[EU1][001] DE 2 SPADS\nADDUSER Host[EU1][002] DE 3 SPADS\n\
+              ADDUSER alice DE 4 x\n\
+              BATTLEOPENED 5 0 0 Host[EU1][001] 1.2.3.4 8452 16 0 0 h R\tv\tm\tt\tg\n\
+              BATTLEOPENED 6 0 0 Host[EU1][002] 1.2.3.4 8452 16 0 0 h R\tv\tm\tt\tg\n\
+              JOINEDBATTLE 5 alice\nLOGININFOEND\n",
+		)
+		.await;
 
 		let hosting = tokio::spawn({
 			let client = client.clone();
-			async move { client.host_public("test".into()).await }
+			async move { client.host_public("test".into(), None).await }
 		});
 		let join = line_starting_with(&mut server_lines, "JOINBATTLE ").await;
 		assert!(join.starts_with("JOINBATTLE 6 empty "), "{join}");
@@ -7535,6 +7626,44 @@ mod tests {
 			line_starting_with(&mut server_lines, "SAYBATTLE ").await,
 			"SAYBATTLE !preset custom"
 		);
+		client.shutdown().await;
+	}
+
+	/// A chosen cluster is where the room is taken, even beside one with more
+	/// spares that the automatic choice ranks first.
+	#[tokio::test]
+	async fn hosting_on_a_chosen_cluster_takes_its_spare() {
+		let (client, mut server_lines, _server_write) = logged_in(
+			b"ACCEPTED me\nADDUSER me SE 1 LuaLobby Chobby\n\
+              ADDUSER Host[EU1][001] DE 2 SPADS\nADDUSER Host[EU1][002] DE 3 SPADS\n\
+              ADDUSER Host[US1][001] US 4 SPADS\n\
+              BATTLEOPENED 5 0 0 Host[EU1][001] 1.2.3.4 8452 16 0 0 h R\tv\tm\tt\tg\n\
+              BATTLEOPENED 6 0 0 Host[EU1][002] 1.2.3.4 8452 16 0 0 h R\tv\tm\tt\tg\n\
+              BATTLEOPENED 7 0 0 Host[US1][001] 5.6.7.8 8452 16 0 0 h R\tv\tm\tt\tg\n\
+              LOGININFOEND\n",
+		)
+		.await;
+
+		let listed: Vec<String> = client
+			.host_choices("test".into())
+			.await
+			.unwrap()
+			.into_iter()
+			.map(|choice| choice.cluster)
+			.collect();
+		assert_eq!(listed, ["Host[EU1]", "Host[US1]"]);
+
+		let hosting = tokio::spawn({
+			let client = client.clone();
+			async move {
+				client
+					.host_public("test".into(), Some("Host[US1]".into()))
+					.await
+			}
+		});
+		let join = line_starting_with(&mut server_lines, "JOINBATTLE ").await;
+		assert!(join.starts_with("JOINBATTLE 7 "), "{join}");
+		assert_eq!(hosting.await.unwrap().unwrap(), 7);
 		client.shutdown().await;
 	}
 

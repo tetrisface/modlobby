@@ -6964,6 +6964,11 @@ input[type='checkbox'].v-edit {
 	white-space: nowrap;
 }
 
+.popover.from-left {
+	right: auto;
+	left: 0;
+}
+
 .account-menu {
 	display: grid;
 	grid-template-columns: auto auto auto;
@@ -6979,6 +6984,40 @@ input[type='checkbox'].v-edit {
 	display: flex;
 	flex-direction: column;
 	gap: 0.25rem;
+}
+
+/* Host battle and its arrow: one control in two halves. */
+.host-split {
+	display: flex;
+	gap: 1px;
+}
+
+.host-main {
+	border-top-right-radius: 0;
+	border-bottom-right-radius: 0;
+}
+
+.host-more {
+	padding-inline: 0.375rem;
+	border-top-left-radius: 0;
+	border-bottom-left-radius: 0;
+}
+
+.host-more .icon {
+	transform: rotate(90deg);
+}
+
+/* A place to host: its name, and how far away it is at the far edge. */
+.host-choice {
+	display: flex;
+	justify-content: space-between;
+	gap: 1.5rem;
+}
+
+/* Opened from the room card's small print, read at the menu's own size. */
+.card-meta .popover {
+	color: var(--text);
+	font-size: 0.8125rem;
 }
 
 /* Each server a row of the menu's grid, so names, states and buttons line up. */

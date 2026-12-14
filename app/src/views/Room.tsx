@@ -85,7 +85,7 @@ import { joinMilestone } from '../store/join'
 import { lobby, roomServer, roomSession, severalServers } from '../store/lobby'
 import { LAUNCH_WAIT_MS, launching } from '../store/launch'
 import { over } from '../store/overlay'
-import { serverLabel, settings, showsLeavers } from '../store/settings'
+import { settings, showsLeavers } from '../store/settings'
 import { HostBar } from './HostBar'
 import { PveScore } from './PveScore'
 import { RoomTitle } from './RoomTitle'
@@ -93,6 +93,7 @@ import { useRoom, type RoomModel } from './room/model'
 import { RosterRuler, UNMEASURED, teamColumns } from './room/Columns'
 import { WatcherStack } from './room/Watchers'
 import { Welcome } from './room/Welcome'
+import { RoomHost, RoomServer } from './room/Rehost'
 import { readiness } from './room/readiness'
 import { dragging } from '../lib/drag'
 import { Seat, canAddAi, showAddAi, sitOn, standUp } from './Seat'
@@ -920,13 +921,15 @@ export function Room() {
 										)}
 									</Show>
 								</span>
-								{/* No Host: a SPADS room's host is its autohost, a bot, and
-                    the spectator list already names it. */}
+								{/* Each also somewhere else to host. The server only once
+                    there is more than one; the host as its cluster, since
+                    the spectator list already names the bot itself. */}
 								<Show when={severalServers() && roomServer()}>
+									{(server) => <RoomServer server={server()} />}
+								</Show>
+								<Show when={room.caps.spads && roomServer()}>
 									{(server) => (
-										<span>
-											Server <b>{serverLabel(server())}</b>
-										</span>
+										<RoomHost server={server()} founder={b().founder} />
 									)}
 								</Show>
 								<span>

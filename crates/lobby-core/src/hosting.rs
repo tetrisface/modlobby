@@ -113,6 +113,27 @@ pub fn pick(spares: &[SpareRoom], rtts: &Rtts, roll: f64) -> Option<u32> {
 	Some(tied[cluster][room].id)
 }
 
+/// Every cluster with a spare room, with its nearest measured machine: the
+/// places someone could choose to host. Nearest first, then by name; a
+/// cluster nobody measured goes last.
+pub fn choices(spares: &[SpareRoom], rtts: &Rtts) -> Vec<(String, Option<Duration>)> {
+	let mut clusters: BTreeMap<&str, Option<Duration>> = BTreeMap::new();
+	for room in spares {
+		let rtt = room.ip.and_then(|ip| rtts.get(&ip)).copied();
+		let best = clusters.entry(&room.cluster).or_default();
+		*best = match (*best, rtt) {
+			(Some(a), Some(b)) => Some(a.min(b)),
+			(a, b) => a.or(b),
+		};
+	}
+	let mut listed: Vec<(String, Option<Duration>)> = clusters
+		.into_iter()
+		.map(|(cluster, rtt)| (cluster.to_owned(), rtt))
+		.collect();
+	listed.sort_by_key(|(_, rtt)| (rtt.is_none(), *rtt));
+	listed
+}
+
 /// An index under `n` from a roll, and what is left of the roll.
 fn draw(roll: f64, n: usize) -> (usize, f64) {
 	let scaled = roll.clamp(0.0, 1.0) * n as f64;
@@ -215,6 +236,32 @@ mod tests {
 		];
 		let rtts: Rtts = [("10.0.0.2".parse().unwrap(), ms(30))].into();
 		assert_eq!(pick(&spares, &rtts, 0.5), Some(3));
+	}
+
+	#[test]
+	fn choices_are_each_cluster_once_nearest_first_unmeasured_last() {
+		let spares = [
+			room(1, "Host[US1]", "10.0.0.3"),
+			room(2, "Host[AU1]", "10.0.0.4"),
+			room(3, "Host[EU2]", "10.0.0.2"),
+			room(4, "Host[EU2]", "10.0.0.2"),
+			room(5, "Host[EU1]", "10.0.0.1"),
+		];
+		let rtts: Rtts = [
+			("10.0.0.1".parse().unwrap(), ms(35)),
+			("10.0.0.2".parse().unwrap(), ms(20)),
+			("10.0.0.3".parse().unwrap(), ms(140)),
+		]
+		.into();
+		assert_eq!(
+			choices(&spares, &rtts),
+			[
+				("Host[EU2]".to_owned(), Some(ms(20))),
+				("Host[EU1]".to_owned(), Some(ms(35))),
+				("Host[US1]".to_owned(), Some(ms(140))),
+				("Host[AU1]".to_owned(), None),
+			]
+		);
 	}
 
 	#[test]
