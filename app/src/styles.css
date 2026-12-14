@@ -6711,10 +6711,13 @@ input[type='checkbox'].v-edit {
 	min-height: 0;
 }
 
+/* Each row folds what it has no room for into its menu, so it takes the
+   card's width rather than widening a card that fits its content. */
 .pve-hardest-head {
 	display: flex;
 	align-items: center;
 	gap: 0.75rem;
+	contain: inline-size;
 }
 
 .pve-hardest-scroll {

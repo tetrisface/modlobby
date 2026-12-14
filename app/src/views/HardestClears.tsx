@@ -54,11 +54,43 @@ import { lobby, myRoom } from '../store/lobby'
 import { ClearSetupCard } from './ClearSetupCard'
 import { LoadClear, type LoadTarget } from './LoadClear'
 
-/** The Earlier menu's width before it is first drawn, in rem. */
-const EARLIER_REM = 5
+/** A fold menu's width before it is first drawn, in rem. */
+const MENU_REM = 5
 
-/** The opponents on tabs; the rarer ones past them are under Others. */
-const OPPONENT_TABS = 15
+/**
+ * How many of `keys`, the row's segments that fold in the order they are
+ * kept, fit beside its menu. Measured as the nav's tabs are (`lib/fold`): a
+ * segment keeps the width it was last drawn at, and one never drawn is as
+ * wide as the widest.
+ */
+function roomFor(
+	row: HTMLElement,
+	menu: HTMLElement | undefined,
+	shown: readonly string[],
+	keys: readonly string[],
+	widths: Map<string, number>,
+): number {
+	const choice = row.querySelector<HTMLElement>('.choice')
+	if (!choice) return keys.length
+	const buttons = choice.querySelectorAll<HTMLElement>('button')
+	shown.forEach((key, at) => {
+		const width = buttons[at]?.offsetWidth
+		if (width) widths.set(key, width)
+	})
+	const widest = Math.max(0, ...keys.map((key) => widths.get(key) ?? 0))
+	const drawn = shown
+		.filter((key) => keys.includes(key))
+		.reduce((sum, key) => sum + (widths.get(key) ?? 0), 0)
+	const rem =
+		parseFloat(getComputedStyle(document.documentElement).fontSize) || 16
+	const gap = parseFloat(getComputedStyle(row).columnGap) || 0
+	return fitCount(
+		keys.map((key) => widths.get(key) ?? widest),
+		row.clientWidth - (choice.offsetWidth - drawn),
+		0,
+		(menu?.offsetWidth || MENU_REM * rem) + gap,
+	)
+}
 
 /**
  * The hardest games won against each opponent the service keeps lists for,
@@ -68,8 +100,8 @@ const OPPONENT_TABS = 15
  * The service keeps one list for the last 365 days and one per calendar
  * year, and never ranks one year against another: the game changes, and the
  * hardest lobbies of 2024 were won far more often than today's at the same
- * challenge. Each skirmish AI has lists of its own: the busy ones first on
- * tabs, the rarer past the fifteenth under Others, and one with no win chance
+ * challenge. Each skirmish AI has lists of its own: those with lists first on
+ * tabs, those the row has no room for under Others, and one with no win chance
  * yet says how far it is from one. A challenge that rests on fewer games says so. The
  * lobby's list comes from its people's records, which are against the
  * lobby's own opponent only.
@@ -104,8 +136,9 @@ export function HardestClears(props: {
 			family: ownFamily('Raptors'),
 			label: 'Raptors',
 		}
-	const tabs = () => all().slice(0, OPPONENT_TABS)
-	const others = () => all().slice(OPPONENT_TABS)
+	const [fits, setFits] = createSignal(Number.POSITIVE_INFINITY)
+	const tabs = () => all().slice(0, fits())
+	const others = () => all().slice(fits())
 	const otherShown = () => others().some((held) => held.key === opponent().key)
 	const mode = () => opponent().mode
 	const [clears] = createResource(mode, (mode) => api.pveHardestClears(mode))
@@ -153,42 +186,49 @@ export function HardestClears(props: {
 			})),
 	]
 
-	// Measured as the nav's tabs are (`lib/fold`): a year keeps the width it
-	// was last drawn at, and one never drawn is as wide as the widest year.
-	let periodRow!: HTMLDivElement
-	let earlier: HTMLSelectElement | undefined
-	const widths = new Map<string, number>()
-	function fit() {
-		const choice = periodRow.querySelector<HTMLElement>('.choice')
-		if (!choice) return
-		const shown = periods()
-		const buttons = choice.querySelectorAll<HTMLElement>('button')
-		shown.forEach((period, at) => {
-			const width = buttons[at]?.offsetWidth
-			if (width) widths.set(period.value, width)
-		})
-		const keys = years().map((held) => held.key)
-		const widest = Math.max(0, ...keys.map((key) => widths.get(key) ?? 0))
-		const drawnYears = shown
-			.filter((period) => keys.includes(period.value))
-			.reduce((sum, period) => sum + (widths.get(period.value) ?? 0), 0)
-		const rem =
-			parseFloat(getComputedStyle(document.documentElement).fontSize) || 16
-		const gap = parseFloat(getComputedStyle(periodRow).columnGap) || 0
-		setKept(
-			fitCount(
-				keys.map((key) => widths.get(key) ?? widest),
-				periodRow.clientWidth - (choice.offsetWidth - drawnYears),
-				0,
-				(earlier?.offsetWidth || EARLIER_REM * rem) + gap,
+	let opponentRow!: HTMLDivElement
+	let othersMenu: HTMLSelectElement | undefined
+	const opponentWidths = new Map<string, number>()
+	function fitOpponents() {
+		setFits(
+			roomFor(
+				opponentRow,
+				othersMenu,
+				tabs().map((held) => held.key),
+				all().map((held) => held.key),
+				opponentWidths,
 			),
 		)
 	}
-	createEffect(fit)
+	let periodRow!: HTMLDivElement
+	let earlier: HTMLSelectElement | undefined
+	const yearWidths = new Map<string, number>()
+	function fitYears() {
+		setKept(
+			roomFor(
+				periodRow,
+				earlier,
+				periods().map((period) => period.value),
+				years().map((held) => held.key),
+				yearWidths,
+			),
+		)
+	}
+	createEffect(() => {
+		// Others is as wide as the opponent it shows.
+		opponent()
+		fitOpponents()
+	})
+	createEffect(fitYears)
 	onMount(() => {
+		const fit = () => {
+			fitOpponents()
+			fitYears()
+		}
 		void document.fonts?.ready.then(fit)
 		if (typeof ResizeObserver === 'undefined') return
 		const watching = new ResizeObserver(fit)
+		watching.observe(opponentRow)
 		watching.observe(periodRow)
 		onCleanup(() => watching.disconnect())
 	})
@@ -404,7 +444,7 @@ export function HardestClears(props: {
 
 	return (
 		<div class='pve-hardest'>
-			<div class='pve-hardest-head'>
+			<div class='pve-hardest-head' ref={opponentRow}>
 				<Segmented
 					label='Which opponent'
 					value={opponent().key}
@@ -417,8 +457,9 @@ export function HardestClears(props: {
 				/>
 				<Show when={others().length > 0}>
 					<Select
+						ref={othersMenu}
 						aria-label='Other opponents'
-						title='The rarer AIs, each with its own lists once it has a win chance'
+						title='The AIs the row has no room for, each with its own lists once it has a win chance'
 						classList={{ on: otherShown() }}
 						value={otherShown() ? opponent().key : ''}
 						onChange={(event) => setPicked(event.currentTarget.value || null)}

@@ -176,18 +176,24 @@ describe('a Watch of somebody else’s replay', () => {
 })
 
 describe('opponents', () => {
-	const family = (name: string, placement: string): FamilyClears => ({
+	const family = (
+		name: string,
+		placement: string,
+		lists: FamilyClears['lists'] = [],
+	): FamilyClears => ({
 		family: name,
 		placement,
 		progress: null,
-		lists: [],
+		lists,
 	})
+	const listed = [{ key: 'recent', clears: [] }]
 
-	test('the modes first, then each skirmish AI, the rarer ones after the busy', () => {
+	test('the modes first, then the skirmish AIs with lists, each group busy before rarer', () => {
 		const held = opponents([
-			family('BARb', 'tab'),
+			family('BARb', 'tab', listed),
 			family('Apex', 'others'),
-			family('SMRTBARb', 'tab'),
+			family('SMRTBARb', 'tab', listed),
+			family('ReaperAI', 'others', listed),
 			family('Devil(Bot)', 'others'),
 		])
 
@@ -196,6 +202,7 @@ describe('opponents', () => {
 			'Scavengers',
 			'Barbarian',
 			'Barbarian/SMRTBARb',
+			'Barbarian/ReaperAI',
 			'Barbarian/Apex',
 			'Barbarian/Devil(Bot)',
 		])

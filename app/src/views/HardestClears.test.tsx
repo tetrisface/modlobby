@@ -621,9 +621,28 @@ describe('one AI at a time', () => {
 		expect(container.textContent).not.toContain('The Tartar Steppe')
 	})
 
-	test('past fifteen tabs, the rarer AIs are under Others', async () => {
-		const busy = Array.from({ length: 12 }, (_, at) => ({
-			family: `AI${at}`,
+	test('the AIs past the row’s room are under Others, the rarer last', async () => {
+		// No layout here: each tab is 100 px, the menu 50 and the row 570,
+		// which leaves room for five tabs beside the menu.
+		const width = vi
+			.spyOn(HTMLElement.prototype, 'offsetWidth', 'get')
+			.mockImplementation(function (this: HTMLElement) {
+				if (this.matches('.choice'))
+					return 100 * this.querySelectorAll('button').length
+				if (this.matches('button')) return 100
+				return this.matches('select') ? 50 : 0
+			})
+		const room = vi
+			.spyOn(HTMLElement.prototype, 'clientWidth', 'get')
+			.mockImplementation(function (this: HTMLElement) {
+				return this.matches('.pve-hardest-head') ? 570 : 0
+			})
+		onTestFinished(() => {
+			width.mockRestore()
+			room.mockRestore()
+		})
+		const busy = ['AI0', 'AI1'].map((family) => ({
+			family,
 			placement: 'tab',
 			progress: null,
 			lists: [],
@@ -633,13 +652,21 @@ describe('one AI at a time', () => {
 			families: [...SKIRMISH.families, ...busy],
 		})
 		const { container } = open()
-		await waitFor(() => expect(tabs(container)).toHaveLength(15))
+		await waitFor(() =>
+			expect(tabs(container)).toEqual([
+				'Raptors',
+				'Scavengers',
+				'Barbarian',
+				'SMRTBARb',
+				'AI0',
+			]),
+		)
 		const menu = container.querySelector<HTMLSelectElement>(
 			'select[aria-label="Other opponents"]',
 		)!
 		expect([...menu.options].map((option) => option.text)).toEqual([
 			'Others',
-			'AI11',
+			'AI1',
 			'Apex',
 		])
 		expect(menu.classList.contains('on')).toBe(false)

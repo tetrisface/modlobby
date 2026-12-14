@@ -58,8 +58,10 @@ export function opponentKey(
 
 /**
  * Every opponent there are lists for: the modes, then the skirmish mode's
- * families, the busy ones before the rarer the service places under
- * `others`. A service from before families gives the three modes only.
+ * families. Those with lists come before those that can only say how far
+ * they are from a win chance; within each, the busy ones before the rarer
+ * the service places under `others`. A service from before families gives
+ * the three modes only.
  */
 export function opponents(families: readonly FamilyClears[]): Opponent[] {
 	const modes: Opponent[] = MODES.map((mode) => ({
@@ -68,10 +70,11 @@ export function opponents(families: readonly FamilyClears[]): Opponent[] {
 		family: ownFamily(mode),
 		label: mode,
 	}))
+	const listless = (held: FamilyClears) => Number(held.lists.length === 0)
 	const rarer = (held: FamilyClears) => Number(held.placement === 'others')
 	const rest = families
 		.filter((held) => held.family !== ownFamily(SKIRMISH))
-		.sort((a, b) => rarer(a) - rarer(b))
+		.sort((a, b) => listless(a) - listless(b) || rarer(a) - rarer(b))
 		.map((held) => ({
 			key: opponentKey(SKIRMISH, held.family),
 			mode: SKIRMISH,
