@@ -159,10 +159,12 @@ jobs:
       fail-fast: false
       matrix:
         # 22.04 is the oldest glibc the runners offer: widest AppImage reach.
-        # macos-15 is Apple Silicon, which is the only architecture the engine
-        # modlobby fetches exists for: an Intel slice would ship a lobby that
-        # cannot start a game.
-        os: [windows-2022, ubuntu-22.04, macos-15]
+        # The Mac is an Intel one cross-compiling for Apple Silicon, the only
+        # architecture the engine modlobby fetches exists for: an Intel slice
+        # would ship a lobby that cannot start a game. GitHub's Apple Silicon
+        # runners run short on weekday afternoons and evenings (UTC), and a
+        # job no runner takes within fifteen minutes is cancelled.
+        os: [windows-2022, ubuntu-22.04, macos-15-intel]
     runs-on: ${{ matrix.os }}
     defaults:
       run:
@@ -195,6 +197,11 @@ jobs:
 
       # rustup reads rust-toolchain.toml on the first cargo call; no action needed.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      # After the cache step: its rustc call is the one that installs the
+      # pinned toolchain this target is added to.
+      - name: Apple Silicon target
+        if: runner.os == 'macOS'
+        run: rustup target add aarch64-apple-darwin
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version-file: mise.toml
@@ -245,7 +252,9 @@ jobs:
       # tauri.linux.conf.json overrides that with appimage, deb and rpm, and
       # tauri.macos.conf.json with app and dmg; `args` below leaves the rpm
       # out: 45 s of bundling for a format with no downloads in thirty
-      # releases, and the updater only ever serves the AppImage), signs the updater
+      # releases, and the updater only ever serves the AppImage; on the Mac
+      # they name the Apple Silicon target, which the action also reads for
+      # the bundle's path and the manifest's `darwin-aarch64`), signs the updater
       # artifact, and attaches bundle, .sig and latest.json to the release. No
       # submodule is needed: the one file compiled in from external/ is only
       # read under #[cfg(test)].
@@ -263,7 +272,7 @@ jobs:
           releaseName: ${{ needs.tag.outputs.next }}
           # A draft cannot be fetched by tag; this makes the action look for it.
           releaseDraft: true
-          args: ${{ runner.os == 'Linux' && '--bundles appimage,deb' || '' }}
+          args: ${{ runner.os == 'Linux' && '--bundles appimage,deb' || runner.os == 'macOS' && '--target aarch64-apple-darwin' || '' }}
 
       # The same bundles again under names without the version, so the README
       # links /releases/latest/download/<name> and never goes stale. The .sig

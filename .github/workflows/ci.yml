@@ -50,13 +50,16 @@ jobs:
     # Every platform compiles the Tauri crate; Linux needs WebKitGTK for it.
     # The bindings check gives the same answer everywhere and needs the tests
     # compiled, so it rides the Linux leg: Windows is the slowest by minutes.
-    # macOS is Apple Silicon and builds nothing here -- it is the only thing
-    # that proves the macOS branches compile, and the next Linux-shaped `cfg!`
-    # fails here rather than on somebody's Mac.
+    # macOS builds nothing here -- it is the only thing that proves the macOS
+    # branches compile, and the next Linux-shaped `cfg!` fails here rather than
+    # on somebody's Mac. An Intel Mac: GitHub's Apple Silicon runners run
+    # short at peak hours and a job no runner takes is cancelled, which reads
+    # as a red ci. No crate here has code of its own per architecture, and
+    # release.yml compiles the Apple Silicon slice.
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-2022, ubuntu-22.04, macos-15]
+        os: [windows-2022, ubuntu-22.04, macos-15-intel]
     runs-on: ${{ matrix.os }}
     defaults:
       run:
