@@ -197,42 +197,19 @@ back off between attempts, and never repeat any other 4xx.
 If you run these services and would rather modlobby did something differently,
 please open an issue — this list exists to make that conversation easy to have.
 
-# Development
+## Development
 
 After `bun install` above launch the app with `bun run dev`.
 
 ## Rust workspace
 
-| Crate             | Role                                                                                                                                                                                         |
-| ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `spring-protocol` | Legacy SpringLobbyProtocol (teiserver dialect): line codec, typed events, `LOGIN`/telemetry encoding, throttle policy, TLS-capable transport actor                                           |
-| `lobby-core`      | Authoritative client state, the pure reducer `(state, event) -> effects`, and the SPADS announcement parser (votes, setting changes)                                                         |
-| `lobby-ui`        | The UI contract: snapshot/delta types (exported to TypeScript by ts-rs), projection from core events, batching, the `UiTransport` seam                                                       |
-| `lobby-runtime`   | The tokio actor every front end drives: connection, reducer, engine child, UI transport                                                                                                      |
-| `settings`        | User settings as JSONC with comments preserved, live reload, a JSON Schema, and credentials in the OS keyring                                                                                |
-| `tweaks`          | `tweakdefs`/`tweakunits`: base64url, StyLua formatting, minification, `!bSet` commands with the 16 385-character gauge, diffs                                                                |
-| `content`         | What this machine has installed: engines, games via the rapid index, maps — the honest source of the sync bit; the one named HTTP client, and BAR's map index cached on disk behind its ETag |
-| `modoptions`      | BAR's modoption schema, parsed out of the game's own `modoptions.lua` and vendored as JSON for the app                                                                                       |
-| `presets`         | Saved room setups with timestamps, the plan for applying one, and interop both ways with Chobby's `optionsPresets.json`                                                                      |
-| `startbox`        | Startbox arrangements: the `base64url(zlib(json))` modoptions, and the resolution order the game enforces                                                                                    |
-| `skirmish`        | A battle room with no server behind it: the same room the lobby draws, changed locally, and the start script it becomes                                                                      |
-| `pve`             | PvE room difficulty estimate from the 3rd-party service pve.bar.                                                                                                                             |
-| `recoil`          | Engine launch: `spring://` URL, engine discovery in the BAR data dir, `--write-dir --isolation` command                                                                                      |
-| `modlobby-cli`    | Harness: log in as a Chobby-class client, watch the battle list, spectate a room, launch the engine                                                                                          |
-| `modlobby-app`    | The Tauri 2 shell (`app/src-tauri`) over `lobby-runtime`; the SolidJS front end lives in `app/`                                                                                              |
-
-The app covers: the battle list with filters, sorting, map thumbnails and a
-hover card naming who is already in a room; the battle room with its minimap,
-start boxes, tweaks and settings; channels and private messages with name
-completion, recall of what you sent, clickable links, and a mark on every line
-that says your name; friends, and a search over everyone online; content
-fetched through pr-downloader the moment you join a room that needs it;
-a replay browser, whose replays can be turned back into presets; and a skirmish
-against AI that is the same room with nobody else in it — teams, settings,
-tweaks, start boxes and presets, all without a server. A PvE room shows its
-challenge score before anyone plays it.
-Background notifications cover direct messages, mentions, votes, rings, a
-friend arriving, and your game starting.
+The lobby is a chain of crates: `spring-protocol` speaks to the server,
+`lobby-core` reduces what it hears into state, `lobby-ui` projects that state
+into the snapshot and deltas the front end draws (and generates their
+TypeScript types), and `lobby-runtime` drives all three. `modlobby-cli` and the
+Tauri shell in `app/src-tauri` are thin callers of `lobby-runtime`; the SolidJS
+front end lives in `app/`. Each other crate under `crates/` owns one concern,
+and its `lib.rs` opens with a `//!` comment saying which.
 
 ### Modoptions
 
