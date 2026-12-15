@@ -14,6 +14,7 @@ import {
 	pushLine,
 	pushNotice,
 	roomKey,
+	SKIRMISH_ROOM,
 	unreadTotal,
 	watchRoom,
 } from './chat'
@@ -91,6 +92,28 @@ describe('unread counts', () => {
 	it('still counts a broadcast', () => {
 		pushLine({ ...said(on('#server'), 'Restarting soon'), kind: 'system' })
 		expect(chat.unread[on('#server')]).toBe(1)
+	})
+
+	it('never counts a skirmish log, which the Chat page does not list', () => {
+		pushLine({ ...said(SKIRMISH_ROOM, 'loaded a preset'), kind: 'system' })
+		expect(unreadTotal([])).toBe(0)
+	})
+
+	it('counts a room again once the view showing it lets go', () => {
+		const room = privateRoom('s', 'friend')
+		const release = watchRoom(room)
+		pushLine(said(room, 'seen'))
+		release()
+		pushLine(said(room, 'unseen'))
+		expect(chat.unread[room]).toBe(1)
+	})
+
+	it('keeps a room read when the next view claims it before the last lets go', () => {
+		const leaving = watchRoom(BATTLE_ROOM)
+		watchRoom(BATTLE_ROOM)
+		leaving()
+		pushLine(said(BATTLE_ROOM, 'hello'))
+		expect(chat.unread[BATTLE_ROOM]).toBe(0)
 	})
 })
 

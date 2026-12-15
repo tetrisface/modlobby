@@ -80,7 +80,7 @@ import { unclaimedEscape } from '../lib/overlay'
 import { stopwatch } from '../lib/running'
 import { readSkills, teamSkill, type Skill } from '../lib/skill'
 import { refusedBySandbox } from '../lib/sandbox'
-import { chat, pushNotice } from '../store/chat'
+import { chat, pushNotice, watchRoom } from '../store/chat'
 import { joinMilestone } from '../store/join'
 import { lobby, roomServer, roomSession, severalServers } from '../store/lobby'
 import { LAUNCH_WAIT_MS, launching } from '../store/launch'
@@ -139,6 +139,8 @@ export function Room() {
 	const battle = createMemo(room.battle)
 	const lines = () => chat.rooms[room.log] ?? []
 	const entries = createEntries(lines)
+	// The log is on screen here, so it is read here.
+	createEffect(() => onCleanup(watchRoom(room.log)))
 
 	const friends = createMemo(() => new Set(roomSession()?.friends.friends))
 	const isFriend = (name: string) => friends().has(name)

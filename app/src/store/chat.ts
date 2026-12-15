@@ -108,13 +108,22 @@ export const [chat, setChat] = createStore<ChatState>(empty())
 
 let noticeSeq = 0
 
-/** The room the reader is looking at, so it never accrues an unread count. */
-let watching = BATTLE_ROOM
+/**
+ * The room whose log is on screen, so it never accrues an unread count; none
+ * while no view shows one. A claim rather than a name, so a view letting go
+ * never takes the room from one that came in before it left.
+ */
+let watching: { room: string } | null = null
 
-export function watchRoom(room: string): void {
-	watching = room
+/** Holds `room` as read until the returned release is called. */
+export function watchRoom(room: string): () => void {
+	const claim = { room }
+	watching = claim
 	setChat('unread', room, 0)
 	setChat('named', room, false)
+	return () => {
+		if (watching === claim) watching = null
+	}
 }
 
 export function pushLine(line: ChatLine): void {
@@ -128,8 +137,14 @@ export function pushLine(line: ChatLine): void {
 			if (lines.length > state.maxLines)
 				lines.splice(0, lines.length - state.maxLines)
 			state.rooms[line.room] = lines
-			// The message of the day is the same greeting on every connect.
-			if (line.room !== watching && line.kind !== 'motd') {
+			// The message of the day is the same greeting on every connect. A
+			// skirmish's log is its own console, read in the room and listed on no
+			// page a count could send you to.
+			if (
+				line.room !== watching?.room &&
+				line.kind !== 'motd' &&
+				line.room !== SKIRMISH_ROOM
+			) {
 				state.unread[line.room] = (state.unread[line.room] ?? 0) + 1
 				if (line.mention) state.named[line.room] = true
 			}
@@ -347,7 +362,6 @@ export function holdNotices(held: boolean): void {
 }
 
 export function clearChat(): void {
-	watching = BATTLE_ROOM
 	// The corner goes with it, and so does the timer emptying it: an interval
 	// left running against notices that no longer exist is a handle nobody owns.
 	clearInterval(sweeping)

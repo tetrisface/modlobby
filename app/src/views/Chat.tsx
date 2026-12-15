@@ -7,6 +7,7 @@ import {
 	createMemo,
 	createResource,
 	createSignal,
+	onCleanup,
 	onMount,
 } from 'solid-js'
 import type { ChatLine } from '../ipc/bindings/ChatLine'
@@ -287,9 +288,8 @@ export function Chat() {
 	// for when this view opens.
 	onMount(() => void act('friends', () => api.refreshFriends()))
 
-	createEffect(() => {
-		watchRoom(room())
-	})
+	// Let go on leaving the page, or what is said here next goes uncounted.
+	createEffect(() => onCleanup(watchRoom(room())))
 	const follow = followLog(lines, room)
 
 	createEffect(() => {
