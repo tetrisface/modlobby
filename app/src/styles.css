@@ -7015,6 +7015,7 @@ input[type='checkbox'].v-edit {
 	display: flex;
 	justify-content: space-between;
 	gap: 1.5rem;
+	font-variant-numeric: tabular-nums;
 }
 
 /* Opened from the room card's small print, read at the menu's own size. */

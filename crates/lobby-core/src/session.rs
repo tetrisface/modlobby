@@ -1914,7 +1914,7 @@ impl Session {
 	///
 	/// A manager `Host[EU1]` runs instances named `Host[EU1][012]`, and each
 	/// instance is one room, so counting the instances counts the load.
-	fn cluster_load(&self, manager: &str) -> u32 {
+	pub fn cluster_load(&self, manager: &str) -> u32 {
 		self.state
 			.users
 			.values()
@@ -1936,16 +1936,10 @@ impl Session {
 			.collect()
 	}
 
-	/// Picks a cluster manager, favouring the near and then the emptiest.
-	///
-	/// Chobby weights by `(1 - current/limit) * (limit - current)` and draws
-	/// against the total (`battle_list_window.lua:1453`), which spreads rooms
-	/// across clusters instead of piling every request onto whichever name
-	/// happens to sort first. `roll` is a fresh number in `0.0..1.0`.
+	/// Picks a cluster manager: one near enough, drawn by
+	/// [`hosting::weight`] from the rooms it already runs, as Chobby draws
+	/// one inside a region. `roll` is a fresh number in `0.0..1.0`.
 	pub fn pick_cluster_manager(&self, rtts: &Rtts, roll: f64) -> Option<&str> {
-		/// Chobby's default when a cluster reports no capacity of its own.
-		const LIMIT: f64 = 80.0;
-
 		let ips = self.cluster_ips();
 		let measured: Vec<(&str, Option<Duration>)> = self
 			.cluster_managers()
@@ -1955,30 +1949,14 @@ impl Session {
 				(manager, rtt)
 			})
 			.collect();
-		let weighted: Vec<(&str, f64)> = hosting::near(measured)
-			.into_iter()
-			.map(|manager| {
-				let current = f64::from(self.cluster_load(manager)).min(LIMIT);
-				let weight = (1.0 - current / LIMIT) * (LIMIT - current);
-				(manager, weight.max(0.0))
-			})
+		let near = hosting::near(measured);
+		let weights: Vec<f64> = near
+			.iter()
+			.map(|manager| hosting::weight(manager, self.cluster_load(manager)))
 			.collect();
-
-		let total: f64 = weighted.iter().map(|(_, weight)| weight).sum();
-		if total <= 0.0 {
-			// Every cluster is full, or none reported capacity; the caller
-			// still deserves an answer rather than silence.
-			return weighted.first().map(|(manager, _)| *manager);
-		}
-
-		let mut drawn = roll.clamp(0.0, 1.0) * total;
-		for (manager, weight) in &weighted {
-			drawn -= weight;
-			if drawn <= 0.0 {
-				return Some(manager);
-			}
-		}
-		weighted.last().map(|(manager, _)| *manager)
+		// Every cluster full still gets an answer: the draw goes evenly.
+		let (index, _) = hosting::draw_weighted(roll, &weights)?;
+		Some(near[index])
 	}
 
 	/// Autohost rooms nobody is in, on the engine everyone is on.
@@ -2020,8 +1998,8 @@ impl Session {
 					&& !host_in_game(&battle.founder)
 			})
 			.filter_map(|battle| {
-				// ponytail: a lone bot ties with a one-spare cluster in
-				// `hosting::pick`; rank clusters ahead if a stranger's bot
+				// ponytail: a lone bot draws as a cluster Chobby does not list
+				// in `hosting::pick`; rank clusters ahead if a stranger's bot
 				// ever gets taken on BAR's server.
 				let cluster = hosting::cluster_of(&battle.founder)
 					.or_else(|| lone_bot(&battle.founder).then_some(battle.founder.as_str()))?;
@@ -2562,25 +2540,22 @@ mod tests {
 
 	/// The `MYBATTLESTATUS` a set of effects carries, decoded.
 	#[test]
-	fn the_emptiest_cluster_is_favoured_over_the_first_by_name() {
+	fn a_full_cluster_is_not_asked_for_a_private_room() {
 		let mut s = joined_session();
-		// Two managers: EU1 already running three rooms, EU2 running none.
-		for name in [
-			"Host[EU1]",
-			"Host[EU1][001]",
-			"Host[EU1][002]",
-			"Host[EU1][003]",
-			"Host[EU2]",
-		] {
+		// EU3 runs all the 25 rooms BAR gives it; EU4 runs none.
+		let full = (0..25).map(|n| format!("Host[EU3][{n:03}]"));
+		for name in ["Host[EU3]".to_owned(), "Host[EU4]".to_owned()]
+			.into_iter()
+			.chain(full)
+		{
 			feed(&mut s, &[&format!("ADDUSER {name} EU 0 modlobby")]);
 			feed(&mut s, &[&format!("CLIENTSTATUS {name} 64")]);
 		}
 
-		// Sorting by name alone would always answer EU1; weighting by how
-		// loaded each one is puts most of the draw on EU2.
 		let unmeasured = Rtts::new();
-		assert_eq!(s.pick_cluster_manager(&unmeasured, 0.99), Some("Host[EU2]"));
-		assert_eq!(s.pick_cluster_manager(&unmeasured, 0.0), Some("Host[EU1]"));
+		for roll in [0.0, 0.5, 0.99] {
+			assert_eq!(s.pick_cluster_manager(&unmeasured, roll), Some("Host[EU4]"));
+		}
 	}
 
 	#[test]

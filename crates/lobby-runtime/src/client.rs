@@ -3059,7 +3059,12 @@ impl Runtime {
 				if let Some(cluster) = &cluster {
 					spares.retain(|room| room.cluster == *cluster);
 				}
-				let Some(id) = hosting::pick(&spares, &rtts, roll) else {
+				let Some(id) = hosting::pick(
+					&spares,
+					&rtts,
+					|cluster| conn.session.cluster_load(cluster),
+					roll,
+				) else {
 					let on = cluster.map_or_else(String::new, |cluster| format!(" on {cluster}"));
 					let _ = reply.send(Err(ClientError::Refused(format!(
 						"no empty autohost{on} right now"

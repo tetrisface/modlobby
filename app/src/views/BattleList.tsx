@@ -589,8 +589,9 @@ export function BattleList() {
 											type='button'
 											class='host-choice'
 											onClick={() => void host(server)}
+											title='A nearby autohost with room to spare'
 										>
-											Nearest
+											Any nearby
 										</button>
 										<HostChoices
 											server={server}

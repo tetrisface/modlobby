@@ -41,14 +41,13 @@ export function HostChoices(props: {
 								disabled={choice.cluster === props.current}
 								onClick={() => props.onPick(choice.cluster)}
 							>
-								<span>{clusterLabel(choice.cluster)}</span>
-								<span class='muted'>
-									{pingLabel(choice.rttMs)}
+								<span>
+									{clusterLabel(choice.cluster)}
 									<Show when={choice.cluster === props.current}>
-										{' '}
-										· this lobby
+										<span class='muted'> · this lobby</span>
 									</Show>
 								</span>
+								<span class='muted'>{pingLabel(choice.rttMs)}</span>
 							</button>
 						)}
 					</For>
