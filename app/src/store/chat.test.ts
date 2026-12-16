@@ -15,6 +15,7 @@ import {
 	pushNotice,
 	roomKey,
 	SKIRMISH_ROOM,
+	unreadAmong,
 	unreadTotal,
 	urgentRoom,
 	watchRoom,
@@ -154,6 +155,17 @@ describe('the count on the Chat tab', () => {
 		pushLine(said(on('main'), 'hello'))
 		pushLine(said(on('main'), 'hey you', true))
 		expect(unreadTotal(['main'])).toBe(2)
+	})
+
+	it('shows a folded group the part of it that is its own rooms', () => {
+		const alice = privateRoom('s', 'alice')
+		pushLine(said(on('spam'), 'buy'))
+		pushLine(said(on('main'), 'hello'))
+		pushLine(said(alice, 'hi'))
+		const channels = [on('spam'), on('main')]
+		expect(unreadAmong(channels, ['spam'])).toEqual({ count: 1, named: false })
+		pushLine(said(on('spam'), 'hey you', true))
+		expect(unreadAmong(channels, ['spam'])).toEqual({ count: 3, named: true })
 	})
 })
 

@@ -4449,6 +4449,12 @@ input[type='checkbox'].v-edit {
 	cursor: pointer;
 }
 
+/* The mark sized and coloured as the label beside it. */
+.room-group > summary::marker {
+	font-size: 0.65625rem;
+	color: var(--faint);
+}
+
 /* A room in the list, with its mute bell beside it. */
 .room-row {
 	display: flex;

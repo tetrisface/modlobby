@@ -284,6 +284,19 @@ export function unreadTotal(muted: readonly string[]): number {
 	return countedRooms(muted).reduce((total, [, count]) => total + count, 0)
 }
 
+/** What of that count `rooms` hold, and whether any of it names you. */
+export function unreadAmong(
+	rooms: readonly string[],
+	muted: readonly string[],
+): { count: number; named: boolean } {
+	const listed = new Set(rooms)
+	const counted = countedRooms(muted).filter(([room]) => listed.has(room))
+	return {
+		count: counted.reduce((total, [, count]) => total + count, 0),
+		named: counted.some(([room]) => chat.named[room]),
+	}
+}
+
 /**
  * Of `rooms`, the one a count on the Chat tab leads to: one that names you,
  * else the one that moved last.

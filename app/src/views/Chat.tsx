@@ -2,6 +2,7 @@ import { A } from '@solidjs/router'
 import { createVirtualizer } from '@tanstack/solid-virtual'
 import {
 	For,
+	type JSX,
 	Show,
 	createEffect,
 	createMemo,
@@ -29,6 +30,7 @@ import {
 	roomKey,
 	roomName,
 	serverRoom,
+	unreadAmong,
 	urgentRoom,
 	watchRoom,
 } from '../store/chat'
@@ -43,6 +45,7 @@ import { SPADS_COMMANDS, settingKeys, type Vocabulary } from '../lib/compose'
 import { followLog } from '../lib/follow'
 import { isTable } from '../lib/hostTable'
 import { ordered } from '../lib/reorder'
+import { localStore, readFlag, writeFlag } from '../lib/resize'
 import { clashes } from '../lib/servers'
 import {
 	anyReady,
@@ -588,90 +591,88 @@ export function Chat() {
 				{/* Channels and people are listed apart, because a channel and a
             person can carry the same name and mean different conversations. */}
 				<Show when={channels().length > 0}>
-					<div class='room-list-head'>
-						<span class='filter-label'>Channels</span>
-					</div>
-					<For each={channels()}>
-						{(key) => (
-							<Tab
-								room={key}
-								label={roomName(key) + tag(key)}
-								on={room() === key}
-								onClick={setRoom}
-							/>
-						)}
-					</For>
+					<Group name='channels' label='Channels' rooms={channels()}>
+						<For each={channels()}>
+							{(key) => (
+								<Tab
+									room={key}
+									label={roomName(key) + tag(key)}
+									on={room() === key}
+									onClick={setRoom}
+								/>
+							)}
+						</For>
+					</Group>
 				</Show>
 
 				<Show when={privates().length > 0}>
-					<div class='room-list-head'>
-						<span class='filter-label'>People</span>
-					</div>
-					<For each={recentPrivates()}>
-						{(key) => (
-							<Tab
-								room={key}
-								label={partner(key) + tag(key)}
-								on={room() === key}
-								onClick={setRoom}
-							/>
-						)}
-					</For>
+					<Group name='people' label='People' rooms={privates()}>
+						<For each={recentPrivates()}>
+							{(key) => (
+								<Tab
+									room={key}
+									label={partner(key) + tag(key)}
+									on={room() === key}
+									onClick={setRoom}
+								/>
+							)}
+						</For>
+					</Group>
 				</Show>
 
 				{/* Friends who are on now; the rest are folded away, since a list of
             everyone you ever played with buries the few you can talk to. */}
 				<Show when={friends().length > 0}>
-					<div class='room-list-head'>
-						<span class='filter-label'>Friends</span>
-					</div>
-					<For each={friends().filter(online)}>{friendTab}</For>
-					<Show when={offlineFriends().length > 0}>
-						<details class='room-group'>
-							<summary class='room-list-head'>
-								<span class='filter-label'>
-									Offline · {offlineFriends().length}
-								</span>
-							</summary>
-							<For each={offlineFriends()}>{friendTab}</For>
-						</details>
-					</Show>
+					<Group name='friends' label='Friends' rooms={friends()}>
+						<For each={friends().filter(online)}>{friendTab}</For>
+						<Show when={offlineFriends().length > 0}>
+							<Group
+								name='offline'
+								label={`Offline · ${offlineFriends().length}`}
+								rooms={offlineFriends()}
+								folded
+							>
+								<For each={offlineFriends()}>{friendTab}</For>
+							</Group>
+						</Show>
+					</Group>
 				</Show>
 
 				<Show when={ignored().length > 0}>
-					<div class='room-list-head'>
-						<span class='filter-label'>Ignored</span>
-					</div>
-					<For each={ignored()}>
-						{({ server, name }) => (
-							<div class='friend-request'>
-								<span class='room-name muted'>
-									{name}
-									{tagOn(server, `@${name}`)}
-								</span>
-								<button
-									class='chip-choice'
-									title={`Stop ignoring ${name}`}
-									onClick={() =>
-										void act('unignore', () =>
-											api.friendAction(server, 'unignore', name),
-										)
-									}
-								>
-									Undo
-								</button>
-							</div>
-						)}
-					</For>
+					<Group name='ignored' label={`Ignored · ${ignored().length}`} folded>
+						<For each={ignored()}>
+							{({ server, name }) => (
+								<div class='friend-request'>
+									<span class='room-name muted'>
+										{name}
+										{tagOn(server, `@${name}`)}
+									</span>
+									<button
+										class='chip-choice'
+										title={`Stop ignoring ${name}`}
+										onClick={() =>
+											void act('unignore', () =>
+												api.friendAction(server, 'unignore', name),
+											)
+										}
+									>
+										Undo
+									</button>
+								</div>
+							)}
+						</For>
+					</Group>
 				</Show>
 
 				{/* Where a muted person can still be found once their conversation
             is closed. Muted channels need no such place: they stay listed. */}
 				<Show when={mutedPeople().length > 0}>
-					<details class='room-group'>
-						<summary class='room-list-head'>
-							<span class='filter-label'>Muted · {mutedPeople().length}</span>
-						</summary>
+					<Group
+						name='muted'
+						label={`Muted · ${mutedPeople().length}`}
+						rooms={mutedPeople()}
+						folded
+					>
 						<For each={mutedPeople()}>
 							{(key) => (
 								<Tab
@@ -682,7 +683,7 @@ export function Chat() {
 								/>
 							)}
 						</For>
-					</details>
+					</Group>
 				</Show>
 
 				<Show when={showDirectory()}>
@@ -828,6 +829,51 @@ export function Chat() {
 				/>
 			</div>
 		</section>
+	)
+}
+
+/**
+ * A heading that folds, left as the reader last left it. Folded, it carries
+ * what its rooms add to the Chat tab's count, so no part of that count is
+ * ever out of sight.
+ */
+function Group(props: {
+	/** Where its state is kept; unique among the groups. */
+	name: string
+	label: string
+	rooms?: readonly string[]
+	/** Folded until the reader first opens it. */
+	folded?: boolean
+	children: JSX.Element
+}) {
+	const key = `modlobby.chat.${props.name}Open`
+	const [open, setOpen] = createSignal(
+		readFlag(localStore(), key, !props.folded),
+	)
+	const unread = createMemo(() =>
+		unreadAmong(props.rooms ?? [], settings()?.chat.muted ?? []),
+	)
+	return (
+		<details
+			class='room-group'
+			open={open()}
+			onToggle={(e) => {
+				const now = e.currentTarget.open
+				if (now === open()) return
+				setOpen(now)
+				writeFlag(localStore(), key, now)
+			}}
+		>
+			<summary class='room-list-head'>
+				<span class='filter-label'>{props.label}</span>
+				<Show when={!open() && unread().count > 0}>
+					<span class='badge' classList={{ named: unread().named }}>
+						{unread().count}
+					</span>
+				</Show>
+			</summary>
+			{props.children}
+		</details>
 	)
 }
 

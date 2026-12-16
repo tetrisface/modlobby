@@ -93,13 +93,21 @@ export function writeWidth(
 	}
 }
 
-/** A yes-or-no remembered the same way: a form a pane was left in. */
-export function readFlag(storage: WidthStore | null, key: string): boolean {
-	if (!storage) return false
+/**
+ * A yes-or-no remembered the same way: a form a pane was left in. `otherwise`
+ * where nothing is remembered.
+ */
+export function readFlag(
+	storage: WidthStore | null,
+	key: string,
+	otherwise = false,
+): boolean {
+	if (!storage) return otherwise
 	try {
-		return storage.getItem(key) === '1'
+		const raw = storage.getItem(key)
+		return raw === null ? otherwise : raw === '1'
 	} catch {
-		return false
+		return otherwise
 	}
 }
 
