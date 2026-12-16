@@ -61,7 +61,11 @@ export function Welcome(props: { lines: readonly string[] }) {
 					type='button'
 					class='room-welcome-more'
 					aria-expanded={open()}
-					onClick={() => setOpen((was) => !was)}
+					onClick={() => {
+						// Closed, the three lines are the welcome's first three.
+						if (open() && text) text.scrollTop = 0
+						setOpen((was) => !was)
+					}}
 				>
 					{open() ? 'less' : 'more'}
 				</button>

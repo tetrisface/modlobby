@@ -982,9 +982,13 @@ textarea {
 	overflow-wrap: anywhere;
 }
 
+/* Open, as tall as a full Lava welcome at the usual card width; a longer
+   one scrolls. */
 .room-welcome-text.open {
 	display: block;
 	-webkit-line-clamp: none;
+	max-height: 28lh;
+	overflow-y: auto;
 }
 
 .room-welcome-text p {
