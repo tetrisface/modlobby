@@ -342,7 +342,6 @@ export const api = {
 	/** Somebody else's replay, by its BAR id: fetched from BAR's archive, then played. */
 	playRemoteReplay: (gameId: string) =>
 		invoke<void>('play_remote_replay', { gameId }),
-	refreshFriends: () => invoke<void>('refresh_friends'),
 	friendAction: (
 		server: string,
 		action: 'request' | 'accept' | 'decline' | 'remove' | 'ignore' | 'unignore',

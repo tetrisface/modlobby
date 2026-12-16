@@ -8,7 +8,6 @@ import {
 	createResource,
 	createSignal,
 	onCleanup,
-	onMount,
 } from 'solid-js'
 import type { ChatLine } from '../ipc/bindings/ChatLine'
 import { api, describeError } from '../ipc/client'
@@ -30,6 +29,7 @@ import {
 	roomKey,
 	roomName,
 	serverRoom,
+	urgentRoom,
 	watchRoom,
 } from '../store/chat'
 import { ChatText, createEntries } from '../components/ChatText'
@@ -102,7 +102,6 @@ function label(key: string): string {
 }
 
 export function Chat() {
-	const [room, setRoom] = createSignal(BATTLE_ROOM)
 	const [showDirectory, setShowDirectory] = createSignal(false)
 	const [findPerson, setFindPerson] = createSignal('')
 	const [showMembers, setShowMembers] = createSignal(false)
@@ -178,6 +177,7 @@ export function Chat() {
 			)
 			.sort(byActivity(online)),
 	)
+	const offlineFriends = () => friends().filter((key) => !online(key))
 	/** Who is asking, and who is ignored, on every server. */
 	const requests = () =>
 		sessions().flatMap(([server, session]) =>
@@ -199,6 +199,10 @@ export function Chat() {
 		...channels(),
 		...privates(),
 	])
+	/** Opened from a count on the Chat tab, the page shows where it came from. */
+	const [room, setRoom] = createSignal(
+		urgentRoom(rooms(), settings()?.chat.muted ?? []) ?? BATTLE_ROOM,
+	)
 
 	/** Every server's channel directory, as one list. */
 	const directory = () =>
@@ -231,6 +235,21 @@ export function Chat() {
 	const tagOn = (server: string | null, room: string) =>
 		server !== null && clashing().has(room) ? ` · ${serverLabel(server)}` : ''
 	const tag = (key: string) => tagOn(parseKey(key).server, roomName(key))
+
+	/** Opens a conversation, an empty one when nobody has spoken yet. */
+	const open = (key: string) => {
+		ensureRoom(key)
+		setRoom(key)
+	}
+	const friendTab = (key: string) => (
+		<Tab
+			room={key}
+			label={partner(key) + tag(key)}
+			on={room() === key}
+			onClick={open}
+			friend
+		/>
+	)
 
 	/**
 	 * The reader's own tab order, kept for this session only.
@@ -283,10 +302,6 @@ export function Chat() {
 			return known || a.localeCompare(b)
 		})
 	})
-
-	// The server never announces a friendship changing, so the list is asked
-	// for when this view opens.
-	onMount(() => void act('friends', () => api.refreshFriends()))
 
 	// Let go on leaving the page, or what is said here next goes uncounted.
 	createEffect(() => onCleanup(watchRoom(room())))
@@ -515,41 +530,6 @@ export function Chat() {
 					</For>
 				</Show>
 
-				<Tab
-					room={BATTLE_ROOM}
-					label='Battle room'
-					on={room() === BATTLE_ROOM}
-					onClick={setRoom}
-				/>
-				<For each={serverRooms()}>
-					{(key) => (
-						<Tab
-							room={key}
-							label={label(key) + tag(key)}
-							on={room() === key}
-							onClick={setRoom}
-						/>
-					)}
-				</For>
-
-				{/* Channels and people are listed apart, because a channel and a
-            person can carry the same name and mean different conversations. */}
-				<Show when={channels().length > 0}>
-					<div class='room-list-head'>
-						<span class='filter-label'>Channels</span>
-					</div>
-					<For each={channels()}>
-						{(key) => (
-							<Tab
-								room={key}
-								label={roomName(key) + tag(key)}
-								on={room() === key}
-								onClick={setRoom}
-							/>
-						)}
-					</For>
-				</Show>
-
 				<Show when={requests().length > 0}>
 					<div class='room-list-head'>
 						<span class='filter-label'>Wants to be friends</span>
@@ -588,29 +568,74 @@ export function Chat() {
 					</For>
 				</Show>
 
+				<Tab
+					room={BATTLE_ROOM}
+					label='Battle room'
+					on={room() === BATTLE_ROOM}
+					onClick={setRoom}
+				/>
+				<For each={serverRooms()}>
+					{(key) => (
+						<Tab
+							room={key}
+							label={label(key) + tag(key)}
+							on={room() === key}
+							onClick={setRoom}
+						/>
+					)}
+				</For>
+
+				{/* Channels and people are listed apart, because a channel and a
+            person can carry the same name and mean different conversations. */}
+				<Show when={channels().length > 0}>
+					<div class='room-list-head'>
+						<span class='filter-label'>Channels</span>
+					</div>
+					<For each={channels()}>
+						{(key) => (
+							<Tab
+								room={key}
+								label={roomName(key) + tag(key)}
+								on={room() === key}
+								onClick={setRoom}
+							/>
+						)}
+					</For>
+				</Show>
+
+				<Show when={privates().length > 0}>
+					<div class='room-list-head'>
+						<span class='filter-label'>People</span>
+					</div>
+					<For each={recentPrivates()}>
+						{(key) => (
+							<Tab
+								room={key}
+								label={partner(key) + tag(key)}
+								on={room() === key}
+								onClick={setRoom}
+							/>
+						)}
+					</For>
+				</Show>
+
+				{/* Friends who are on now; the rest are folded away, since a list of
+            everyone you ever played with buries the few you can talk to. */}
 				<Show when={friends().length > 0}>
 					<div class='room-list-head'>
 						<span class='filter-label'>Friends</span>
 					</div>
-					<For each={friends()}>
-						{(key) => (
-							<div class='room-row'>
-								<button
-									class='room-tab friend'
-									onClick={() => {
-										ensureRoom(key)
-										setRoom(key)
-									}}
-								>
-									<span class='room-name'>{partner(key) + tag(key)}</span>
-									<Show when={online(key)}>
-										<span class='room-count'>online</span>
-									</Show>
-								</button>
-								<MuteToggle room={key} label={partner(key)} />
-							</div>
-						)}
-					</For>
+					<For each={friends().filter(online)}>{friendTab}</For>
+					<Show when={offlineFriends().length > 0}>
+						<details class='room-group'>
+							<summary class='room-list-head'>
+								<span class='filter-label'>
+									Offline · {offlineFriends().length}
+								</span>
+							</summary>
+							<For each={offlineFriends()}>{friendTab}</For>
+						</details>
+					</Show>
 				</Show>
 
 				<Show when={ignored().length > 0}>
@@ -640,22 +665,6 @@ export function Chat() {
 					</For>
 				</Show>
 
-				<Show when={privates().length > 0}>
-					<div class='room-list-head'>
-						<span class='filter-label'>People</span>
-					</div>
-					<For each={recentPrivates()}>
-						{(key) => (
-							<Tab
-								room={key}
-								label={partner(key) + tag(key)}
-								on={room() === key}
-								onClick={setRoom}
-							/>
-						)}
-					</For>
-				</Show>
-
 				{/* Where a muted person can still be found once their conversation
             is closed. Muted channels need no such place: they stay listed. */}
 				<Show when={mutedPeople().length > 0}>
@@ -669,10 +678,7 @@ export function Chat() {
 									room={key}
 									label={partner(key) + tag(key)}
 									on={room() === key}
-									onClick={() => {
-										ensureRoom(key)
-										setRoom(key)
-									}}
+									onClick={open}
 								/>
 							)}
 						</For>
@@ -830,12 +836,14 @@ function Tab(props: {
 	label: string
 	on: boolean
 	onClick: (room: string) => void
+	/** A friend's row, named in the friend colour. */
+	friend?: boolean
 }) {
 	return (
 		<div class='room-row'>
 			<button
 				class='room-tab'
-				classList={{ on: props.on }}
+				classList={{ on: props.on, friend: props.friend }}
 				onClick={() => props.onClick(props.room)}
 			>
 				<span class='room-name'>{props.label}</span>

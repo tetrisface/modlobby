@@ -570,6 +570,9 @@ pub struct LobbyState {
 	pub friends: BTreeSet<String>,
 	/// Who has asked to be, and is waiting on an answer.
 	pub friend_requests: BTreeSet<String>,
+	/// Who we asked this session, while no answer has come. The server lists
+	/// none of these over this protocol, so only our own asks are known.
+	pub friend_requests_sent: BTreeSet<String>,
 	/// Who the server no longer relays anything from.
 	pub ignored: BTreeSet<String>,
 }

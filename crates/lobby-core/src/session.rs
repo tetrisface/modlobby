@@ -3,8 +3,8 @@ use std::net::Ipv4Addr;
 use std::time::Duration;
 
 use spring_protocol::{
-	Area, Envelope, LoginRequest, MyBattleStatus, ServerEvent, Sync, battle, chat, friends, login,
-	status, telemetry,
+	Area, Envelope, FriendChange, LoginRequest, MyBattleStatus, ServerEvent, Sync, battle, chat,
+	friends, login, status, telemetry,
 };
 
 use crate::hosting::{self, Rtts, SpareRoom};
@@ -1049,20 +1049,56 @@ impl Session {
 		]
 	}
 
-	/// Acts on a friendship, then asks for the listings again — the server
-	/// sends nothing of its own accord when one changes.
+	/// Acts on a friendship, then asks for the listings again: teiserver tells
+	/// the other side what changed, never the side that acted.
 	pub fn friend_action(&mut self, action: FriendAction, user: &str) -> Vec<Effect> {
+		let mut effects = Vec::new();
 		let envelope = match action {
-			FriendAction::Request => friends::request(user),
+			FriendAction::Request => {
+				// Asking someone who already asked us makes friends at once.
+				let state = &mut self.state;
+				if !state.friend_requests.contains(user) && !state.friends.contains(user) {
+					state.friend_requests_sent.insert(user.to_owned());
+					effects.push(Effect::FriendsChanged);
+				}
+				friends::request(user)
+			}
 			FriendAction::Accept => friends::accept(user),
 			FriendAction::Decline => friends::decline(user),
 			FriendAction::Remove => friends::remove(user),
 			FriendAction::Ignore => friends::ignore(user),
 			FriendAction::Unignore => friends::unignore(user),
 		};
-		let mut effects = vec![Effect::Send(envelope)];
+		effects.push(Effect::Send(envelope));
 		effects.extend(self.refresh_friends());
 		effects
+	}
+
+	/// A friendship the server says moved: the one listing it touched is asked
+	/// for again, and nothing on a timer.
+	fn friendship_moved(&mut self, change: FriendChange, user_id: u64) -> Vec<Effect> {
+		match change {
+			FriendChange::Requested | FriendChange::Rescinded => {
+				vec![Effect::Send(friends::list_requests())]
+			}
+			FriendChange::Accepted | FriendChange::Unfriended => {
+				vec![Effect::Send(friends::list())]
+			}
+			FriendChange::Declined => {
+				let state = &mut self.state;
+				let name = state
+					.users
+					.values()
+					.find(|user| user.user_id == Some(user_id))
+					.map(|user| user.name.clone());
+				match name {
+					Some(name) if state.friend_requests_sent.remove(&name) => {
+						vec![Effect::FriendsChanged]
+					}
+					_ => vec![],
+				}
+			}
+		}
 	}
 
 	/// Asks for the server's channel directory, which replaces the last one.
@@ -1526,8 +1562,21 @@ impl Session {
 				let Some(collected) = self.collecting_friends.take() else {
 					return vec![];
 				};
+				let accepted: Vec<String> = self
+					.state
+					.friend_requests_sent
+					.intersection(&collected)
+					.cloned()
+					.collect();
+				self.state
+					.friend_requests_sent
+					.retain(|name| !collected.contains(name));
 				self.state.friends = collected;
-				vec![Effect::FriendsChanged]
+				accepted
+					.into_iter()
+					.map(|name| Effect::Notice(format!("{name} accepted your friend request")))
+					.chain([Effect::FriendsChanged])
+					.collect()
 			}
 			E::IgnoreListBegin => {
 				self.collecting_ignored = Some(std::collections::BTreeSet::new());
@@ -1546,6 +1595,7 @@ impl Session {
 				self.state.ignored = collected;
 				vec![Effect::FriendsChanged]
 			}
+			E::Relationship { change, user_id } => self.friendship_moved(change, user_id),
 			E::FriendRequestListBegin => {
 				self.collecting_requests = Some(std::collections::BTreeSet::new());
 				vec![]
@@ -2496,8 +2546,8 @@ mod tests {
 	#[test]
 	fn acting_on_a_friendship_asks_for_the_listings_again() {
 		let mut s = joined_session();
-		// The server announces nothing when a friendship changes, so the only
-		// way to see the result is to ask.
+		// The server tells the other side, never us, so the only way to see the
+		// result of our own action is to ask.
 		assert_eq!(
 			sent_lines(&s.friend_action(FriendAction::Accept, "carol")),
 			vec![
@@ -2507,6 +2557,65 @@ mod tests {
 				"IGNORELIST"
 			]
 		);
+	}
+
+	#[test]
+	fn a_pushed_friend_change_asks_for_only_the_listing_it_touched() {
+		let mut s = joined_session();
+		assert_eq!(
+			sent_lines(&feed(&mut s, &["s.user.new_incoming_friend_request 42"])),
+			vec!["FRIENDREQUESTLIST"]
+		);
+		assert_eq!(
+			sent_lines(&feed(&mut s, &["s.user.friend_deleted 42"])),
+			vec!["FRIENDLIST"]
+		);
+	}
+
+	#[test]
+	fn a_sent_request_lasts_until_it_is_answered() {
+		let mut s = joined_session();
+		feed(
+			&mut s,
+			&[
+				"ADDUSER carol SE 42 modlobby",
+				"ADDUSER dave SE 43 modlobby",
+			],
+		);
+		s.friend_action(FriendAction::Request, "carol");
+		s.friend_action(FriendAction::Request, "dave");
+		assert_eq!(s.state.friend_requests_sent.len(), 2);
+
+		// Carol says yes: she turns up among the friends, and that is said.
+		let effects = feed(
+			&mut s,
+			&[
+				"FRIENDLISTBEGIN",
+				"FRIENDLIST userName=carol",
+				"FRIENDLISTEND",
+			],
+		);
+		assert!(effects.iter().any(
+			|e| matches!(e, Effect::Notice(text) if text == "carol accepted your friend request")
+		));
+		// Dave says no, and only his id says who.
+		feed(&mut s, &["s.user.friend_request_declined 43"]);
+		assert!(s.state.friend_requests_sent.is_empty());
+	}
+
+	#[test]
+	fn asking_someone_who_asked_us_is_not_a_request_of_ours() {
+		let mut s = joined_session();
+		feed(
+			&mut s,
+			&[
+				"FRIENDREQUESTLISTBEGIN",
+				"FRIENDREQUESTLIST userName=carol",
+				"FRIENDREQUESTLISTEND",
+			],
+		);
+		s.friend_action(FriendAction::Request, "carol");
+		assert!(s.state.friend_requests_sent.is_empty());
 	}
 
 	#[test]

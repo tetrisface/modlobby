@@ -42,6 +42,7 @@ import type { Settings } from './ipc/bindings/Settings'
 import { build, setBuild } from './store/build'
 import {
 	chat,
+	countedWhere,
 	dropNotice,
 	holdNotices,
 	pushNotice,
@@ -211,10 +212,25 @@ function Layout(props: ParentProps) {
 	 * Everything unread, anywhere. A notification is only raised while the
 	 * window is in the background, so without this a message that arrives while
 	 * you are reading the battle list leaves no mark at all. Muted rooms stay
-	 * out of it until they name you.
+	 * out of it until they name you. A friend request waits on you as surely as
+	 * a message does, so each counts too.
 	 */
-	const unread = () => unreadTotal(settings()?.chat.muted ?? [])
+	const muted = () => settings()?.chat.muted ?? []
+	const requests = () =>
+		sessions().reduce(
+			(total, [, session]) => total + session.friends.requests.length,
+			0,
+		)
+	const unread = () => unreadTotal(muted()) + requests()
 	const named = () => Object.values(chat.named).some(Boolean)
+	/** The count on the Chat tab, in words, for its tooltip. */
+	const unreadWhere = () =>
+		[
+			...countedWhere(muted(), serverLabel),
+			...(requests() > 0
+				? [`${requests()} friend request${requests() > 1 ? 's' : ''}`]
+				: []),
+		].join(' · ')
 
 	/**
 	 * Whether widget updates are looked for and counted (Settings →
@@ -542,6 +558,7 @@ function Layout(props: ParentProps) {
 					loggedOut={!anyConnected()}
 					unread={unread()}
 					named={named()}
+					unreadWhere={unreadWhere()}
 					news={unreadNews()}
 					widgets={widgetBadge()}
 					drag={!fullscreen() && !over()}

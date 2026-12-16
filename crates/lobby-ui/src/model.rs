@@ -270,6 +270,7 @@ impl From<&LobbyState> for FriendsView {
 		Self {
 			friends: state.friends.iter().cloned().collect(),
 			requests: state.friend_requests.iter().cloned().collect(),
+			sent: state.friend_requests_sent.iter().cloned().collect(),
 			ignored: state.ignored.iter().cloned().collect(),
 		}
 	}
@@ -614,6 +615,8 @@ pub enum AlertKind {
 	Vote,
 	GameStarting,
 	Ring,
+	/// Raised by the front end, which holds the button that answers it.
+	FriendRequest,
 }
 
 /// A pr-downloader run, and how far along it is.
@@ -743,6 +746,8 @@ pub struct ServerSnapshot {
 pub struct FriendsView {
 	pub friends: Vec<String>,
 	pub requests: Vec<String>,
+	/// Who we asked this session, while no answer has come.
+	pub sent: Vec<String>,
 	/// Who the server no longer relays anything from.
 	pub ignored: Vec<String>,
 }

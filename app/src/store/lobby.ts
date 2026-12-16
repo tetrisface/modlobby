@@ -67,7 +67,7 @@ export function emptyServer(): ServerState {
 		battles: {},
 		myBattle: null,
 		gameRunning: null,
-		friends: { friends: [], requests: [], ignored: [] },
+		friends: { friends: [], requests: [], sent: [], ignored: [] },
 	}
 }
 

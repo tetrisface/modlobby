@@ -11,3 +11,4 @@ export type AlertKind =
 	| 'vote'
 	| 'gameStarting'
 	| 'ring'
+	| 'friendRequest'

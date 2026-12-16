@@ -252,13 +252,54 @@ export function muteOf(muted: readonly string[], key: string): boolean {
 }
 
 /**
- * The unread count on the Chat tab: everything outside the muted rooms, and a
+ * What the Chat tab counts, by room: everything outside the muted rooms, and a
  * muted room's too once one of its lines names you.
  */
+export function countedRooms(muted: readonly string[]): [string, number][] {
+	return Object.entries(chat.unread).filter(
+		([room, count]) => count > 0 && (chat.named[room] || !muteOf(muted, room)),
+	)
+}
+
+/**
+ * Where that count is, a phrase per room: `2 in main`, `1 from alice`.
+ * `serverName` names a server, whose own room reads as the server.
+ */
+export function countedWhere(
+	muted: readonly string[],
+	serverName: (server: string) => string,
+): string[] {
+	return countedRooms(muted).map(([key, count]) => {
+		if (isPrivate(key)) return `${count} from ${partner(key)}`
+		if (key === BATTLE_ROOM) return `${count} in the battle room`
+		const { server, room } = parseKey(key)
+		const where =
+			room === SERVER_ROOM && server !== null ? serverName(server) : room
+		return `${count} in ${where}`
+	})
+}
+
+/** The unread count on the Chat tab. */
 export function unreadTotal(muted: readonly string[]): number {
-	return Object.entries(chat.unread)
-		.filter(([room]) => chat.named[room] || !muteOf(muted, room))
-		.reduce((total, [, count]) => total + count, 0)
+	return countedRooms(muted).reduce((total, [, count]) => total + count, 0)
+}
+
+/**
+ * Of `rooms`, the one a count on the Chat tab leads to: one that names you,
+ * else the one that moved last.
+ */
+export function urgentRoom(
+	rooms: readonly string[],
+	muted: readonly string[],
+): string | undefined {
+	const counted = new Set(countedRooms(muted).map(([room]) => room))
+	return rooms
+		.filter((room) => counted.has(room))
+		.sort(
+			(a, b) =>
+				Number(chat.named[b] ?? false) - Number(chat.named[a] ?? false) ||
+				lastSaid(b) - lastSaid(a),
+		)[0]
 }
 
 /** When a conversation last moved, in seconds; 0 when nothing has been said. */

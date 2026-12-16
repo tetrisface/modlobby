@@ -108,9 +108,10 @@ export function NavTabs(props: {
 	spectators: number
 	/** Whether the way in is offered: there is no session to be in. */
 	loggedOut: boolean
-	/** Chat's unread count, and whether any of it names you. */
+	/** Chat's unread count, whether any of it names you, and where it is. */
 	unread: number
 	named: boolean
+	unreadWhere?: string
 	/** Unread news. */
 	news: number
 	/** Widget updates the Widgets page has not shown yet. */
@@ -199,6 +200,8 @@ export function NavTabs(props: {
 		if (key === 'widgets') return props.widgets ?? 0
 		return 0
 	}
+	const titleOf = (key: NavKey) =>
+		key === 'chat' && props.unread > 0 ? props.unreadWhere : undefined
 	/** Unread inside the folded pages, shown on the button that hides them. */
 	const foldedBadge = () => folded().reduce((sum, key) => sum + badgeOf(key), 0)
 
@@ -236,6 +239,7 @@ export function NavTabs(props: {
 							link={link}
 							badge={badgeOf(link.key)}
 							named={link.key === 'chat' && props.named}
+							title={titleOf(link.key)}
 							watch={watch}
 						/>
 					</Show>
@@ -286,6 +290,7 @@ export function NavTabs(props: {
 										link={link}
 										badge={badgeOf(link.key)}
 										named={link.key === 'chat' && props.named}
+										title={titleOf(link.key)}
 										onPick={() => setOpen(false)}
 									/>
 								)}
@@ -303,13 +308,19 @@ function Tab(props: {
 	link: Link
 	badge: number
 	named: boolean
+	title?: string
 	watch?: Watch
 	onPick?: () => void
 }) {
 	let el!: HTMLAnchorElement
 	onMount(() => props.watch?.(props.link.key, el))
 	return (
-		<A href={props.link.href} ref={el} onClick={() => props.onPick?.()}>
+		<A
+			href={props.link.href}
+			ref={el}
+			title={props.title}
+			onClick={() => props.onPick?.()}
+		>
 			{props.link.label}
 			<Show when={props.badge > 0}>
 				<span class='badge' classList={{ named: props.named }}>

@@ -889,6 +889,8 @@ pub struct Notifications {
 	pub ring: Alert,
 	/// A friend logged in.
 	pub friend_online: Alert,
+	/// Someone asked to be your friend.
+	pub friend_request: Alert,
 	/// A vote opened in your room.
 	pub vote: Alert,
 	/// Your room's game started.
@@ -898,7 +900,7 @@ pub struct Notifications {
 	/// Silences every kind above, without forgetting how each was set.
 	///
 	/// Chobby has the same switch (`doNotDisturb`), and it is the one people
-	/// reach for: turning seven rows off to get an hour's quiet, and then
+	/// reach for: turning every row off to get an hour's quiet, and then
 	/// remembering how each of them stood, is not a thing anyone does.
 	pub do_not_disturb: bool,
 	/// Count updates to installed widgets on the Widgets tab. Off, the lobby
@@ -920,6 +922,8 @@ impl Default for Notifications {
 			vote: Alert::Lobby,
 			// A friend's comings and goings are on the friends list already.
 			friend_online: Alert::Off,
+			// Waits on an answer from you, and the corner holds the button for it.
+			friend_request: Alert::Both,
 			// Off: a lobby that says nothing until it is configured is a
 			// lobby that looks broken.
 			do_not_disturb: false,

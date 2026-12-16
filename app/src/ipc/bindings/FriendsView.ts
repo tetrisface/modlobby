@@ -7,6 +7,10 @@ export type FriendsView = {
 	friends: Array<string>
 	requests: Array<string>
 	/**
+	 * Who we asked this session, while no answer has come.
+	 */
+	sent: Array<string>
+	/**
 	 * Who the server no longer relays anything from.
 	 */
 	ignored: Array<string>

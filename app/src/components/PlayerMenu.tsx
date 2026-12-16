@@ -291,13 +291,36 @@ export function PlayerMenu() {
 				/**
 				 * `stay`: the entry opens something in the menu, so it stays.
 				 * `title`: what it does, on hover, where the label cannot say.
+				 * `waiting`: why it cannot be pressed yet, greyed with that on hover.
 				 */
 				type Entry = [
 					string,
 					() => Promise<void> | void,
 					/** `after`: drawn right under that entry, where the menu has it. */
-					{ stay?: boolean; title?: string; after?: string }?,
+					{ stay?: boolean; title?: string; after?: string; waiting?: string }?,
 				]
+
+				/** Where a friendship with them stands, as the one thing to do next. */
+				const friendship = (on: string): Entry => {
+					const friends = session()?.friends
+					if (isFriend())
+						return [
+							'Remove friend',
+							() => api.friendAction(on, 'remove', name()),
+						]
+					if (friends?.requests.includes(name()))
+						return [
+							'Accept friend request',
+							() => api.friendAction(on, 'accept', name()),
+						]
+					if (friends?.sent.includes(name()))
+						return [
+							'Request sent',
+							() => {},
+							{ waiting: 'Waiting on their answer' },
+						]
+					return ['Add friend', () => api.friendAction(on, 'request', name())]
+				}
 
 				/**
 				 * Where this row can be sent, as words.
@@ -441,11 +464,7 @@ export function PlayerMenu() {
 					if (isMe()) return entries
 					const on = server()
 					if (on === undefined) return entries
-					entries.push(
-						isFriend()
-							? ['Remove friend', () => api.friendAction(on, 'remove', name())]
-							: ['Add friend', () => api.friendAction(on, 'request', name())],
-					)
+					entries.push(friendship(on))
 					entries.push(
 						isIgnored()
 							? [
@@ -537,7 +556,8 @@ export function PlayerMenu() {
 							<For each={sorted()}>
 								{([label, run, how]) => (
 									<button
-										title={how?.title}
+										title={how?.waiting ?? how?.title}
+										disabled={how?.waiting !== undefined}
 										onClick={() =>
 											how?.stay
 												? void run()

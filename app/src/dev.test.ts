@@ -83,7 +83,7 @@ function inARoom() {
 				},
 				gameRunning: null,
 				channels: [],
-				friends: { friends: [], requests: [], ignored: [] },
+				friends: { friends: [], requests: [], sent: [], ignored: [] },
 			},
 		],
 		engine: { state: 'idle' },

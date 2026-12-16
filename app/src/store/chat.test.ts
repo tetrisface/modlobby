@@ -16,6 +16,7 @@ import {
 	roomKey,
 	SKIRMISH_ROOM,
 	unreadTotal,
+	urgentRoom,
 	watchRoom,
 } from './chat'
 
@@ -135,6 +136,18 @@ describe('the count on the Chat tab', () => {
 		pushLine(said(on('main'), 'hello'))
 		pushLine(said(roomKey('elsewhere', 'main'), 'hello'))
 		expect(unreadTotal(['main'])).toBe(0)
+	})
+
+	it('leads to the room that names you, else the latest counted one', () => {
+		const alice = privateRoom('s', 'alice')
+		pushLine({ ...said(on('main'), 'hey you', true), at: 100 })
+		pushLine({ ...said(alice, 'hi'), at: 200 })
+		pushLine({ ...said(on('spam'), 'buy'), at: 300 })
+		const listed = [BATTLE_ROOM, on('main'), on('spam'), alice]
+		expect(urgentRoom(listed, [])).toBe(on('main'))
+		watchRoom(on('main'))
+		expect(urgentRoom(listed, ['spam'])).toBe(alice)
+		expect(urgentRoom([BATTLE_ROOM], [])).toBeUndefined()
 	})
 
 	it('lets a muted room back in once it names you', () => {

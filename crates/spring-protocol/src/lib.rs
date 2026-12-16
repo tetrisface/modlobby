@@ -22,7 +22,7 @@ pub mod transport;
 
 pub use battle::{BattleStatus, MyBattleStatus, Sync};
 pub use codec::RawMessage;
-pub use event::{BattleOpened, ServerEvent, TeamLayout, UserStatus};
+pub use event::{BattleOpened, FriendChange, ServerEvent, TeamLayout, UserStatus};
 pub use login::LoginRequest;
 pub use pin::Fingerprint;
 pub use policy::{Area, Envelope, Mode, ThrottlePolicy};

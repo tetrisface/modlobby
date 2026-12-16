@@ -1316,15 +1316,8 @@ pub async fn cancel_paste(app: State<'_, App>) -> Result<()> {
 	Ok(())
 }
 
-/// Asks every server for its friend list and pending requests.
-#[tauri::command]
-pub async fn refresh_friends(app: State<'_, App>) -> Result<()> {
-	app.client.refresh_friends().await?;
-	Ok(())
-}
-
-/// `request`, `accept`, `decline` or `remove`. The server announces nothing
-/// when a friendship changes, so the runtime asks for the listings afterwards.
+/// `request`, `accept`, `decline` or `remove`. The server tells the other side
+/// what changed, never us, so the runtime asks for the listings afterwards.
 #[tauri::command]
 pub async fn friend_action(
 	app: State<'_, App>,

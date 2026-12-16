@@ -20,6 +20,7 @@ import {
 	pushNotice,
 	roomKey,
 } from './chat'
+import { announceRequests } from './friendRequests'
 import { leftRoom } from './join'
 import { raise } from '../ipc/alerts'
 import { offerRunOutside } from '../lib/sandbox'
@@ -488,6 +489,7 @@ function applySessionDelta(delta: SessionDelta, server: string): void {
 			return
 		case 'friends':
 			setLobby('servers', server, 'friends', delta.data)
+			announceRequests(server, delta.data.requests)
 			return
 		default:
 			// A change the runtime added and nothing here applies fails to build.

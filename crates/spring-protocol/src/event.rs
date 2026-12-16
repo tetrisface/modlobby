@@ -309,6 +309,13 @@ pub enum ServerEvent {
 		id: u32,
 		names: Vec<String>,
 	},
+	/// `s.user.<change> <user id>`: teiserver telling us one of our
+	/// friendships moved, by the other side's id. Only the listings name
+	/// anyone, so each is a cue to ask for the one it touched.
+	Relationship {
+		change: FriendChange,
+		user_id: u64,
+	},
 	/// `s.system.disconnect <reason>`; reason `Flood protection` also blocks re-login for ~10 s.
 	Disconnect {
 		reason: String,
@@ -317,6 +324,22 @@ pub enum ServerEvent {
 	Shutdown,
 	Unknown(RawMessage),
 	Malformed(RawMessage),
+}
+
+/// What happened to a friendship, as teiserver's `s.user.*` pushes say it
+/// (`spring_user_out.ex`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FriendChange {
+	/// `new_incoming_friend_request`: they asked us.
+	Requested,
+	/// `friend_request_rescinded`: they took their ask back.
+	Rescinded,
+	/// `friend_request_accepted`: they said yes to ours.
+	Accepted,
+	/// `friend_request_declined`: they said no to ours.
+	Declined,
+	/// `friend_deleted`: the friendship ended, whichever side ended it.
+	Unfriended,
 }
 
 impl From<RawMessage> for ServerEvent {
@@ -600,11 +623,23 @@ fn parse(raw: &RawMessage) -> Option<ServerEvent> {
 					.collect(),
 			}
 		}
+		"s.user.new_incoming_friend_request" => relationship(FriendChange::Requested, a)?,
+		"s.user.friend_request_rescinded" => relationship(FriendChange::Rescinded, a)?,
+		"s.user.friend_request_accepted" => relationship(FriendChange::Accepted, a)?,
+		"s.user.friend_request_declined" => relationship(FriendChange::Declined, a)?,
+		"s.user.friend_deleted" => relationship(FriendChange::Unfriended, a)?,
 		"s.system.disconnect" => ServerEvent::Disconnect { reason: a.into() },
 		"s.system.shutdown" => ServerEvent::Shutdown,
 		_ => ServerEvent::Unknown(raw.clone()),
 	};
 	Some(event)
+}
+
+fn relationship(change: FriendChange, args: &str) -> Option<ServerEvent> {
+	Some(ServerEvent::Relationship {
+		change,
+		user_id: args.trim().parse().ok()?,
+	})
 }
 
 fn parse_battle_opened(args: &str) -> Option<BattleOpened> {
@@ -829,6 +864,28 @@ mod tests {
 				script_password: None
 			}
 		);
+	}
+
+	#[test]
+	fn friend_pushes_carry_the_other_side_by_id() {
+		assert_eq!(
+			event("s.user.new_incoming_friend_request 1234"),
+			ServerEvent::Relationship {
+				change: FriendChange::Requested,
+				user_id: 1234
+			}
+		);
+		assert_eq!(
+			event("s.user.friend_deleted 7"),
+			ServerEvent::Relationship {
+				change: FriendChange::Unfriended,
+				user_id: 7
+			}
+		);
+		assert!(matches!(
+			event("s.user.friend_request_declined bob"),
+			ServerEvent::Malformed(_)
+		));
 	}
 
 	#[test]

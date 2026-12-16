@@ -673,10 +673,6 @@ enum Command {
 		server: String,
 		reply: Reply<()>,
 	},
-	/// Every server's friend list, asked for again.
-	RefreshFriends {
-		reply: Reply<()>,
-	},
 	/// Fetches whatever the current room is missing.
 	DownloadMissing {
 		reply: Reply<()>,
@@ -1135,11 +1131,6 @@ impl Client {
 	pub async fn list_channels(&self, server: String) -> Result<(), ClientError> {
 		self.ask(|reply| Command::ListChannels { server, reply })
 			.await
-	}
-
-	/// Asks every server for its friend list again.
-	pub async fn refresh_friends(&self) -> Result<(), ClientError> {
-		self.ask(|reply| Command::RefreshFriends { reply }).await
 	}
 
 	/// Fetches the game and map the current room needs and we do not have.
@@ -4026,9 +4017,6 @@ impl Runtime {
 				})
 				.await;
 			}
-			Command::RefreshFriends { reply } => {
-				self.run_everywhere(reply, Session::refresh_friends).await;
-			}
 			Command::FriendAction {
 				server,
 				action,
@@ -4399,8 +4387,9 @@ impl Runtime {
 					self.reply_login(server, Ok(()));
 					// The snapshot carries `retry_in: None` for the corner.
 					self.send_session(server);
-					// The server volunteers nothing about friendships, so the
-					// list is asked for once the login flood has settled.
+					// The friend listings come only when asked for: once here,
+					// after the login flood, and after that only when the server
+					// says one moved.
 					// Without this a filter that depends on it would quietly
 					// match nobody.
 					if let Some(conn) = self.link_mut(server) {

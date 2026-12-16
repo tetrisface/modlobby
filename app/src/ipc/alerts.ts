@@ -7,7 +7,7 @@ import {
 import type { Alert } from './bindings/Alert'
 import type { AlertKind } from './bindings/AlertKind'
 import { api } from './client'
-import { pushNotice } from '../store/chat'
+import { type NoticeAction, pushNotice } from '../store/chat'
 import { settings } from '../store/settings'
 
 /**
@@ -78,6 +78,8 @@ export function wanted(kind: AlertKind): Alert {
 			return notifications.gameEnded
 		case 'ring':
 			return notifications.ring
+		case 'friendRequest':
+			return notifications.friendRequest
 	}
 }
 
@@ -89,6 +91,7 @@ const TITLES: Record<AlertKind, string> = {
 	gameStarting: 'modlobby — game starting',
 	gameEnded: 'modlobby — game finished',
 	ring: 'modlobby — someone wants you',
+	friendRequest: 'modlobby — friend request',
 }
 
 /** Alerts about the game itself, which is the window you would rather see. */
@@ -149,11 +152,20 @@ async function engineInFront(): Promise<boolean> {
 	}
 }
 
-export async function raise(kind: AlertKind, body: string): Promise<void> {
+/**
+ * `corner` says which server it came from and offers an action, beside the
+ * corner's line; a desktop toast has room for neither.
+ */
+export async function raise(
+	kind: AlertKind,
+	body: string,
+	corner: { server?: string; action?: NoticeAction } = {},
+): Promise<void> {
 	const looking = onScreen(kind, document.hasFocus(), await engineInFront())
 	const what = plan(wanted(kind), looking)
 	if (what === 'nothing') return
-	if (what === 'lobby') return pushNotice('info', body)
+	if (what === 'lobby')
+		return pushNotice('info', body, corner.server ?? null, corner.action)
 
 	void flash(kind)
 	if (!(await allowed())) return cannot()
