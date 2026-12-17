@@ -82,8 +82,6 @@ pub(crate) fn grant(path: &Path, sid: PSID, access: u32, inherit: Inherit) -> Re
 /// Whether `path` itself carries the entry [`grant`] makes for `sid` with
 /// `access` and `inherit`: exactly that, explicit, not inherited from above.
 pub(crate) fn holds(path: &Path, sid: PSID, access: u32, inherit: Inherit) -> bool {
-	/// `ACCESS_ALLOWED_ACE_TYPE`.
-	const ALLOWED: u8 = 0;
 	/// The inheritance bits of an entry, `INHERITED_ACE` among them.
 	const INHERITANCE: u32 = 0x1F;
 	let wanted = match inherit {
@@ -92,6 +90,26 @@ pub(crate) fn holds(path: &Path, sid: PSID, access: u32, inherit: Inherit) -> bo
 		Inherit::This => NO_INHERITANCE,
 	}
 	.0;
+	allows(path, sid, |flags, mask| {
+		flags & INHERITANCE == wanted && mask == access
+	})
+}
+
+/// Whether `path` lets `sid` in for `access` by an entry that applies to
+/// `path` itself, its own or inherited from its folder.
+pub(crate) fn carries(path: &Path, sid: PSID, access: u32) -> bool {
+	/// `INHERIT_ONLY_ACE`: an entry only for what is below.
+	const INHERIT_ONLY: u32 = 0x08;
+	allows(path, sid, |flags, mask| {
+		flags & INHERIT_ONLY == 0 && mask & access == access
+	})
+}
+
+/// Whether an allowing entry for `sid` on `path` passes `wanted`, which is
+/// given the entry's flags and its access mask. Not when unreadable.
+fn allows(path: &Path, sid: PSID, wanted: impl Fn(u32, u32) -> bool) -> bool {
+	/// `ACCESS_ALLOWED_ACE_TYPE`.
+	const ALLOWED: u8 = 0;
 	let name = HSTRING::from(path.as_os_str());
 	unsafe {
 		let mut dacl: *mut ACL = std::ptr::null_mut();
@@ -118,8 +136,7 @@ pub(crate) fn holds(path: &Path, sid: PSID, access: u32, inherit: Inherit) -> bo
 				}
 				let ace = &*(ace as *const ACCESS_ALLOWED_ACE);
 				ace.Header.AceType == ALLOWED
-					&& u32::from(ace.Header.AceFlags) & INHERITANCE == wanted
-					&& ace.Mask == access
+					&& wanted(u32::from(ace.Header.AceFlags), ace.Mask)
 					&& EqualSid(PSID(&ace.SidStart as *const u32 as *mut _), sid).is_ok()
 			});
 		LocalFree(Some(HLOCAL(descriptor.0)));
@@ -209,8 +226,9 @@ fn reinherit_files(dir: &Path) -> Result<(), String> {
 }
 
 /// `file`'s own entries written back unchanged, unprotected: Windows puts
-/// what its folder hands down beside them, in place of what it held.
-fn reinherit(file: &Path) -> Result<(), String> {
+/// what its folder hands down beside them, in place of what it held. A
+/// folder hands it on to everything below; a protected one is left alone.
+pub(crate) fn reinherit(file: &Path) -> Result<(), String> {
 	read(file, |name, dacl, descriptor| unsafe {
 		let (mut control, mut revision) = (0u16, 0u32);
 		GetSecurityDescriptorControl(descriptor, &mut control, &mut revision)

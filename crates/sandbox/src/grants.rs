@@ -60,12 +60,14 @@ impl Grants {
 	/// A grant reaches only what is there when it is made: a file moved into
 	/// a content directory later keeps the permissions it came with. So a
 	/// path is granted again unless `unchanged` says nothing under it has
-	/// changed since its last grant, which it is asked with.
+	/// changed since its last grant, which it is asked with. `grant` is told
+	/// that time too, `None` when no grant finished: what arrived since is all
+	/// that can lack it.
 	pub fn reconcile(
 		&mut self,
 		wanted: &[PathBuf],
 		mut unchanged: impl FnMut(&Path, SystemTime) -> bool,
-		mut grant: impl FnMut(&Path) -> Result<(), String>,
+		mut grant: impl FnMut(&Path, Option<SystemTime>) -> Result<(), String>,
 		mut revoke: impl FnMut(&Path) -> Result<(), String>,
 	) -> Result<(), String> {
 		let wanted_set: BTreeSet<PathBuf> = wanted.iter().cloned().collect();
@@ -84,7 +86,7 @@ impl Grants {
 			self.held.insert(path.clone(), None);
 			self.save()?;
 			let began = SystemTime::now();
-			grant(path)?;
+			grant(path, since)?;
 			self.held
 				.insert(path.clone(), Some(millis_of(began - MARGIN)));
 		}
@@ -153,7 +155,7 @@ mod tests {
 			.reconcile(
 				&paths(&["C:/kept/games"]),
 				|_, _| false,
-				|_| Ok(()),
+				|_, _| Ok(()),
 				|path| {
 					revoked.borrow_mut().push(path.to_path_buf());
 					Ok(())
@@ -167,7 +169,8 @@ mod tests {
 	/// A grant reaches the files that are there when it is made; a file moved
 	/// in later keeps the permissions it came with. So a grant is made again
 	/// unless the caller can tell nothing under it changed since the last one,
-	/// which it is asked with when that one began, less a margin.
+	/// which it is asked with when that one began, less a margin. The grant
+	/// made again is told the same time: only what arrived since can lack it.
 	#[test]
 	fn a_grant_is_made_again_unless_nothing_changed_since_the_last() {
 		let dir = tempfile::tempdir().unwrap();
@@ -175,7 +178,7 @@ mod tests {
 		let wanted = paths(&["C:/kept/games", "C:/new/maps"]);
 		let before = SystemTime::now();
 		Grants::load(&file)
-			.reconcile(&wanted, |_, _| true, |_| Ok(()), |_| Ok(()))
+			.reconcile(&wanted, |_, _| true, |_, _| Ok(()), |_| Ok(()))
 			.unwrap();
 		let after = SystemTime::now();
 
@@ -188,22 +191,31 @@ mod tests {
 					asked.borrow_mut().push(since);
 					path == Path::new("C:/kept/games")
 				},
-				|path| {
-					granted.borrow_mut().push(path.to_path_buf());
+				|path, since| {
+					granted.borrow_mut().push((path.to_path_buf(), since));
 					Ok(())
 				},
 				|_| Ok(()),
 			)
 			.unwrap();
-		assert_eq!(granted.into_inner(), paths(&["C:/new/maps"]));
-		for since in asked.into_inner() {
+		let granted = granted.into_inner();
+		assert_eq!(
+			granted
+				.iter()
+				.map(|(path, _)| path.clone())
+				.collect::<Vec<_>>(),
+			paths(&["C:/new/maps"])
+		);
+		let told = granted.iter().map(|(_, since)| since.expect("a time"));
+		for since in asked.into_inner().into_iter().chain(told) {
 			assert!(since >= before - MARGIN - Duration::from_millis(1));
 			assert!(since <= after - MARGIN);
 		}
 	}
 
 	/// A record from before grants were timed, or one whose grant never
-	/// finished, says nothing about what is under the path: granted again.
+	/// finished, says nothing about what is under the path: granted again,
+	/// told no time, so whole.
 	#[test]
 	fn a_grant_without_a_time_is_made_again() {
 		let dir = tempfile::tempdir().unwrap();
@@ -214,14 +226,17 @@ mod tests {
 			.reconcile(
 				&paths(&["C:/kept/games"]),
 				|_, _| true,
-				|path| {
-					granted.borrow_mut().push(path.to_path_buf());
+				|path, since| {
+					granted.borrow_mut().push((path.to_path_buf(), since));
 					Ok(())
 				},
 				|_| Ok(()),
 			)
 			.unwrap();
-		assert_eq!(granted.into_inner(), paths(&["C:/kept/games"]));
+		assert_eq!(
+			granted.into_inner(),
+			vec![(PathBuf::from("C:/kept/games"), None)]
+		);
 	}
 
 	#[test]
@@ -244,7 +259,7 @@ mod tests {
 			.reconcile(
 				&paths(&["C:/new/games"]),
 				|_, _| true,
-				|_| Err("crashed mid-grant".into()),
+				|_, _| Err("crashed mid-grant".into()),
 				|_| Ok(()),
 			)
 			.unwrap_err();
@@ -255,7 +270,7 @@ mod tests {
 			.reconcile(
 				&paths(&["C:/new/games"]),
 				|_, _| true,
-				|_| {
+				|_, _| {
 					*granted.borrow_mut() += 1;
 					Ok(())
 				},

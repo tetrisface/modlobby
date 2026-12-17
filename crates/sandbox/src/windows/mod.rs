@@ -47,6 +47,7 @@ impl AppContainer {
 	/// not in it any more, reconciled through the record in
 	/// `policy.grants_file`.
 	fn grants(&self, sid: &sid::Sid, policy: &Policy) -> Result<(), String> {
+		let container = sid;
 		let sid = sid.as_psid();
 		let plan = plan(policy);
 		let wanted: Vec<PathBuf> = plan.iter().map(|(path, _, _)| path.clone()).collect();
@@ -64,9 +65,35 @@ impl AppContainer {
 				let (access, inherit) = planned(path);
 				acl::holds(path, sid, access, inherit) && !changed_since(path, inherit, since)
 			},
-			|path| {
+			|path, since| {
 				let (access, inherit) = planned(path);
-				acl::grant(path, sid, access, inherit)
+				let began = std::time::Instant::now();
+				// Still handed down from here: only what arrived since can
+				// lack it. Mending is the quick way to the same grant, so
+				// any trouble with it costs the whole one.
+				let mended = match since {
+					Some(since)
+						if inherit == acl::Inherit::Tree
+							&& acl::holds(path, sid, access, inherit) =>
+					{
+						mend(path, container, access, since)
+							.inspect_err(|err| tracing::warn!(%err, "granting whole"))
+							.ok()
+					}
+					_ => None,
+				};
+				let done = match mended {
+					Some(count) => format!("{count} mended"),
+					None => {
+						acl::grant(path, sid, access, inherit)?;
+						"granted whole".to_owned()
+					}
+				};
+				let ms = began.elapsed().as_millis();
+				if ms >= 100 {
+					tracing::info!(path = %path.display(), ms, done, "sandbox grant");
+				}
+				Ok(())
 			},
 			|path| {
 				// A directory that is gone has nothing left to revoke.
@@ -167,11 +194,7 @@ fn add_parents(policy: &Policy, plan: &mut Vec<(PathBuf, u32, acl::Inherit)>) {
 /// is granted, and checked, on its own. Anything unreadable counts as a
 /// change, which costs a grant.
 fn changed_since(path: &Path, inherit: acl::Inherit, since: std::time::SystemTime) -> bool {
-	let changed = |dir: &Path| {
-		std::fs::symlink_metadata(dir)
-			.and_then(|meta| meta.modified())
-			.map_or(true, |at| at >= since)
-	};
+	let changed = |dir: &Path| modified_since(dir, since);
 	match inherit {
 		acl::Inherit::This => false,
 		acl::Inherit::Files => changed(path),
@@ -197,6 +220,85 @@ fn changed_since(path: &Path, inherit: acl::Inherit, since: std::time::SystemTim
 			false
 		}
 	}
+}
+
+/// Whether `dir`'s own modified time is at or after `since`, or unreadable.
+fn modified_since(dir: &Path, since: std::time::SystemTime) -> bool {
+	std::fs::symlink_metadata(dir)
+		.and_then(|meta| meta.modified())
+		.map_or(true, |at| at >= since)
+}
+
+/// What arrived under `root` since `since` and does not let `sid` in for
+/// `access`, handed what its folder hands down, entry by entry; how many.
+/// An entry made inside took that when it was made; only one moved in from
+/// elsewhere keeps the permissions it came with. Granting `root` again
+/// would rewrite every entry under it: ~2.5 s for a pool of 45 000 files,
+/// ~22 s for the four large trees a BAR update changes. Here an entry is
+/// only read, only in folders changed since, on every core. Links are left
+/// alone: reading or writing one reaches its target, which is granted on
+/// its own.
+fn mend(
+	root: &Path,
+	sid: &sid::Sid,
+	access: u32,
+	since: std::time::SystemTime,
+) -> Result<usize, String> {
+	let failed = |dir: &Path, err: std::io::Error| format!("listing {}: {err}", dir.display());
+	let mut arrived = Vec::new();
+	let mut pending = vec![root.to_path_buf()];
+	while let Some(dir) = pending.pop() {
+		let changed = modified_since(&dir, since);
+		for entry in std::fs::read_dir(&dir).map_err(|err| failed(&dir, err))? {
+			let entry = entry.map_err(|err| failed(&dir, err))?;
+			let kind = entry.file_type().map_err(|err| failed(&dir, err))?;
+			if kind.is_symlink() {
+				continue;
+			}
+			let path = entry.path();
+			if kind.is_dir() {
+				pending.push(path.clone());
+			}
+			if changed {
+				arrived.push(path);
+			}
+		}
+	}
+	let psid = sid.as_psid();
+	let mut mended = 0;
+	for path in lacking(&arrived, sid, access) {
+		// Read again: a folder mended before it handed it on to all it holds.
+		if !acl::carries(&path, psid, access) {
+			acl::reinherit(&path)?;
+			mended += 1;
+		}
+	}
+	Ok(mended)
+}
+
+/// Those of `paths` that do not let `sid` in for `access`, read on every
+/// core, in their order.
+fn lacking(paths: &[PathBuf], sid: &sid::Sid, access: u32) -> Vec<PathBuf> {
+	let threads = std::thread::available_parallelism().map_or(1, |n| n.get());
+	let chunk = paths.len().div_ceil(threads).max(1);
+	std::thread::scope(|scope| {
+		let parts: Vec<_> = paths
+			.chunks(chunk)
+			.map(|part| {
+				scope.spawn(move || {
+					let sid = sid.as_psid();
+					part.iter()
+						.filter(|path| !acl::carries(path, sid, access))
+						.cloned()
+						.collect::<Vec<_>>()
+				})
+			})
+			.collect();
+		parts
+			.into_iter()
+			.flat_map(|part| part.join().expect("a permissions read panicked"))
+			.collect()
+	})
 }
 
 /// The directories directly in `dir`, links left out: a grant set through a
@@ -535,6 +637,50 @@ mod tests {
 			changed_since(&top, acl::Inherit::Files, since),
 			"one of its own files"
 		);
+	}
+
+	/// Made inside a granted folder, a file takes the grant as it is made;
+	/// moved in from elsewhere, it keeps what it came with. Mending hands the
+	/// grant to what came in that way, a folder with all it holds, and finds
+	/// nothing more to do after.
+	#[test]
+	fn what_was_moved_in_is_mended_and_nothing_else() {
+		let container = sid::Sid::profile(PROFILE).unwrap();
+		let sid = container.as_psid();
+		let dir = tempfile::tempdir().unwrap();
+		let pool = dir.path().join("pool");
+		let ab = pool.join("ab");
+		std::fs::create_dir_all(&ab).unwrap();
+		std::fs::write(ab.join("old.gz"), "").unwrap();
+		acl::grant(&pool, sid, acl::READ, acl::Inherit::Tree).unwrap();
+		let since = std::time::SystemTime::now() - crate::grants::MARGIN;
+
+		let elsewhere = dir.path().join("downloads");
+		std::fs::create_dir_all(elsewhere.join("map.sdd")).unwrap();
+		std::fs::write(elsewhere.join("moved.gz"), "").unwrap();
+		std::fs::write(elsewhere.join("map.sdd").join("mapinfo.lua"), "").unwrap();
+		std::fs::rename(elsewhere.join("moved.gz"), ab.join("moved.gz")).unwrap();
+		std::fs::rename(elsewhere.join("map.sdd"), pool.join("map.sdd")).unwrap();
+		std::fs::write(ab.join("made.gz"), "").unwrap();
+		assert!(
+			!acl::carries(&ab.join("moved.gz"), sid, acl::READ),
+			"moved in without the grant"
+		);
+		assert!(
+			acl::carries(&ab.join("made.gz"), sid, acl::READ),
+			"made with it"
+		);
+
+		assert_eq!(mend(&pool, &container, acl::READ, since).unwrap(), 2);
+		for held in [
+			ab.join("moved.gz"),
+			pool.join("map.sdd").join("mapinfo.lua"),
+			ab.join("made.gz"),
+			ab.join("old.gz"),
+		] {
+			assert!(acl::carries(&held, sid, acl::READ), "{held:?}");
+		}
+		assert_eq!(mend(&pool, &container, acl::READ, since).unwrap(), 0);
 	}
 
 	/// An engine from before Recoil's `std::filesystem` checks a data

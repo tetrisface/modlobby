@@ -5466,7 +5466,7 @@ input[type='checkbox'].v-edit {
 }
 
 .mods-body .setup-section {
-	padding: 0.75rem 0 0.25rem;
+	padding-block: 0.75rem 0.25rem;
 }
 
 .mods-body .setup-empty {
@@ -8654,7 +8654,7 @@ button.link:hover {
 }
 
 .mods-intro .setup-section {
-	padding: 1.25rem 0 0.25rem;
+	padding-block: 1.25rem 0.25rem;
 }
 
 .mod-howto {

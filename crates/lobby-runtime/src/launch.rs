@@ -480,6 +480,7 @@ pub async fn spawn(
 	if let Some(reason) = confinement.unavailable() {
 		return Err(reason);
 	}
+	let began = std::time::Instant::now();
 	let engine = find_engine(dirs, engine_version, &target)?;
 	let failed = |what: &str, err: std::io::Error| format!("{what}: {err}");
 	// Ahead of the views and the grants the game will read them through.
@@ -553,6 +554,7 @@ pub async fn spawn(
 		menu,
 	};
 	let policy = crate::mods::policy(&launch.engine, &views, mods, network, grants_file);
+	let prepared = std::time::Instant::now();
 	sandbox::probe::ensure(
 		&confinement,
 		&policy,
@@ -562,6 +564,7 @@ pub async fn spawn(
 		env!("CARGO_PKG_VERSION"),
 	)
 	.await?;
+	let probed = std::time::Instant::now();
 	tracing::info!(engine = %launch.engine.engine().display(), "launching confined");
 	// Granting is slow on a large content tree; off the async threads.
 	let confined = {
@@ -571,6 +574,7 @@ pub async fn spawn(
 			.await
 			.map_err(|err| format!("the launch task: {err}"))??
 	};
+	started_in_sandbox(began, prepared, probed);
 	Ok(Launched {
 		child: Started::Confined(Arc::new(confined)),
 		snapshot: None,
@@ -598,6 +602,7 @@ async fn spawn_home(
 	if let Some(reason) = home.confinement.unavailable() {
 		return Err(reason);
 	}
+	let began = std::time::Instant::now();
 	let engine = find_engine(dirs, engine_version, &target)?;
 	let failed = |what: &str, err: std::io::Error| format!("{what}: {err}");
 	player_files::seed(dirs);
@@ -660,6 +665,7 @@ async fn spawn_home(
 	policy.write = dirs.write.clone();
 	policy.read_only = vec![dirs.write.join("engine")];
 	policy.profile = sandbox::Profile::Bar;
+	let prepared = std::time::Instant::now();
 	sandbox::probe::ensure(
 		&home.confinement,
 		&policy,
@@ -669,6 +675,7 @@ async fn spawn_home(
 		env!("CARGO_PKG_VERSION"),
 	)
 	.await?;
+	let probed = std::time::Instant::now();
 	tracing::info!(engine = %launch.engine.engine().display(), "launching BAR in the sandbox");
 	let confined = {
 		let command = launch.command();
@@ -677,6 +684,7 @@ async fn spawn_home(
 			.await
 			.map_err(|err| format!("the launch task: {err}"))??
 	};
+	started_in_sandbox(began, prepared, probed);
 	Ok(Launched {
 		child: Started::Confined(Arc::new(confined)),
 		snapshot,
@@ -687,6 +695,22 @@ async fn spawn_home(
 			before: home.before,
 		}),
 	})
+}
+
+/// How long a sandboxed launch took to make its files and views, to prove
+/// the sandbox holds, and to grant and start the engine: the time a host
+/// waits for us, which it gives up on after its own limit.
+fn started_in_sandbox(
+	began: std::time::Instant,
+	prepared: std::time::Instant,
+	probed: std::time::Instant,
+) {
+	tracing::info!(
+		prepare_ms = (prepared - began).as_millis(),
+		probe_ms = (probed - prepared).as_millis(),
+		spawn_ms = probed.elapsed().as_millis(),
+		"started in the sandbox"
+	);
 }
 
 /// The engine `engine_version` in any data directory, for `target`.
