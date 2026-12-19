@@ -1,6 +1,6 @@
 //! What chat translation runs on: Mozilla's Bergamot engine and its language
 //! models, the ones Firefox translates pages with. Fetched the first time a
-//! language is asked for, and kept under the cache from then on.
+//! language pair is asked for, and kept under the cache from then on.
 //!
 //! Only files `translation/models.json` names are fetched, from Firefox's own
 //! CDN, and each is checked against the SHA-256 written there before and after
@@ -53,9 +53,9 @@ pub struct File {
 #[derive(Debug, Deserialize)]
 pub struct Manifest {
 	pub engine: File,
-	/// By the language translated from, into English. Each holds a `model`,
-	/// a `lex` shortlist and a `vocab`, or a `srcvocab` and `trgvocab` pair.
-	pub languages: BTreeMap<String, BTreeMap<String, File>>,
+	/// By the language translated from, then into. Each holds a `model`, a
+	/// `lex` shortlist and a `vocab`, or a `srcvocab` and `trgvocab` pair.
+	pub models: BTreeMap<String, BTreeMap<String, BTreeMap<String, File>>>,
 }
 
 impl Manifest {
@@ -69,24 +69,41 @@ impl Manifest {
 
 	fn named(&self, id: &str) -> Option<&File> {
 		std::iter::once(&self.engine)
-			.chain(self.languages.values().flat_map(BTreeMap::values))
+			.chain(
+				self.models
+					.values()
+					.flat_map(BTreeMap::values)
+					.flat_map(BTreeMap::values),
+			)
 			.find(|file| file.unpacked_sha256 == id)
 	}
 }
 
-/// A language there is a model for, and what fetching it costs.
+/// The models there are, and what fetching each costs.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
-pub struct TranslationLanguage {
-	/// The registry's code: `de`, `zh-Hans`.
-	pub code: String,
-	/// Bytes to download, the engine's included while it is not here yet.
+pub struct TranslationModels {
+	/// Bytes to download for the engine, which every model needs once.
+	#[ts(type = "number")]
+	pub engine: u64,
+	pub pairs: Vec<TranslationPair>,
+}
+
+/// A pair of languages there is a model for.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct TranslationPair {
+	/// The registry's codes: `de`, `zh-Hans`.
+	pub from: String,
+	pub to: String,
+	/// Bytes to download, nothing once it is here.
 	#[ts(type = "number")]
 	pub size: u64,
 }
 
-/// One language's files, ready to load. Each is named by the SHA-256 of its
+/// One pair's files, ready to load. Each is named by the SHA-256 of its
 /// bytes, which is also what [`Store::path`] takes.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
@@ -136,32 +153,36 @@ impl Store {
 		}
 	}
 
-	pub fn languages(&self) -> Vec<TranslationLanguage> {
-		let engine = self.missing(&self.manifest.engine);
-		self.manifest
-			.languages
-			.iter()
-			.map(|(code, files)| TranslationLanguage {
-				code: code.clone(),
-				size: engine + files.values().map(|file| self.missing(file)).sum::<u64>(),
+	pub fn models(&self) -> TranslationModels {
+		let pairs = self.manifest.models.iter().flat_map(|(from, into)| {
+			into.iter().map(move |(to, files)| TranslationPair {
+				from: from.clone(),
+				to: to.clone(),
+				size: files.values().map(|file| self.missing(file)).sum(),
 			})
-			.collect()
+		});
+		TranslationModels {
+			engine: self.missing(&self.manifest.engine),
+			pairs: pairs.collect(),
+		}
 	}
 
-	/// Fetches what `from` needs and is not here yet. `report` hears
-	/// `(got, total)` over everything still to fetch.
+	/// Fetches what translating `from` into `to` needs and is not here yet.
+	/// `report` hears `(got, total)` over everything still to fetch.
 	pub async fn get(
 		&self,
 		from: &str,
+		to: &str,
 		mut report: impl FnMut(u64, u64),
 	) -> Result<TranslationPack, Error> {
 		let files = self
 			.manifest
-			.languages
+			.models
 			.get(from)
-			.ok_or_else(|| Error::Unknown(from.to_owned()))?;
-		// Two lines asking for the same language fetch it once: the second
-		// finds it here.
+			.and_then(|into| into.get(to))
+			.ok_or_else(|| Error::Unknown(format!("{from} into {to}")))?;
+		// Two lines asking for the same pair fetch it once: the second finds
+		// it here.
 		let _one_at_a_time = self.busy.lock().await;
 		std::fs::create_dir_all(&self.dir)
 			.map_err(|err| Error::Io(format!("making {}: {err}", self.dir.display())))?;
@@ -302,17 +323,16 @@ mod tests {
 			.await;
 	}
 
-	/// A store on `server` whose one language, `xx`, has a model and a vocab.
+	/// A store on `server` whose one pair, `xx` into `en`, has a model and a
+	/// vocab.
 	fn store(server: &MockServer, dir: &Path, engine: &File, model: &File, vocab: &File) -> Store {
+		let files = BTreeMap::from([
+			("model".into(), model.clone()),
+			("vocab".into(), vocab.clone()),
+		]);
 		let manifest = Box::leak(Box::new(Manifest {
 			engine: engine.clone(),
-			languages: BTreeMap::from([(
-				"xx".to_owned(),
-				BTreeMap::from([
-					("model".into(), model.clone()),
-					("vocab".into(), vocab.clone()),
-				]),
-			)]),
+			models: BTreeMap::from([("xx".to_owned(), BTreeMap::from([("en".to_owned(), files)]))]),
 		}));
 		Store::with(
 			crate::http::client("test"),
@@ -333,14 +353,13 @@ mod tests {
 		serve(&server, &model, model_zst, 1).await;
 		serve(&server, &vocab, vocab_zst, 1).await;
 		let store = store(&server, dir.path(), &engine, &model, &vocab);
-		assert_eq!(
-			store.languages()[0].size,
-			engine.size + model.size + vocab.size
-		);
+		let models = store.models();
+		assert_eq!(models.engine, engine.size);
+		assert_eq!(models.pairs[0].size, model.size + vocab.size);
 
 		let mut heard = Vec::new();
 		let pack = store
-			.get("xx", |got, total| heard.push((got, total)))
+			.get("xx", "en", |got, total| heard.push((got, total)))
 			.await
 			.unwrap();
 
@@ -350,8 +369,9 @@ mod tests {
 		assert_eq!(std::fs::read(model_path).unwrap(), vec![7; 4096]);
 		assert_eq!(pack.engine, engine.unpacked_sha256);
 		// Here now, so nothing more to fetch: the mocks' expect(1) holds it.
-		assert_eq!(store.languages()[0].size, 0);
-		store.get("xx", |_, _| {}).await.unwrap();
+		let models = store.models();
+		assert_eq!((models.engine, models.pairs[0].size), (0, 0));
+		store.get("xx", "en", |_, _| {}).await.unwrap();
 	}
 
 	#[tokio::test]
@@ -368,7 +388,7 @@ mod tests {
 		serve(&server, &vocab, vocab_zst, 0).await;
 		let store = store(&server, dir.path(), &engine, &model, &vocab);
 
-		let err = store.get("xx", |_, _| {}).await.unwrap_err();
+		let err = store.get("xx", "en", |_, _| {}).await.unwrap_err();
 
 		assert!(matches!(err, Error::Corrupt(_)), "{err}");
 		assert_eq!(store.path(&model.unpacked_sha256), None);
@@ -390,17 +410,20 @@ mod tests {
 	}
 
 	#[test]
-	fn every_pinned_language_has_a_model_and_its_vocabulary() {
-		let manifest = Manifest::pinned();
-		assert!(manifest.languages.contains_key("zh-Hans"));
-		for (code, files) in &manifest.languages {
-			let vocab = files.contains_key("vocab")
-				|| (files.contains_key("srcvocab") && files.contains_key("trgvocab"));
-			assert!(
-				files.contains_key("model") && vocab,
-				"{code}: {:?}",
-				files.keys()
-			);
+	fn every_pinned_pair_has_a_model_and_its_vocabulary() {
+		let models = &Manifest::pinned().models;
+		assert!(models["zh-Hans"].contains_key("en"));
+		assert!(models["en"].contains_key("sv"));
+		for (from, into) in models {
+			for (to, files) in into {
+				let vocab = files.contains_key("vocab")
+					|| (files.contains_key("srcvocab") && files.contains_key("trgvocab"));
+				assert!(
+					files.contains_key("model") && vocab,
+					"{from} into {to}: {:?}",
+					files.keys()
+				);
+			}
 		}
 	}
 }

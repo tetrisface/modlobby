@@ -16,13 +16,18 @@ import {
 import {
 	type Translated,
 	alwaysTranslated,
+	heard,
 	lineKey,
-	modelSizes,
 	neverOffered,
+	route,
 	setAlwaysTranslate,
 	setNeverTranslate,
+	spoken,
+	target,
 	translateLine,
+	translating,
 	translations,
+	usualFor,
 } from '../store/translation'
 import { dismiss } from './dismiss'
 
@@ -39,14 +44,27 @@ const megabytes = (bytes: number) => (bytes / 1e6).toFixed(0)
 export function Translation(props: { line: ChatLine; mine?: boolean }) {
 	const [detected] = createResource(
 		() =>
-			SAID.has(props.line.kind) && !props.mine ? props.line.text : undefined,
-		async (text) => detectLanguage(text, await loadDetector()),
+			translating() && SAID.has(props.line.kind) && !props.mine
+				? spoken(props.line.text)
+				: undefined,
+		async (text) => {
+			const detector = await loadDetector()
+			// Read once the detector is here, by when the lines above are heard.
+			const found = detectLanguage(text, detector, usualFor(props.line))
+			if (found?.sure) heard(props.line, found.code)
+			return found?.code ?? null
+		},
 	)
-	/** The language to offer: one there is a model for, and not refused. */
+	/**
+	 * The language to offer: one with a way into the target, which the
+	 * target's own has not, and not refused.
+	 */
 	const language = () => {
+		// Read first: a line detected before translating was turned off
+		// keeps its answer.
+		if (!translating()) return null
 		const code = detected()
-		const sizes = modelSizes()
-		if (!code || !sizes || !(code in sizes) || neverOffered(code)) return null
+		if (!code || !route(code) || neverOffered(code)) return null
 		return code
 	}
 	const state = () => translations[lineKey(props.line)]
@@ -71,7 +89,11 @@ export function Translation(props: { line: ChatLine; mine?: boolean }) {
 		<Show when={language()}>
 			{(code) => {
 				const name = () => languageName(code())
-				const size = () => modelSizes()?.[code()] ?? 0
+				const size = () => route(code())?.size ?? 0
+				const pair = () =>
+					`${name()} into ${languageName(target())}${
+						(route(code())?.hops.length ?? 1) > 1 ? ', through English' : ''
+					}`
 				const translate = () => translateLine(props.line, code())
 				return (
 					<span
@@ -85,8 +107,8 @@ export function Translation(props: { line: ChatLine; mine?: boolean }) {
 									class='link'
 									title={
 										size() > 0
-											? `${name()} into English: downloads ${megabytes(size())} MB once`
-											: `${name()} into English`
+											? `${pair()}: downloads ${megabytes(size())} MB once`
+											: pair()
 									}
 									onClick={translate}
 								>

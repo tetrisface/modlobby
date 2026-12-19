@@ -2,7 +2,7 @@
 import type { PackFile } from './PackFile'
 
 /**
- * One language's files, ready to load. Each is named by the SHA-256 of its
+ * One pair's files, ready to load. Each is named by the SHA-256 of its
  * bytes, which is also what [`Store::path`] takes.
  */
 export type TranslationPack = {

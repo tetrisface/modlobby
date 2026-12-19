@@ -13,6 +13,7 @@ import { AboutRows } from '../components/AboutRows'
 import { PlayerFiles } from '../components/PlayerFiles'
 import { SearchBox } from '../components/SearchBox'
 import { Segmented } from '../components/Segmented'
+import { Select } from '../components/Select'
 import { Heading, Query, Row } from '../components/SettingRow'
 import type { Alert } from '../ipc/bindings/Alert'
 import type { Settings } from '../ipc/bindings/Settings'
@@ -31,6 +32,7 @@ import {
 	settings,
 	uiScale,
 } from '../store/settings'
+import { targets } from '../store/translation'
 import { busy as updating, checkUpdate, checking } from '../store/update'
 import { GameOverrideRows } from './Games'
 import { ModdedGamesRows } from './ModdedGames'
@@ -863,6 +865,46 @@ export function SettingsView() {
 								/>
 							</label>
 						</Row>
+						<Row>
+							<div class='row'>
+								<label class='row'>
+									<input
+										type='checkbox'
+										checked={draft.chat.translate}
+										onChange={(e) =>
+											setDraft('chat', 'translate', e.currentTarget.checked)
+										}
+									/>
+									Translate chat into
+								</label>
+								<Select
+									aria-label='Language to translate chat into'
+									disabled={!draft.chat.translate}
+									value={draft.chat.translateInto}
+									onChange={(e) =>
+										setDraft('chat', 'translateInto', e.currentTarget.value)
+									}
+								>
+									<For
+										each={
+											targets().length > 0
+												? targets()
+												: [draft.chat.translateInto]
+										}
+									>
+										{(code) => (
+											<option value={code}>{languageName(code)}</option>
+										)}
+									</For>
+								</Select>
+							</div>
+							<p class='muted'>
+								Lines in other languages offer a translation into this. One with
+								no model straight into it goes through English, and fetches
+								both. Off, no line is read for its language and nothing is
+								fetched.
+							</p>
+						</Row>
 						<Show when={draft.chat.alwaysTranslate.length > 0}>
 							<Row>
 								<div class='row'>
@@ -885,8 +927,8 @@ export function SettingsView() {
 									</For>
 								</div>
 								<p class='muted'>
-									Lines in these languages arrive translated into English. The
-									language's tag beside a translated line sets this too.
+									Lines in these languages arrive translated. The language's tag
+									beside a translated line sets this too.
 								</p>
 							</Row>
 						</Show>
@@ -985,6 +1027,8 @@ export function blankSettings(): Settings {
 			filterHostChatter: true,
 			maxLines: 3000,
 			muted: ['main'],
+			translate: true,
+			translateInto: 'en',
 			alwaysTranslate: [],
 			neverTranslate: [],
 		},

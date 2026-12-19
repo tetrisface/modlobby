@@ -39,7 +39,9 @@
         "muted": [
           "main"
         ],
-        "neverTranslate": []
+        "neverTranslate": [],
+        "translate": true,
+        "translateInto": "en"
       }
     },
     "connection": {
@@ -282,7 +284,7 @@
       "type": "object",
       "properties": {
         "alwaysTranslate": {
-          "description": "Languages whose lines arrive translated into English, by the model\nregistry's code (`de`, `zh-Hans`).",
+          "description": "Languages whose lines arrive translated, by the model registry's code\n(`de`, `zh-Hans`).",
           "type": "array",
           "default": [],
           "items": {
@@ -318,6 +320,16 @@
           "items": {
             "type": "string"
           }
+        },
+        "translate": {
+          "description": "Whether chat is translated at all. Off, no line is read for its\nlanguage and nothing is fetched.",
+          "type": "boolean",
+          "default": true
+        },
+        "translateInto": {
+          "description": "The language chat is translated into, by the model registry's code\n(`en`, `sv`). A line in a language with no model straight into it goes\nthrough English, as Firefox does.",
+          "type": "string",
+          "default": "en"
         }
       }
     },

@@ -20,11 +20,12 @@ export type Request =
 			id: number
 			kind: 'load'
 			from: string
+			to: string
 			/** The engine itself, sent with the first load only. */
 			engine: ArrayBuffer | null
 			files: Record<string, { name: string; bytes: ArrayBuffer }>
 	  }
-	| { id: number; kind: 'translate'; from: string; text: string }
+	| { id: number; kind: 'translate'; from: string; to: string; text: string }
 
 export type Reply = { id: number; text: string } | { id: number; error: string }
 
@@ -39,7 +40,10 @@ const ALIGNMENT: Record<string, number> = {
 
 let engine: Bergamot | undefined
 let service: InstanceType<Bergamot['BlockingService']> | undefined
+/** By {@link pair}. */
 const models = new Map<string, TranslationModel>()
+const pair = (request: { from: string; to: string }) =>
+	`${request.from} ${request.to}`
 
 self.onmessage = async (event: MessageEvent<Request>) => {
 	const request = event.data
@@ -62,8 +66,8 @@ async function load(
 		engine = await start(request.engine)
 		service = new engine.BlockingService({ cacheSize: 0 })
 	}
-	if (models.has(request.from)) return ''
-	models.set(request.from, model(engine, request.from, request.files))
+	if (models.has(pair(request))) return ''
+	models.set(pair(request), model(engine, request))
 	return ''
 }
 
@@ -84,8 +88,7 @@ function start(wasm: ArrayBuffer): Promise<Bergamot> {
 
 function model(
 	engine: Bergamot,
-	from: string,
-	files: Record<string, { name: string; bytes: ArrayBuffer }>,
+	{ from, to, files }: Extract<Request, { kind: 'load' }>,
 ): TranslationModel {
 	const memory = (kind: string) => {
 		const file = files[kind]
@@ -103,10 +106,10 @@ function model(
 		if (vocab) vocabs.push_back(vocab)
 	}
 	const weights = memory('model')
-	if (!weights) throw new Error(`no model for ${from}`)
+	if (!weights) throw new Error(`no model for ${from} into ${to}`)
 	return new engine.TranslationModel(
 		from,
-		'en',
+		to,
 		config(files.model!.name),
 		weights,
 		memory('lex'),
@@ -143,9 +146,9 @@ function config(modelName: string): string {
 }
 
 function translate(request: Extract<Request, { kind: 'translate' }>): string {
-	const model = models.get(request.from)
+	const model = models.get(pair(request))
 	if (!engine || !service || !model)
-		throw new Error(`${request.from} is not loaded`)
+		throw new Error(`${request.from} into ${request.to} is not loaded`)
 	const texts = new engine.VectorString()
 	const options = new engine.VectorResponseOptions()
 	try {

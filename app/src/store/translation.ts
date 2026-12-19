@@ -2,6 +2,7 @@ import { createSignal } from 'solid-js'
 import { createStore } from 'solid-js/store'
 import type { ChatLine } from '../ipc/bindings/ChatLine'
 import { api, describeError } from '../ipc/client'
+import { languageName } from '../lib/translate/detect'
 import { type Translator, workerTranslator } from '../lib/translate/engine'
 import { pushNotice } from './chat'
 import { applySettings, settings } from './settings'
@@ -13,13 +14,55 @@ export type Translated =
 	| { phase: 'done'; text: string }
 	| { phase: 'failed'; reason: string }
 
-/** By {@link lineKey}, for the run: a line is translated once. */
+/**
+ * Whether chat is translated at all: off, no line is even read for its
+ * language.
+ */
+export const translating = () => settings()?.chat.translate ?? false
+
+/** The language lines are translated into: the registry's code. */
+export const target = () => settings()?.chat.translateInto ?? 'en'
+
+/** By {@link lineKey}, for the run: a line is translated once into each target. */
 const [translations, setTranslations] = createStore<Record<string, Translated>>(
 	{},
 )
 export { translations }
 
-export const lineKey = (line: ChatLine) => `${line.room}\u0000${line.seq}`
+/**
+ * The `<player> ` a host puts ahead of the game chat it relays to the room
+ * (SPADS's `cbAhPlayerChat`).
+ */
+const RELAYED = /^<([^<>\s]+)> /
+
+/**
+ * What a line says, without a relayed player's name: a name is not
+ * translated, and it is on show beside the line already.
+ */
+export const spoken = (text: string) => text.replace(RELAYED, '')
+
+/** Who said a line: the player a host relays game chat for, else its sender. */
+const speaker = (line: ChatLine) => RELAYED.exec(line.text)?.[1] ?? line.from
+
+/**
+ * The language each speaker, and each room, was last plainly heard in, for
+ * the run: what a line too short to tell alone is read against.
+ */
+const bySpeaker = new Map<string, string>()
+const byRoom = new Map<string, string>()
+
+export const usualFor = (line: ChatLine) =>
+	bySpeaker.get(speaker(line)) ?? byRoom.get(line.room) ?? null
+
+/** `line` plainly showed `code`. */
+export function heard(line: ChatLine, code: string): void {
+	bySpeaker.set(speaker(line), code)
+	byRoom.set(line.room, code)
+}
+
+/** A line's translation into the target: into another, it is another key. */
+export const lineKey = (line: ChatLine) =>
+	`${line.room}\u0000${line.seq}\u0000${target()}`
 
 let translator: Translator = workerTranslator()
 /** Hands the lines to another translator; for tests. */
@@ -27,20 +70,26 @@ export function setTranslator(next: Translator): void {
 	translator = next
 }
 
+/** One model's step. */
+type Hop = { from: string; to: string }
+
+type Job = { key: string; hops: Hop[]; total: number; text: string }
+
 /**
  * Lines still to translate, the newest on top: what was just said, or just
  * clicked, goes first, and a backlog in a language set to always translate
  * fills in from the bottom of the log up.
  */
-const stack: { key: string; from: string; text: string }[] = []
+const stack: Job[] = []
 let running = false
 
 export function translateLine(line: ChatLine, from: string): void {
+	const way = route(from)
 	const key = lineKey(line)
 	const now = translations[key]
-	if (now && now.phase !== 'failed') return
+	if (!way || (now && now.phase !== 'failed')) return
 	setTranslations(key, { phase: 'waiting' })
-	stack.push({ key, from, text: line.text })
+	stack.push({ key, hops: way.hops, total: way.size, text: spoken(line.text) })
 	void drain()
 }
 
@@ -50,15 +99,11 @@ async function drain() {
 	while (stack.length > 0) {
 		const job = stack.pop()!
 		try {
-			let fetched = false
-			await translator.prepare(job.from, (got, total) => {
-				if (total === 0) return
-				fetched = true
-				setTranslations(job.key, { phase: 'fetching', got, total })
-			})
-			if (fetched) void loadLanguages()
+			await prepare(job)
 			setTranslations(job.key, { phase: 'waiting' })
-			const text = await translator.translate(job.from, job.text)
+			let text = job.text
+			for (const hop of job.hops)
+				text = await translator.translate(hop.from, hop.to, text)
 			setTranslations(job.key, { phase: 'done', text })
 		} catch (error) {
 			setTranslations(job.key, {
@@ -70,30 +115,89 @@ async function drain() {
 	running = false
 }
 
+/** Readies a job's models in turn, its line showing one download across them. */
+async function prepare(job: Job) {
+	let before = 0
+	for (const hop of job.hops) {
+		let fetched = 0
+		await translator.prepare(hop.from, hop.to, (got, total) => {
+			if (total === 0) return
+			fetched = total
+			setTranslations(job.key, {
+				phase: 'fetching',
+				got: before + got,
+				total: Math.max(job.total, before + total),
+			})
+		})
+		before += fetched
+	}
+	if (before > 0) void loadModels()
+}
+
 /**
- * The languages there is a model for, with the bytes each would fetch: null
- * until asked once.
+ * The bytes the engine and each model would fetch, models by `from to`:
+ * null until asked once.
  */
-const [languages, setLanguages] = createSignal<Record<string, number> | null>(
-	null,
-)
+const [models, setModels] = createSignal<{
+	engine: number
+	pairs: Record<string, number>
+} | null>(null)
 let asked = false
 
-async function loadLanguages() {
+async function loadModels() {
 	try {
-		const list = await api.translationLanguages()
-		setLanguages(Object.fromEntries(list.map((one) => [one.code, one.size])))
+		const { engine, pairs } = await api.translationModels()
+		const sizes = pairs.map((one) => [`${one.from} ${one.to}`, one.size])
+		setModels({ engine, pairs: Object.fromEntries(sizes) })
 	} catch (error) {
 		pushNotice('warning', `translation: ${describeError(error)}`)
 	}
 }
 
-export function modelSizes(): Record<string, number> | null {
+function known() {
 	if (!asked) {
 		asked = true
-		void loadLanguages()
+		void loadModels()
 	}
-	return languages()
+	return models()
+}
+
+/**
+ * How a line in `from` reaches the target, and the bytes that still takes:
+ * straight where Mozilla has a model for the pair, else through English, as
+ * Firefox does. Undefined where there is no way, the target's own language
+ * among them.
+ */
+export function route(from: string): { hops: Hop[]; size: number } | undefined {
+	const all = known()
+	const to = target()
+	if (!all || from === to) return undefined
+	const size = (hop: Hop) => all.pairs[`${hop.from} ${hop.to}`]
+	const ways: Hop[][] = [
+		[{ from, to }],
+		[
+			{ from, to: 'en' },
+			{ from: 'en', to },
+		],
+	]
+	const hops = ways.find((way) => way.every((hop) => size(hop) !== undefined))
+	if (!hops) return undefined
+	return {
+		hops,
+		size: hops.reduce((sum, hop) => sum + (size(hop) ?? 0), all.engine),
+	}
+}
+
+/** The languages chat can be translated into, by name. */
+export function targets(): string[] {
+	const all = known()
+	if (!all) return []
+	const into = new Set(
+		Object.keys(all.pairs).map((pair) => pair.split(' ')[1]!),
+	)
+	return [...into].sort((a, b) =>
+		languageName(a).localeCompare(languageName(b)),
+	)
 }
 
 /** Whether lines in `code` arrive translated. */

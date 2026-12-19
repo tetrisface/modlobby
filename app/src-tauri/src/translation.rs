@@ -1,7 +1,7 @@
-//! Chat translation: which languages have a model, fetching one, and handing
-//! its files to the worker that runs the engine in the webview.
+//! Chat translation: which language pairs have a model, fetching one, and
+//! handing its files to the worker that runs the engine in the webview.
 
-use content::translation::{Error, TranslationLanguage, TranslationPack};
+use content::translation::{Error, TranslationModels, TranslationPack};
 use serde::Serialize;
 use tauri::State;
 use tauri::ipc::{Channel, Response};
@@ -9,7 +9,7 @@ use tauri::ipc::{Channel, Response};
 use crate::commands::{ApiError, Result};
 use crate::state::App;
 
-/// How far one language's fetch is: bytes of all its files still to come.
+/// How far one pair's fetch is: bytes of all its files still to come.
 #[derive(Debug, Clone, Serialize, ts_rs::TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
@@ -21,20 +21,21 @@ pub struct TranslationProgress {
 }
 
 #[tauri::command]
-pub async fn translation_languages(app: State<'_, App>) -> Result<Vec<TranslationLanguage>> {
-	Ok(app.translation.languages())
+pub async fn translation_models(app: State<'_, App>) -> Result<TranslationModels> {
+	Ok(app.translation.models())
 }
 
-/// Fetches what translating from `from` takes and is not here yet. Asked for
-/// by a click on a line, never on its own.
+/// Fetches what translating `from` into `to` takes and is not here yet.
+/// Asked for by a click on a line, never on its own.
 #[tauri::command]
 pub async fn translation_pack(
 	app: State<'_, App>,
 	from: String,
+	to: String,
 	progress: Channel<TranslationProgress>,
 ) -> Result<TranslationPack> {
 	app.translation
-		.get(&from, |got, total| {
+		.get(&from, &to, |got, total| {
 			let _ = progress.send(TranslationProgress { got, total });
 		})
 		.await
@@ -48,7 +49,7 @@ pub async fn translation_pack(
 		})
 }
 
-/// One file of a fetched language, as bytes.
+/// One file of a fetched pair, as bytes.
 #[tauri::command]
 pub async fn translation_file(app: State<'_, App>, id: String) -> Result<Response> {
 	let path = app

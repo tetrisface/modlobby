@@ -1,17 +1,26 @@
 /**
- * Which language a chat line is in, when it is plainly not English.
+ * Which language a chat line is in, when that is plain.
  *
- * A wrong guess costs more than a missed one: an offer on an English line
- * would sit beside every "gg" in the log. So a line written in Han, kana or
- * Hangul is told by its script, and any other line only when the detector
- * calls its own answer reliable. "lol", "t2 con plz" and `!cv start` are
- * offered nothing.
+ * A wrong guess costs more than a missed one: an offer on a line in the
+ * reader's own language would sit beside every "gg" in the log. So a line
+ * written in Han, kana or Hangul is told by its script, and any other line
+ * only when the detector calls its own answer reliable -- or when the
+ * language its speaker writes in scores about as well as the detector's
+ * guess, which is how "but" and "in tech" are told at all. "lol", "XD" and
+ * `!cv start` are offered nothing.
  */
 
 /** The detector this takes, so a test can hand it the same one. */
 export type Detector = {
-	detect(text: string): { language: string; isReliable(): boolean }
+	detect(text: string): {
+		language: string
+		isReliable(): boolean
+		getScores(): Record<string, number>
+	}
 }
+
+/** A line's language, and whether the line alone shows it. */
+export type Detected = { code: string; sure: boolean }
 
 const KANA = /[぀-ヿ]/
 const HANGUL = /[가-힯ᄀ-ᇿ]/
@@ -28,23 +37,47 @@ const SIMPLIFIED =
 
 /** Where the detector's code and the model registry's differ. */
 const REGISTRY: Record<string, string> = { no: 'nb' }
+const DETECTOR = Object.fromEntries(
+	Object.entries(REGISTRY).map(([detector, registry]) => [registry, detector]),
+)
 
-/** The model registry's code for `text`'s language, or null for English or a guess. */
+/**
+ * How far below the detector's guess the speaker's language may score and
+ * still be taken. Measured on chat: English trails Dutch by 0.001 on "in
+ * tech", Polish by 0.021 on "go eco", Portuguese by 0.040 on "no"; on ":D"
+ * it trails Lithuanian by 0.079.
+ */
+const ABOUT_AS_LIKELY = 0.05
+
+/**
+ * `text`'s language by the model registry's code, or null for a guess.
+ * `usual` is the language its speaker, or else the room, was last plainly
+ * heard in.
+ */
 export function detectLanguage(
 	text: string,
 	detector: Detector,
-): string | null {
+	usual: string | null = null,
+): Detected | null {
 	const said = text.trim()
 	// A host command reads as a word or two of something.
 	if (said.startsWith('!') || said.startsWith('$')) return null
-	if (KANA.test(said)) return 'ja'
-	if (HANGUL.test(said)) return 'ko'
+	if (KANA.test(said)) return { code: 'ja', sure: true }
+	if (HANGUL.test(said)) return { code: 'ko', sure: true }
 	const han = said.match(HAN) ?? []
-	if (han.length >= 2) return chinese(han)
+	if (han.length >= 2) return { code: chinese(han), sure: true }
+
 	const found = detector.detect(said)
-	if (!found.isReliable() || !found.language || found.language === 'en')
-		return null
-	return REGISTRY[found.language] ?? found.language
+	const guess = found.language
+		? (REGISTRY[found.language] ?? found.language)
+		: null
+	const sure = guess !== null && found.isReliable()
+	const scores = found.getScores()
+	const top = Math.max(0, ...Object.values(scores))
+	const own = usual === null ? undefined : scores[DETECTOR[usual] ?? usual]
+	if (own !== undefined && top - own <= ABOUT_AS_LIKELY)
+		return { code: usual!, sure: sure && guess === usual }
+	return sure ? { code: guess, sure } : null
 }
 
 /** Traditional when its own forms outnumber the Simplified ones, which most chat is. */

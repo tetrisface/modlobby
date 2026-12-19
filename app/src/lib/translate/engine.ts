@@ -6,14 +6,15 @@ import type { Reply, Request } from './worker'
 /** What chat lines are translated with: the worker below, or a test's own. */
 export type Translator = {
 	/**
-	 * Readies `from`, fetching it first when it is not here yet; `progress`
-	 * hears the bytes still to fetch.
+	 * Readies `from` into `to`, fetching it first when it is not here yet;
+	 * `progress` hears the bytes still to fetch.
 	 */
 	prepare(
 		from: string,
+		to: string,
 		progress: (got: number, total: number) => void,
 	): Promise<void>
-	translate(from: string, text: string): Promise<string>
+	translate(from: string, to: string, text: string): Promise<string>
 }
 
 /**
@@ -80,11 +81,12 @@ export function workerTranslator(): Translator {
 	}
 
 	return {
-		async prepare(from, progress) {
-			if (loaded.has(from)) return
+		async prepare(from, to, progress) {
+			const pair = `${from} ${to}`
+			if (loaded.has(pair)) return
 			const channel = new Channel<TranslationProgress>()
 			channel.onmessage = ({ got, total }) => progress(got, total)
-			const pack = await api.translationPack(from, channel)
+			const pack = await api.translationPack(from, to, channel)
 			const engine = worker ? null : await api.translationFile(pack.engine)
 			const files: Record<string, { name: string; bytes: ArrayBuffer }> = {}
 			for (const [kind, file] of Object.entries(pack.files))
@@ -96,9 +98,9 @@ export function workerTranslator(): Translator {
 				...(engine ? [engine] : []),
 				...Object.values(files).map((file) => file.bytes),
 			]
-			await ask({ kind: 'load', from, engine, files }, transfer)
-			loaded.add(from)
+			await ask({ kind: 'load', from, to, engine, files }, transfer)
+			loaded.add(pair)
 		},
-		translate: (from, text) => ask({ kind: 'translate', from, text }),
+		translate: (from, to, text) => ask({ kind: 'translate', from, to, text }),
 	}
 }

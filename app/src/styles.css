@@ -650,6 +650,15 @@ textarea {
 	gap: 0.5rem;
 }
 
+/* A setting's name and what it holds -- chips, or a control of its own --
+   wrapping as the list grows. */
+.settings div.row {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 0.5rem;
+}
+
 /* A column rather than a grid with named rows: the rejoin bar between the
    toolbar and the list is conditional, and a fixed `grid-template-rows` hands
    its `1fr` to whichever child happens to be second — which was the bar,

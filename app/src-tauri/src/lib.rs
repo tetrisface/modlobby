@@ -713,7 +713,7 @@ pub fn run() {
 			boxes::encode_boxes,
 			boxes::describe_map_option,
 			engine::download_engine,
-			translation::translation_languages,
+			translation::translation_models,
 			translation::translation_pack,
 			translation::translation_file,
 			lan::lan_host,

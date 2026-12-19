@@ -1,10 +1,10 @@
 #!/usr/bin/env bun
 /**
  * Writes `crates/content/src/translation/models.json`: the Bergamot engine and
- * the newest desktop model of every language Mozilla translates into English,
- * pinned by SHA-256. The app downloads only what this file names and checks
- * every byte against it, so a model changes with a release of ours, never
- * under one.
+ * the newest desktop model of every language pair Mozilla translates, into
+ * English and out of it, pinned by SHA-256. The app downloads only what this
+ * file names and checks every byte against it, so a model changes with a
+ * release of ours, never under one.
  *
  * Read from Firefox's model registry (Remote Settings), which is where
  * Firefox gets the same files. Run it from anywhere:
@@ -60,28 +60,34 @@ const wasm = (await records('translations-wasm-v2')).filter(
 )
 const engine = wasm.reduce((a, b) => (newer(b.version, a.version) ? b : a))
 
-const byLanguage = new Map<string, Record[]>()
+/** By the language translated from, then into. */
+const byPair = new Map<string, Map<string, Record[]>>()
 for (const record of await records('translations-models-v2')) {
-	if (record.targetLanguage !== 'en' || !DESKTOP.has(record.filter_expression))
-		continue
-	const from = record.sourceLanguage!
-	const held = byLanguage.get(from)
-	if (!held || newer(record.version, held[0]!.version))
-		byLanguage.set(from, [record])
+	if (!DESKTOP.has(record.filter_expression)) continue
+	const [from, to] = [record.sourceLanguage!, record.targetLanguage!]
+	const into = byPair.get(from) ?? new Map<string, Record[]>()
+	byPair.set(from, into)
+	const held = into.get(to)
+	if (!held || newer(record.version, held[0]!.version)) into.set(to, [record])
 	else if (held[0]!.version === record.version) held.push(record)
 }
 
-const languages = Object.fromEntries(
-	[...byLanguage]
-		.sort(([a], [b]) => a.localeCompare(b))
-		.map(([from, files]) => [
-			from,
-			Object.fromEntries(
-				files
-					.sort((a, b) => a.fileType!.localeCompare(b.fileType!))
-					.map((record) => [record.fileType, file(record)]),
-			),
-		]),
+const sorted = <T>(map: Map<string, T>) =>
+	[...map].sort(([a], [b]) => a.localeCompare(b))
+const models = Object.fromEntries(
+	sorted(byPair).map(([from, into]) => [
+		from,
+		Object.fromEntries(
+			sorted(into).map(([to, files]) => [
+				to,
+				Object.fromEntries(
+					files
+						.sort((a, b) => a.fileType!.localeCompare(b.fileType!))
+						.map((record) => [record.fileType, file(record)]),
+				),
+			]),
+		),
+	]),
 )
 
 const out = join(
@@ -90,6 +96,7 @@ const out = join(
 )
 writeFileSync(
 	out,
-	`${JSON.stringify({ engine: { version: engine.version, ...file(engine) }, languages }, null, '\t')}\n`,
+	`${JSON.stringify({ engine: { version: engine.version, ...file(engine) }, models }, null, '\t')}\n`,
 )
-console.log(`${Object.keys(languages).length} languages, engine ${engine.version}`)
+const pairs = [...byPair.values()].reduce((sum, into) => sum + into.size, 0)
+console.log(`${pairs} language pairs, engine ${engine.version}`)

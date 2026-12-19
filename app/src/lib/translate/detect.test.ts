@@ -2,9 +2,10 @@ import { eld } from 'eld/extrasmall'
 import { expect, test } from 'vitest'
 import { detectLanguage } from './detect'
 
-const detect = (text: string) => detectLanguage(text, eld)
+const detect = (text: string, usual: string | null = null) =>
+	detectLanguage(text, eld, usual)?.code ?? null
 
-test('English and chat noise are offered nothing', () => {
+test('chat noise is named nothing, and an English sentence English', () => {
 	for (const line of [
 		'gg wp',
 		'lol',
@@ -13,10 +14,13 @@ test('English and chat noise are offered nothing', () => {
 		't2 con plz',
 		'!cv start',
 		'$joinq',
+	])
+		expect(detect(line), line).toBeNull()
+	for (const line of [
 		'can we balance teams please',
 		'i need more metal on the left',
 	])
-		expect(detect(line), line).toBeNull()
+		expect(detect(line), line).toBe('en')
 })
 
 test('a sentence in another language is named by the model registry code', () => {
@@ -32,4 +36,14 @@ test('Chinese goes to the model for its script, and kana makes it Japanese', () 
 	expect(detect('這個地圖太大了，我們再來一局嗎')).toBe('zh-Hant')
 	expect(detect('この地図は大きすぎる')).toBe('ja')
 	expect(detect('안녕하세요')).toBe('ko')
+})
+
+test("a line too short to tell alone is read in its speaker's language, when that scores about as well", () => {
+	expect(detect('in tech')).toBeNull()
+	expect(detect('in tech', 'en')).toBe('en')
+	expect(detect('and me', 'en')).toBe('en')
+	for (const noise of ['XD', 'lol', 'gg wp', ':D'])
+		expect(detect(noise, 'en'), noise).toBeNull()
+	// A line plainly in another language stays in it.
+	expect(detect('Ich brauche Hilfe auf der linken Seite', 'en')).toBe('de')
 })

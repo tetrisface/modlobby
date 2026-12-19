@@ -23,8 +23,19 @@ export type Chat = {
 	 */
 	muted: Array<string>
 	/**
-	 * Languages whose lines arrive translated into English, by the model
-	 * registry's code (`de`, `zh-Hans`).
+	 * Whether chat is translated at all. Off, no line is read for its
+	 * language and nothing is fetched.
+	 */
+	translate: boolean
+	/**
+	 * The language chat is translated into, by the model registry's code
+	 * (`en`, `sv`). A line in a language with no model straight into it goes
+	 * through English, as Firefox does.
+	 */
+	translateInto: string
+	/**
+	 * Languages whose lines arrive translated, by the model registry's code
+	 * (`de`, `zh-Hans`).
 	 */
 	alwaysTranslate: Array<string>
 	/**

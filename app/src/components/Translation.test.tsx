@@ -34,14 +34,18 @@ const withChat = (chat: Partial<Settings['chat']>): Settings => {
 beforeEach(() => {
 	setTranslator({
 		prepare: async () => {},
-		translate: async (from, text) => `[${from}] ${text}`,
+		translate: async (from, to, text) => `[${from}>${to}] ${text}`,
 	})
 	vi.mocked(invoke).mockImplementation(async (command, args) => {
-		if (command === 'translation_languages')
-			return [
-				{ code: 'zh-Hans', size: 47_597_117 },
-				{ code: 'ru', size: 24_142_431 },
-			]
+		if (command === 'translation_models')
+			return {
+				engine: 1_200_000,
+				pairs: [
+					{ from: 'zh-Hans', to: 'en', size: 47_597_117 },
+					{ from: 'ru', to: 'en', size: 24_142_431 },
+					{ from: 'en', to: 'sv', size: 14_340_000 },
+				],
+			}
 		if (command === 'update_settings')
 			return (args as { settings: Settings }).settings
 		throw new Error(`unexpected ${command}`)
@@ -61,9 +65,18 @@ test('a click on the offer puts the translation in its place', async () => {
 
 	fireEvent.click(await view.findByText('Translate?'))
 
-	await view.findByText('[zh-Hans] 你们打得不错')
+	await view.findByText('[zh-Hans>en] 你们打得不错')
 	expect(view.queryByText('Translate?')).toBeNull()
 	view.getByText(`${CHINESE} ▾`)
+})
+
+test("game chat a host relays is translated without the player's name", async () => {
+	const line = { ...said('<muddy> кто хочет играть'), from: 'Host[EU6][004]' }
+	const view = render(() => <Translation line={line} />)
+
+	fireEvent.click(await view.findByText('Translate?'))
+
+	await view.findByText('[ru>en] кто хочет играть')
 })
 
 test('a language set to always translate needs no click, and one never offered shows nothing', async () => {
@@ -75,7 +88,7 @@ test('a language set to always translate needs no click, and one never offered s
 	]
 	setSettingsSignal(withChat({ alwaysTranslate: ['zh-Hans'] }))
 	const always = render(() => <Translation line={again} />)
-	await always.findByText('[zh-Hans] 再来一局吗')
+	await always.findByText('[zh-Hans>en] 再来一局吗')
 	cleanup()
 
 	setSettingsSignal(withChat({ neverTranslate: ['zh-Hans'] }))
@@ -109,5 +122,59 @@ test("the tag's menu sets the language to always translate, and the line on scre
 			}),
 		}),
 	)
-	await view.findByText('[zh-Hans] 有没有人会说中文')
+	await view.findByText('[zh-Hans>en] 有没有人会说中文')
+})
+
+test('lines go into the language set, through English where no model goes straight', async () => {
+	const [english, russian, japanese] = [
+		said('can we balance teams please'),
+		said('кто хочет играть'),
+		said('この地図は大きすぎる'),
+	]
+	setSettingsSignal(
+		withChat({ translateInto: 'sv', alwaysTranslate: ['en', 'ru', 'ja'] }),
+	)
+	const view = render(() => (
+		<>
+			<Translation line={english} />
+			<Translation line={russian} />
+			<Translation line={japanese} />
+		</>
+	))
+
+	await view.findByText('[en>sv] can we balance teams please')
+	await view.findByText('[en>sv] [ru>en] кто хочет играть')
+	// No model into English or Swedish in this registry.
+	expect(view.queryByText(`${languageName('ja')} ▾`)).toBeNull()
+})
+
+test('a short line is read in the language its speaker was last plainly heard in', async () => {
+	const [plain, short] = [
+		{ ...said('can we balance teams please'), from: 'muddy' },
+		{ ...said('in tech'), from: 'muddy' },
+	]
+	setSettingsSignal(withChat({ translateInto: 'sv', alwaysTranslate: ['en'] }))
+	const view = render(() => (
+		<>
+			<Translation line={plain} />
+			<Translation line={short} />
+		</>
+	))
+
+	await view.findByText('[en>sv] in tech')
+})
+
+test('with translating off, no line offers or arrives translated, and turning it on brings them', async () => {
+	const line = said('有没有人在线')
+	const set = (translate: boolean) =>
+		setSettingsSignal(withChat({ translate, alwaysTranslate: ['zh-Hans'] }))
+	set(false)
+	const view = render(() => <Translation line={line} />)
+	expect(view.queryByText(`${CHINESE} ▾`)).toBeNull()
+
+	set(true)
+	await view.findByText('[zh-Hans>en] 有没有人在线')
+
+	set(false)
+	expect(view.queryByText('[zh-Hans>en] 有没有人在线')).toBeNull()
 })
