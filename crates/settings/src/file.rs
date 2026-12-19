@@ -224,8 +224,67 @@ fn recover(dir: &Path, invalid: &Error) -> Result<(Settings, String), Error> {
 fn as_read(text: &str) -> Value {
 	parse_to_serde_value::<Value>(text, &ParseOptions::default())
 		.ok()
-		.and_then(|value| serde_json::from_value::<Settings>(value).ok())
+		.and_then(|mut value| {
+			per_repository(&mut value);
+			serde_json::from_value::<Settings>(value).ok()
+		})
 		.map_or(Value::Null, |settings| to_value(&settings))
+}
+
+/// How the file writes a repository that asks at each new commit: as a
+/// commit. A build from before per-repository trust reads an entry without
+/// a commit as any commit of the repository, and this one as a commit no
+/// lobby can pin, so it trusts none and asks.
+const NO_COMMIT: &str = "none";
+
+/// A file from before trust was set per repository had one switch for every
+/// repository at once, `mods.perCommit`. Each repository it lists without a
+/// choice of its own takes that switch's, and so do the repositories still
+/// to come. Only in memory, and the same on every read: nothing writes or
+/// removes the old key, so a file says what it said.
+///
+/// A [`NO_COMMIT`] entry reads as its repository, asked at each commit. A
+/// build from before that allowed the repository whole after it is heeded,
+/// as the runtime heeds it.
+fn per_repository(value: &mut Value) {
+	let Some(mods) = value.get_mut("mods").and_then(Value::as_object_mut) else {
+		return;
+	};
+	let before = mods
+		.get("perCommit")
+		.and_then(Value::as_bool)
+		.unwrap_or(false);
+	mods.entry("newPerCommit").or_insert(Value::Bool(before));
+	let Some(trusted) = mods.get_mut("trusted").and_then(Value::as_array_mut) else {
+		return;
+	};
+	for entry in trusted.iter_mut().filter_map(Value::as_object_mut) {
+		if entry.get("commit").and_then(Value::as_str) == Some(NO_COMMIT) {
+			entry.remove("commit");
+			entry.insert("perCommit".into(), Value::Bool(true));
+		}
+		if entry.get("commit").is_none_or(Value::is_null) {
+			entry.entry("perCommit").or_insert(Value::Bool(before));
+		}
+	}
+	let whole = |entry: &Value, per_commit: bool| {
+		entry.get("commit").is_none_or(Value::is_null)
+			&& entry.get("perCommit").and_then(Value::as_bool) == Some(per_commit)
+	};
+	let repo = |entry: &Value| {
+		entry
+			.get("repo")
+			.and_then(Value::as_str)
+			.map(str::to_ascii_lowercase)
+	};
+	let any_commit: Vec<String> = trusted
+		.iter()
+		.filter(|entry| whole(entry, false))
+		.filter_map(repo)
+		.collect();
+	trusted.retain(|entry| {
+		!(whole(entry, true) && repo(entry).is_some_and(|repo| any_commit.contains(&repo)))
+	});
 }
 
 /// A file from before there was a server list is read as the list it
@@ -236,8 +295,9 @@ fn parse(path: &Path, text: &str) -> Result<Settings, Error> {
 		path: path.to_path_buf(),
 		message,
 	};
-	let value: Value = parse_to_serde_value(text, &ParseOptions::default())
+	let mut value: Value = parse_to_serde_value(text, &ParseOptions::default())
 		.map_err(|err| invalid(err.to_string()))?;
+	per_repository(&mut value);
 	let listed = value.get("servers").is_some();
 	let mut settings: Settings =
 		serde_json::from_value(value).map_err(|err| invalid(err.to_string()))?;
@@ -345,8 +405,21 @@ fn input_value(value: &Value) -> CstInputValue {
 	}
 }
 
+/// The settings as the file holds them: a repository that asks at each new
+/// commit as [`NO_COMMIT`].
 fn to_value(settings: &Settings) -> Value {
-	serde_json::to_value(settings).expect("settings serialise")
+	let mut value = serde_json::to_value(settings).expect("settings serialise");
+	if let Some(trusted) = value
+		.pointer_mut("/mods/trusted")
+		.and_then(Value::as_array_mut)
+	{
+		for entry in trusted.iter_mut().filter_map(Value::as_object_mut) {
+			if entry.get("perCommit") == Some(&Value::Bool(true)) && !entry.contains_key("commit") {
+				entry.insert("commit".into(), NO_COMMIT.into());
+			}
+		}
+	}
+	value
 }
 
 fn hash(text: &str) -> u64 {
@@ -475,6 +548,82 @@ mod tests {
 		let reread = load(&store.path()).unwrap();
 		assert_eq!(reread.servers[0].name, "Main");
 		assert_eq!(reread.servers[0].username, "tetrisface");
+	}
+
+	/// A file from before trust was set per repository, its one switch on.
+	const ONE_SWITCH_ON: &str = r#"{ "mods": { "perCommit": true, "trusted": [
+		{ "repo": "dev/sphere", "sandboxed": true, "since": "2026-10-22T10:00:00Z" },
+		{ "repo": "dev/tiny", "commit": "9108a17078f79d09925edc305ec83bc06c3a7cb3", "sandboxed": true, "since": "2026-10-22T10:00:00Z" }
+	] } }"#;
+
+	/// The switch said every repository asks at each new commit. Each keeps
+	/// saying so, read after read, whatever is written beside it: the new
+	/// default too, which is written without the repositories' own choices.
+	#[test]
+	fn a_file_with_the_one_switch_on_keeps_every_repository_per_commit() {
+		let dir = tempfile::tempdir().unwrap();
+		let store = Store::open(dir.path()).unwrap();
+		std::fs::write(store.path(), ONE_SWITCH_ON).unwrap();
+		let read = store.reload().unwrap().unwrap();
+		assert!(read.mods.new_per_commit);
+		assert!(read.mods.trusted[0].per_commit);
+		assert!(
+			!read.mods.trusted[1].per_commit,
+			"a commit is no repository"
+		);
+
+		store.update(|s| s.mods.new_per_commit = false).unwrap();
+		let reread = load(&store.path()).unwrap();
+		assert!(!reread.mods.new_per_commit);
+		assert!(
+			reread.mods.trusted[0].per_commit,
+			"the repository kept its own"
+		);
+
+		store
+			.update(|s| s.mods.trusted[0].per_commit = false)
+			.unwrap();
+		assert!(!load(&store.path()).unwrap().mods.trusted[0].per_commit);
+	}
+
+	/// A build from before reads an entry without a commit as any commit of
+	/// the repository. A repository that asks at each commit is therefore
+	/// written with a commit no lobby pins, and reads back as the repository.
+	/// Such a build may then allow the repository whole: that stands.
+	#[test]
+	fn a_repository_asked_at_each_commit_is_no_whole_repository_to_a_build_from_before() {
+		let dir = tempfile::tempdir().unwrap();
+		let store = Store::open(dir.path()).unwrap();
+		store
+			.update(|s| {
+				s.mods.trusted = vec![crate::model::Trusted {
+					repo: "dev/sphere".into(),
+					commit: None,
+					per_commit: true,
+					allowed_at: None,
+					sandboxed: true,
+					since: "2026-12-19T10:00:00Z".into(),
+				}]
+			})
+			.unwrap();
+		let text = std::fs::read_to_string(store.path()).unwrap();
+		let mut file: Value = parse_to_serde_value(&text, &ParseOptions::default()).unwrap();
+		assert_eq!(file["mods"]["trusted"][0]["commit"], NO_COMMIT);
+		let read = load(&store.path()).unwrap();
+		assert_eq!(read.mods.trusted[0].commit, None);
+		assert!(read.mods.trusted[0].per_commit);
+
+		// What such a build adds when its lobby allows the repository whole.
+		file["mods"]["trusted"]
+			.as_array_mut()
+			.unwrap()
+			.push(serde_json::json!({
+				"repo": "Dev/Sphere", "sandboxed": true, "since": "2026-12-20T10:00:00Z"
+			}));
+		std::fs::write(store.path(), file.to_string()).unwrap();
+		let read = load(&store.path()).unwrap();
+		assert_eq!(read.mods.trusted.len(), 1, "{:?}", read.mods.trusted);
+		assert!(!read.mods.trusted[0].per_commit);
 	}
 
 	#[test]

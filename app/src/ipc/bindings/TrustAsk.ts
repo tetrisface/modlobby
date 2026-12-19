@@ -4,4 +4,4 @@
  * What the Mods tab's consent card asks to be allowed: a repository, at
  * the commit the lobby loads it at.
  */
-export type TrustAsk = { repo: string; commit: string | null }
+export type TrustAsk = { repo: string; commit: string }

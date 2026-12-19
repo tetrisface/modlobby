@@ -8255,9 +8255,9 @@ mod tests {
 			trusted: vec![crate::trust::Trusted {
 				repo: "dev/sphere".into(),
 				commit: None,
+				per_commit: false,
 				sandboxed,
 			}],
-			per_commit: false,
 			..Default::default()
 		}
 	}

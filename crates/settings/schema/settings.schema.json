@@ -67,8 +67,8 @@
     "mods": {
       "$ref": "#/$defs/Mods",
       "default": {
+        "newPerCommit": false,
         "openGames": [],
-        "perCommit": false,
         "sandboxBar": false,
         "trusted": []
       }
@@ -539,6 +539,11 @@
       "description": "Mods: whose code you have agreed to run. A lobby's mods are fetched,\nbuilt and run only once their repositories are listed here; the Mods tab\nasks for the rest.",
       "type": "object",
       "properties": {
+        "newPerCommit": {
+          "description": "Whether a repository allowed from now on asks again at each new\ncommit. The repositories already listed keep their own choice.",
+          "type": "boolean",
+          "default": false
+        },
         "openGames": {
           "description": "Games other than BAR that run outside the sandbox, with your own\nrights: for a game the sandbox refuses or breaks.",
           "type": "array",
@@ -546,11 +551,6 @@
           "items": {
             "$ref": "#/$defs/OpenGame"
           }
-        },
-        "perCommit": {
-          "description": "Whether trust is given per commit: a repository you allowed asks\nagain at each new commit. Off, any commit on its default branch.",
-          "type": "boolean",
-          "default": false
         },
         "sandboxBar": {
           "description": "Whether BAR runs in the sandbox too. It keeps its settings, replays\nand widgets where they are either way.",
@@ -831,12 +831,24 @@
       "description": "One repository you allow, or one commit of it. Every field is required:\nan entry that does not say whether it is sandboxed is dropped, never\nread as off.",
       "type": "object",
       "properties": {
-        "commit": {
-          "description": "A whole commit hash: this commit and no other. `None`: any commit\non the repository's default branch.",
+        "allowedAt": {
+          "description": "For the repository: the commit its lobby ran when it was allowed\nthere. Shown, never trusted.",
           "type": [
             "string",
             "null"
           ]
+        },
+        "commit": {
+          "description": "A whole commit hash: this commit and no other. `None`: the\nrepository, any commit on its default branch or on the branch a\nlobby's host names. The file writes a repository that asks at each\ncommit as `\"none\"`, which a build from before reads as a commit no\nlobby pins, not as every commit.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "perCommit": {
+          "description": "For the repository: whether it asks again at each new commit, which\nleaves this entry trusting no commit on its own. The commits allowed\none at a time are entries of their own. Always written, so a file\nfrom before is told apart by its absence.",
+          "type": "boolean",
+          "default": false
         },
         "repo": {
           "description": "`owner/repo` on GitHub.",

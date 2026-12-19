@@ -13,10 +13,10 @@ export type Mods = {
 	 */
 	trusted: Array<Trusted>
 	/**
-	 * Whether trust is given per commit: a repository you allowed asks
-	 * again at each new commit. Off, any commit on its default branch.
+	 * Whether a repository allowed from now on asks again at each new
+	 * commit. The repositories already listed keep their own choice.
 	 */
-	perCommit: boolean
+	newPerCommit: boolean
 	/**
 	 * Whether BAR runs in the sandbox too. It keeps its settings, replays
 	 * and widgets where they are either way.

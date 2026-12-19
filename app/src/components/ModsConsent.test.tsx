@@ -127,7 +127,7 @@ test('shows one row per mod that asks, with why, and nothing when none does', ()
 
 test('Allow sends the repository asks to trustMods and applies the settings it returns', async () => {
 	const written = {
-		mods: { trusted: [{ repo: 'dev/sphere' }], perCommit: false },
+		mods: { trusted: [{ repo: 'dev/sphere' }], newPerCommit: false },
 	} as unknown as Settings
 	vi.mocked(invoke).mockResolvedValue(written as never)
 	const { button } = card([sphere, tiny])

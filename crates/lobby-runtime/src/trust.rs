@@ -12,8 +12,6 @@ use lobby_core::Mutator;
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Trust {
 	pub trusted: Vec<Trusted>,
-	/// Whether a repository's trust covers one commit at a time.
-	pub per_commit: bool,
 	/// Whether BAR runs in the sandbox too.
 	pub sandbox_bar: bool,
 	/// Games other than BAR the player runs outside the sandbox, by key.
@@ -25,8 +23,12 @@ pub struct Trust {
 pub struct Trusted {
 	/// `owner/repo` on GitHub.
 	pub repo: String,
-	/// This commit and no other; `None` for any commit on the default branch.
+	/// This commit and no other; `None` for the repository, any commit on
+	/// the branch its check names.
 	pub commit: Option<String>,
+	/// For the repository: whether it asks at each new commit, which leaves
+	/// the entry trusting none on its own.
+	pub per_commit: bool,
 	/// Whether its games run inside the sandbox.
 	pub sandboxed: bool,
 }
@@ -103,7 +105,8 @@ pub fn standing(
 				};
 			}
 			Some(_) => {}
-			None => by_repo = Some(entry),
+			None if !entry.per_commit => by_repo = Some(entry),
+			None => {}
 		}
 	}
 	match reach {
@@ -118,14 +121,11 @@ pub fn standing(
 		}
 		Some(Reach::OnBranch(_)) | None => {}
 	}
-	// A repository known only by other commits of it asks for this one,
-	// whether or not trust is per commit: that is what its entries say.
+	// A repository allowed a commit at a time, or known only by other
+	// commits of it, asks for this one.
 	let Some(entry) = by_repo else {
 		return Standing::Asks(if seen_repo { Why::Commit } else { Why::Repo });
 	};
-	if trust.per_commit {
-		return Standing::Asks(Why::Commit);
-	}
 	if reach.is_none() {
 		return Standing::Checking;
 	}
@@ -188,9 +188,9 @@ mod tests {
 			trusted: vec![Trusted {
 				repo: repo.into(),
 				commit: commit.map(str::to_owned),
+				per_commit,
 				sandboxed,
 			}],
-			per_commit,
 			..Default::default()
 		}
 	}
@@ -231,6 +231,18 @@ mod tests {
 		assert_eq!(
 			standing(&by_repo, &mutator, Some(&on_main()), None),
 			Standing::Asks(Why::Commit)
+		);
+		let mut beside = by_repo.clone();
+		beside.trusted.push(Trusted {
+			repo: "dev/tiny".into(),
+			commit: None,
+			per_commit: false,
+			sandboxed: true,
+		});
+		assert_eq!(
+			standing(&beside, &pinned("dev/tiny", SHA), Some(&on_main()), None),
+			Standing::Trusted { sandboxed: true },
+			"per commit is one repository's choice"
 		);
 		let this_one = trusting("dev/sphere", Some(SHA), true, true);
 		assert_eq!(

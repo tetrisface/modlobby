@@ -5977,9 +5977,7 @@ input[type='checkbox'].v-edit {
 	white-space: nowrap;
 }
 
-/* Settings > Mods: one allowed repository a row, its warning under it;
-   a game run outside the sandbox the same. */
-.mod-trust,
+/* Settings > Mods: a game run outside the sandbox, a row each. */
 .open-game {
 	display: flex;
 	flex-wrap: wrap;
@@ -5987,20 +5985,69 @@ input[type='checkbox'].v-edit {
 	gap: 0.375rem 1rem;
 }
 
-.mod-trust-repo {
+/* Settings > Mods: one grid, each repository's lines subgrids of it, so the
+   choices stand in columns however long the names run. */
+.mod-trust-table {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) auto auto auto;
+	gap: 0.875rem 0.75rem;
+}
+
+.set-row.mod-trust {
+	display: grid;
+	grid-column: 1 / -1;
+	grid-template-columns: subgrid;
+	row-gap: 0.375rem;
+}
+
+.set-row.mod-trust[hidden] {
+	display: none;
+}
+
+.mod-trust > p,
+.mod-trust-line {
+	grid-column: 1 / -1;
+}
+
+.mod-trust-line {
+	display: grid;
+	grid-template-columns: subgrid;
+	align-items: center;
+}
+
+.mod-trust-name {
+	grid-column: 1;
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+
+.mod-trust-commits {
+	grid-column: 2;
+}
+
+.mod-trust-sandbox {
+	grid-column: 3;
+}
+
+.mod-trust-action {
+	grid-column: 4;
+	justify-self: end;
+}
+
+/* A commit allowed one at a time sits under its repository. */
+.mod-trust-commit .mod-trust-name {
+	padding-left: 1rem;
+}
+
+.mod-trust-repo,
+.mod-trust-hash {
 	font-family: var(--mono);
 }
 
 .mod-trust-warning {
-	flex-basis: 100%;
 	margin: 0;
 	font-size: 0.8rem;
 	color: var(--warn);
-}
-
-.mods-trust-add {
-	display: flex;
-	gap: 0.5rem;
 }
 
 /* Settings > Modded games: one set of mods, its changes, and the way out. */

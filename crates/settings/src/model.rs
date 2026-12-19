@@ -124,9 +124,9 @@ pub struct Mods {
 	/// Repositories, or single commits of them, whose mods may run.
 	#[serde(deserialize_with = "lenient_list")]
 	pub trusted: Vec<Trusted>,
-	/// Whether trust is given per commit: a repository you allowed asks
-	/// again at each new commit. Off, any commit on its default branch.
-	pub per_commit: bool,
+	/// Whether a repository allowed from now on asks again at each new
+	/// commit. The repositories already listed keep their own choice.
+	pub new_per_commit: bool,
 	/// Whether BAR runs in the sandbox too. It keeps its settings, replays
 	/// and widgets where they are either way.
 	pub sandbox_bar: bool,
@@ -160,10 +160,23 @@ pub struct OpenGame {
 pub struct Trusted {
 	/// `owner/repo` on GitHub.
 	pub repo: String,
-	/// A whole commit hash: this commit and no other. `None`: any commit
-	/// on the repository's default branch.
+	/// A whole commit hash: this commit and no other. `None`: the
+	/// repository, any commit on its default branch or on the branch a
+	/// lobby's host names. The file writes a repository that asks at each
+	/// commit as `"none"`, which a build from before reads as a commit no
+	/// lobby pins, not as every commit.
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub commit: Option<String>,
+	/// For the repository: whether it asks again at each new commit, which
+	/// leaves this entry trusting no commit on its own. The commits allowed
+	/// one at a time are entries of their own. Always written, so a file
+	/// from before is told apart by its absence.
+	#[serde(default)]
+	pub per_commit: bool,
+	/// For the repository: the commit its lobby ran when it was allowed
+	/// there. Shown, never trusted.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub allowed_at: Option<String>,
 	/// Whether its games run inside the sandbox. Off runs mod code with
 	/// your own rights: only for mods you have read.
 	pub sandboxed: bool,
@@ -1236,7 +1249,7 @@ mod tests {
 	fn a_file_from_before_mods_has_no_trust_and_asks_per_repository() {
 		let settings: Settings = serde_json::from_str("{}").unwrap();
 		assert_eq!(settings.mods, Mods::default());
-		assert!(!settings.mods.per_commit);
+		assert!(!settings.mods.new_per_commit);
 		assert!(settings.mods.trusted.is_empty());
 	}
 
@@ -1280,11 +1293,14 @@ mod tests {
 		let entry = Trusted {
 			repo: "dev/sphere".into(),
 			commit: None,
+			per_commit: false,
+			allowed_at: None,
 			sandboxed: true,
 			since: "2026-10-22T10:00:00Z".into(),
 		};
 		let text = serde_json::to_string(&entry).unwrap();
-		assert!(!text.contains("commit"), "{text}");
+		assert!(!text.contains("\"commit\""), "{text}");
+		assert!(!text.contains("allowedAt"), "{text}");
 		assert_eq!(serde_json::from_str::<Trusted>(&text).unwrap(), entry);
 	}
 }

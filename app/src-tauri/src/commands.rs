@@ -1452,40 +1452,45 @@ pub async fn update_settings(
 #[ts(export)]
 pub struct TrustAsk {
 	pub repo: String,
-	pub commit: Option<String>,
+	pub commit: String,
 }
 
-/// `trusted` with `asks` allowed: by repository, or by commit when trust is
-/// per commit; `sandboxed` as the card said. An ask an entry already covers
-/// -- the same repository with no commit, or this very commit -- adds
-/// nothing, except that an ask with the player's own rights opens the entry
-/// covering it: the newer word.
+/// `trusted` with `asks` allowed, `sandboxed` as the card said. A listed
+/// repository is asked about as its entries say: one allowed whole covers
+/// the ask already; one allowed a commit at a time, or known only by commits
+/// of it, gains this commit. A repository not listed yet starts as
+/// `new_per_commit` says, and allowed whole it keeps the commit it was
+/// allowed at. An ask an entry already covers adds nothing, except that an
+/// ask with the player's own rights opens the entry covering it: the newer
+/// word.
 pub fn merged(
 	trusted: &[settings::model::Trusted],
 	asks: &[TrustAsk],
-	per_commit: bool,
+	new_per_commit: bool,
 	sandboxed: bool,
 	now: &str,
 ) -> Vec<settings::model::Trusted> {
 	let same = |a: &str, b: &str| a.eq_ignore_ascii_case(b);
 	let mut kept = trusted.to_vec();
 	for ask in asks {
+		let listed = kept.iter().any(|entry| same(&entry.repo, &ask.repo));
 		let covering = kept.iter_mut().find(|entry| {
 			same(&entry.repo, &ask.repo)
-				&& match (&entry.commit, &ask.commit) {
-					// Per commit, a repository-wide entry covers no commit.
-					(None, _) => !per_commit,
-					(Some(held), Some(wanted)) => same(held, wanted),
-					(Some(_), None) => false,
+				&& match &entry.commit {
+					None => !entry.per_commit,
+					Some(held) => same(held, &ask.commit),
 				}
 		});
 		if let Some(entry) = covering {
 			entry.sandboxed &= sandboxed;
 			continue;
 		}
+		let per_commit = listed || new_per_commit;
 		kept.push(settings::model::Trusted {
 			repo: ask.repo.clone(),
-			commit: ask.commit.clone().filter(|_| per_commit),
+			commit: per_commit.then(|| ask.commit.clone()),
+			per_commit: false,
+			allowed_at: (!per_commit).then(|| ask.commit.clone()),
 			sandboxed,
 			since: now.to_owned(),
 		});
@@ -1504,12 +1509,21 @@ pub async fn trust_mods(
 	asks: Vec<TrustAsk>,
 	sandboxed: bool,
 ) -> Result<Settings> {
+	// Held to what a host may announce: a list entry is never wider.
+	if let Some(ask) = asks.iter().find(|ask| {
+		lobby_runtime::GitPin::parse(&format!("github:{}@{}", ask.repo, ask.commit)).is_none()
+	}) {
+		return Err(ApiError::new(
+			"input",
+			format!("not a repository and commit: {}@{}", ask.repo, ask.commit),
+		));
+	}
 	let now = lobby_runtime::player_files::rfc3339(std::time::SystemTime::now());
 	let written = app.settings.update(|current| {
 		current.mods.trusted = merged(
 			&current.mods.trusted,
 			&asks,
-			current.mods.per_commit,
+			current.mods.new_per_commit,
 			sandboxed,
 			&now,
 		);
@@ -2309,72 +2323,90 @@ mod tests {
 		assert_eq!(draft_file(" .lua"), None);
 	}
 
-	/// What the consent card sends becomes trust entries: sandboxed, by
-	/// repository unless trust is per commit, and never one that an entry
-	/// already covers.
+	/// What the consent card sends becomes trust entries: a listed
+	/// repository as its own entries say, whatever the default for new ones;
+	/// a new one as that default says; never one that an entry already
+	/// covers.
 	#[test]
-	fn merging_asks_keeps_a_wider_entry_and_honours_per_commit() {
+	fn merging_asks_follows_each_repositorys_own_choice() {
 		use super::{TrustAsk, merged};
 		use settings::model::Trusted;
 		let sha = "9108a17078f79d09925edc305ec83bc06c3a7cb3";
+		let other = "0000000000000000000000000000000000000000";
 		let now = "2026-10-22T10:00:00Z";
-		let wide = Trusted {
+		let whole = Trusted {
 			repo: "dev/sphere".into(),
 			commit: None,
+			per_commit: false,
+			allowed_at: None,
 			sandboxed: true,
 			since: "2026-10-01T00:00:00Z".into(),
 		};
 		let ask = |repo: &str| TrustAsk {
 			repo: repo.into(),
+			commit: sha.into(),
+		};
+		let this_commit = |repo: &str| Trusted {
+			repo: repo.into(),
 			commit: Some(sha.into()),
+			since: now.into(),
+			..whole.clone()
+		};
+		// Allowed whole covers the ask, even where new ones start per commit.
+		assert_eq!(
+			merged(
+				std::slice::from_ref(&whole),
+				&[ask("dev/sphere")],
+				true,
+				true,
+				now
+			),
+			std::slice::from_ref(&whole)
+		);
+		// Per commit, the repository's entry covers nothing: the ask adds the
+		// commit, or the card's Allow would do nothing at all.
+		let one_at_a_time = Trusted {
+			per_commit: true,
+			..whole.clone()
 		};
 		assert_eq!(
 			merged(
-				std::slice::from_ref(&wide),
+				std::slice::from_ref(&one_at_a_time),
 				&[ask("dev/sphere")],
 				false,
 				true,
 				now
 			),
-			std::slice::from_ref(&wide)
+			[one_at_a_time, this_commit("dev/sphere")]
 		);
-		// Per commit, a repository-wide entry covers nothing: the ask adds
-		// the commit, or the card's Allow would do nothing at all.
+		// Known only by another commit: this one is added alone, and the
+		// default for new repositories never widens it to the whole.
+		let known = Trusted {
+			commit: Some(other.into()),
+			..whole.clone()
+		};
 		assert_eq!(
 			merged(
-				std::slice::from_ref(&wide),
+				std::slice::from_ref(&known),
 				&[ask("dev/sphere")],
-				true,
+				false,
 				true,
 				now
 			),
-			[
-				wide,
-				Trusted {
-					repo: "dev/sphere".into(),
-					commit: Some(sha.into()),
-					sandboxed: true,
-					since: now.into(),
-				}
-			]
+			[known, this_commit("dev/sphere")]
 		);
 		assert_eq!(
 			merged(&[], &[ask("dev/tiny")], false, true, now),
 			[Trusted {
 				repo: "dev/tiny".into(),
-				commit: None,
-				sandboxed: true,
+				allowed_at: Some(sha.into()),
 				since: now.into(),
+				..whole.clone()
 			}]
 		);
 		assert_eq!(
 			merged(&[], &[ask("dev/tiny")], true, true, now),
-			[Trusted {
-				repo: "dev/tiny".into(),
-				commit: Some(sha.into()),
-				sandboxed: true,
-				since: now.into(),
-			}]
+			[this_commit("dev/tiny")]
 		);
 		// The same ask twice adds once.
 		assert_eq!(
@@ -2395,13 +2427,15 @@ mod tests {
 		let sha = "9108a17078f79d09925edc305ec83bc06c3a7cb3";
 		let ask = |repo: &str| TrustAsk {
 			repo: repo.into(),
-			commit: Some(sha.into()),
+			commit: sha.into(),
 		};
 		assert_eq!(
 			merged(&[], &[ask("dev/tiny")], false, false, now),
 			[Trusted {
 				repo: "dev/tiny".into(),
 				commit: None,
+				per_commit: false,
+				allowed_at: Some(sha.into()),
 				sandboxed: false,
 				since: now.into(),
 			}]
@@ -2409,6 +2443,8 @@ mod tests {
 		let boxed = Trusted {
 			repo: "dev/sphere".into(),
 			commit: None,
+			per_commit: false,
+			allowed_at: None,
 			sandboxed: true,
 			since: "2026-10-01T00:00:00Z".into(),
 		};

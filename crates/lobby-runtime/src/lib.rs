@@ -25,6 +25,7 @@ pub use client::{
 /// Re-exported so callers do not need `content` just to confine a runtime.
 pub use content::DataDirs;
 pub use latency::{IcmpEcho, Latency, Unmeasured};
-/// Re-exported so callers do not need `lobby-core` just to name an action.
-pub use lobby_core::{FriendAction, UnknownFriendAction};
+/// Re-exported so callers do not need `lobby-core` just to name an action
+/// or read a pin.
+pub use lobby_core::{FriendAction, GitPin, UnknownFriendAction};
 pub use platform::Hardware;

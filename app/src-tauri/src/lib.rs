@@ -133,10 +133,10 @@ fn trust_of(mods: &settings::model::Mods) -> lobby_runtime::trust::Trust {
 			.map(|entry| lobby_runtime::trust::Trusted {
 				repo: entry.repo.clone(),
 				commit: entry.commit.clone(),
+				per_commit: entry.per_commit,
 				sandboxed: entry.sandboxed,
 			})
 			.collect(),
-		per_commit: mods.per_commit,
 		sandbox_bar: mods.sandbox_bar,
 		open_games: mods
 			.open_games

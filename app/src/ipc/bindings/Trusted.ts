@@ -11,10 +11,25 @@ export type Trusted = {
 	 */
 	repo: string
 	/**
-	 * A whole commit hash: this commit and no other. `None`: any commit
-	 * on the repository's default branch.
+	 * A whole commit hash: this commit and no other. `None`: the
+	 * repository, any commit on its default branch or on the branch a
+	 * lobby's host names. The file writes a repository that asks at each
+	 * commit as `"none"`, which a build from before reads as a commit no
+	 * lobby pins, not as every commit.
 	 */
 	commit?: string | null
+	/**
+	 * For the repository: whether it asks again at each new commit, which
+	 * leaves this entry trusting no commit on its own. The commits allowed
+	 * one at a time are entries of their own. Always written, so a file
+	 * from before is told apart by its absence.
+	 */
+	perCommit: boolean
+	/**
+	 * For the repository: the commit its lobby ran when it was allowed
+	 * there. Shown, never trusted.
+	 */
+	allowedAt?: string | null
 	/**
 	 * Whether its games run inside the sandbox. Off runs mod code with
 	 * your own rights: only for mods you have read.
