@@ -20,6 +20,7 @@ import { api, describeError } from '../ipc/client'
 import { pushNotice } from '../store/chat'
 import { REPO, SUPPORT } from '../lib/links'
 import { createOverview } from '../lib/overview'
+import { languageName } from '../lib/translate/detect'
 import { fingerprint, rebase } from '../lib/rebase'
 import { bounds } from '../lib/scale'
 import { MOD, shortcut } from '../lib/platform'
@@ -862,6 +863,59 @@ export function SettingsView() {
 								/>
 							</label>
 						</Row>
+						<Show when={draft.chat.alwaysTranslate.length > 0}>
+							<Row>
+								<div class='row'>
+									Always translated
+									<For each={draft.chat.alwaysTranslate}>
+										{(code) => (
+											<button
+												type='button'
+												class='chip-choice on'
+												title={`Offer ${languageName(code)} line by line again`}
+												onClick={() =>
+													setDraft('chat', 'alwaysTranslate', (list) =>
+														list.filter((one) => one !== code),
+													)
+												}
+											>
+												{languageName(code)} ✕
+											</button>
+										)}
+									</For>
+								</div>
+								<p class='muted'>
+									Lines in these languages arrive translated into English. The
+									language's tag beside a translated line sets this too.
+								</p>
+							</Row>
+						</Show>
+						<Show when={draft.chat.neverTranslate.length > 0}>
+							<Row>
+								<div class='row'>
+									Never offered
+									<For each={draft.chat.neverTranslate}>
+										{(code) => (
+											<button
+												type='button'
+												class='chip-choice on'
+												title={`Offer to translate ${languageName(code)} again`}
+												onClick={() =>
+													setDraft('chat', 'neverTranslate', (list) =>
+														list.filter((one) => one !== code),
+													)
+												}
+											>
+												{languageName(code)} ✕
+											</button>
+										)}
+									</For>
+								</div>
+								<p class='muted'>
+									Lines in these languages show no Translate? beside them.
+								</p>
+							</Row>
+						</Show>
 					</Section>
 
 					<Section id='about'>
@@ -931,6 +985,8 @@ export function blankSettings(): Settings {
 			filterHostChatter: true,
 			maxLines: 3000,
 			muted: ['main'],
+			alwaysTranslate: [],
+			neverTranslate: [],
 		},
 		overlay: {
 			enabled: true,

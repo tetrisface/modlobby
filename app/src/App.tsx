@@ -19,6 +19,7 @@ import { Glyph, IconSprite } from './components/icons'
 import { Thinking } from './components/Thinking'
 import { NavTabs } from './components/NavTabs'
 import { PlayerMenu } from './components/PlayerMenu'
+import { TranslationMenu } from './components/Translation'
 import {
 	CloseGlyph,
 	FullscreenGlyph,
@@ -677,6 +678,7 @@ function Layout(props: ParentProps) {
 			<main class='main'>{props.children}</main>
 			<Notices />
 			<PlayerMenu />
+			<TranslationMenu />
 			{/* The ways out, for the pages that have no room card: the card draws
           these itself, in its own column, so they are never in two corners
           at once. In the order you are likely to want them: carry on in the

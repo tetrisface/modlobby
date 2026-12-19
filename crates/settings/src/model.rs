@@ -971,6 +971,11 @@ pub struct Chat {
 	/// channel's name, or `@name` for a person — on every server that has
 	/// one. A line that names you still counts.
 	pub muted: Vec<String>,
+	/// Languages whose lines arrive translated into English, by the model
+	/// registry's code (`de`, `zh-Hans`).
+	pub always_translate: Vec<String>,
+	/// Languages the reader reads, whose lines offer no translation.
+	pub never_translate: Vec<String>,
 }
 
 impl Default for Chat {
@@ -982,6 +987,8 @@ impl Default for Chat {
 			channels: vec!["main".into()],
 			// Everyone is in it, so a count that includes it is never zero.
 			muted: vec!["main".into()],
+			always_translate: Vec::new(),
+			never_translate: Vec::new(),
 		}
 	}
 }

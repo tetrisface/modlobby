@@ -22,4 +22,13 @@ export type Chat = {
 	 * one. A line that names you still counts.
 	 */
 	muted: Array<string>
+	/**
+	 * Languages whose lines arrive translated into English, by the model
+	 * registry's code (`de`, `zh-Hans`).
+	 */
+	alwaysTranslate: Array<string>
+	/**
+	 * Languages the reader reads, whose lines offer no translation.
+	 */
+	neverTranslate: Array<string>
 }

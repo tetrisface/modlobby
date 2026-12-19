@@ -13,6 +13,7 @@ md-5 = { workspace = true }
 recoil = { workspace = true }
 regex = { workspace = true }
 reqwest = { workspace = true }
+ruzstd = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 settings = { workspace = true }

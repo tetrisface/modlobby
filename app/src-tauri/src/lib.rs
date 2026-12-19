@@ -17,6 +17,7 @@ mod screen;
 mod servers;
 mod state;
 mod thumbs;
+mod translation;
 mod transport;
 mod update;
 mod widgets;
@@ -712,6 +713,9 @@ pub fn run() {
 			boxes::encode_boxes,
 			boxes::describe_map_option,
 			engine::download_engine,
+			translation::translation_languages,
+			translation::translation_pack,
+			translation::translation_file,
 			lan::lan_host,
 			lan::lan_start,
 			lan::lan_stop,

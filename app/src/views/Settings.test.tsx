@@ -88,6 +88,8 @@ function loaded(): Settings {
 			filterHostChatter: true,
 			maxLines: 3000,
 			muted: ['main'],
+			alwaysTranslate: [],
+			neverTranslate: [],
 		},
 		overlay: {
 			enabled: true,

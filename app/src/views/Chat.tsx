@@ -960,7 +960,7 @@ function Line(props: {
 			>
 				{props.line.from}
 			</span>
-			<ChatText line={props.line} rows={props.rows} />
+			<ChatText line={props.line} rows={props.rows} mine={mine()} />
 		</div>
 	)
 }

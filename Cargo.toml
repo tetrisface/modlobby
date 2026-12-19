@@ -125,6 +125,9 @@ percent-encoding = "=2.3.2"
 quick-xml = "=0.41.0"
 notify = "=8.2.0"
 rand = "=0.10.2"
+# Mozilla ships its translation models zstd-packed. A decoder only, in Rust, so
+# no C build on three platforms; the file's own checksum is ours to check.
+ruzstd = { version = "=0.9.1", default-features = false, features = ["std"] }
 schemars = "=1.2.2"
 sha1 = "=0.11.0"
 sha2 = "=0.11.0"

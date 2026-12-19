@@ -1327,7 +1327,7 @@ export function Room() {
 											isTable(entry) ? (
 												<Line line={entry.line} rows={entry.rows} />
 											) : (
-												<Line line={entry} />
+												<Line line={entry} mine={entry.from === room.me()} />
 											)
 										}
 									</For>
@@ -1601,6 +1601,7 @@ function Line(props: {
 	line: ChatLine
 	/** The rows of the host table this line opens. */
 	rows?: string[]
+	mine?: boolean
 }) {
 	return (
 		<div
@@ -1620,7 +1621,7 @@ function Line(props: {
 			>
 				{props.line.from}
 			</span>
-			<ChatText line={props.line} rows={props.rows} />
+			<ChatText line={props.line} rows={props.rows} mine={props.mine} />
 		</div>
 	)
 }

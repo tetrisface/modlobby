@@ -112,6 +112,8 @@ pub struct App {
 	widget_usage: tokio::sync::Mutex<WidgetUsageHeld>,
 	/// The map pictures at tile size, made here and kept under `cache/`.
 	pub thumbs: content::map_thumb::Service,
+	/// Chat translation's engine and language models, kept under `cache/`.
+	pub translation: content::translation::Store,
 	/// Files read out of installed games — `modoptions.lua`, `luaai.lua` —
 	/// kept for the run, since a rapid version never changes. Shared, so a
 	/// command can read through it off the main thread.
@@ -178,6 +180,10 @@ impl App {
 			pve_listed: pve::Listed::new(http.clone(), pve::LIVE_GAMES_ENDPOINT),
 			pve_hardest: pve::Hardest::new(http.clone(), pve::HARDEST_CLEARS_ENDPOINT),
 			thumbs: content::map_thumb::Service::new(http.clone(), &cache_dir),
+			translation: content::translation::Store::new(
+				http.clone(),
+				cache_dir.join("translation"),
+			),
 			rapid: std::sync::Arc::new(content::rapid::Vetter::new(
 				http.clone(),
 				held.config.rapid_master.clone(),

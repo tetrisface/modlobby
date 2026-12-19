@@ -3,7 +3,15 @@
 	"vcs": { "enabled": true, "clientKind": "git", "useIgnoreFile": true },
 	// `!!` keeps the scanner out: a submodule's own biome.json would be a
 	// second root config, which Biome refuses.
-	"files": { "includes": ["app/**", "!app/src-tauri", "!!external"] },
+	// The translation engine's glue is Firefox's generated file, kept as it came.
+	"files": {
+		"includes": [
+			"app/**",
+			"!app/src-tauri",
+			"!app/src/lib/translate/vendor",
+			"!!external"
+		]
+	},
 	"formatter": { "indentStyle": "tab" },
 	"javascript": {
 		"formatter": {

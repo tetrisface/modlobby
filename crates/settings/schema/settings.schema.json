@@ -33,11 +33,13 @@
     "chat": {
       "$ref": "#/$defs/Chat",
       "default": {
+        "alwaysTranslate": [],
         "filterHostChatter": true,
         "maxLines": 3000,
         "muted": [
           "main"
-        ]
+        ],
+        "neverTranslate": []
       }
     },
     "connection": {
@@ -279,6 +281,14 @@
     "Chat": {
       "type": "object",
       "properties": {
+        "alwaysTranslate": {
+          "description": "Languages whose lines arrive translated into English, by the model\nregistry's code (`de`, `zh-Hans`).",
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        },
         "filterHostChatter": {
           "description": "Whether to drop the host's chatter rather than show it: lines the room\nalready shows in its own form.\n\nSPADS rides structured state on battle chat as `BarManager|{…}`, which\nthis already parses into the room, and greets everyone who joins with\nthe preset the room shows too. Chobby hides the same lines behind the\nsame default, calling it \"filter bot chatter\"\n(`gui_settings_window.lua:1146`).",
           "type": "boolean",
@@ -297,6 +307,14 @@
           "default": [
             "main"
           ],
+          "items": {
+            "type": "string"
+          }
+        },
+        "neverTranslate": {
+          "description": "Languages the reader reads, whose lines offer no translation.",
+          "type": "array",
+          "default": [],
           "items": {
             "type": "string"
           }

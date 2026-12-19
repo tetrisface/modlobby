@@ -35,6 +35,7 @@ pub mod release;
 pub mod remote_replay;
 pub mod replays;
 pub mod sources;
+pub mod translation;
 
 use std::cmp::Ordering;
 use std::io::{BufRead, BufReader};

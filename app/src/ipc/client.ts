@@ -14,6 +14,9 @@ import type { DefTags } from './bindings/DefTags'
 import type { DiffView } from './bindings/DiffView'
 import type { Kind } from './bindings/Kind'
 import type { MapIndex } from './bindings/MapIndex'
+import type { TranslationLanguage } from './bindings/TranslationLanguage'
+import type { TranslationPack } from './bindings/TranslationPack'
+import type { TranslationProgress } from './bindings/TranslationProgress'
 import type { NewsFeed } from './bindings/NewsFeed'
 import type { Prepared } from './bindings/Prepared'
 import type { RapidSummary } from './bindings/RapidSummary'
@@ -156,6 +159,13 @@ export const api = {
 	/** Looks at what is installed again, for an engine that arrived by hand. */
 	recheckContent: () => invoke<void>('recheck_content'),
 	mapIndex: () => invoke<MapIndex>('map_index'),
+	translationLanguages: () =>
+		invoke<TranslationLanguage[]>('translation_languages'),
+	/** Fetches a language's model when it is not here yet. */
+	translationPack: (from: string, progress: Channel<TranslationProgress>) =>
+		invoke<TranslationPack>('translation_pack', { from, progress }),
+	translationFile: (id: string) =>
+		invoke<ArrayBuffer>('translation_file', { id }),
 	warmMapPictures: (maps: string[], tiles: Tile[], whole: Tile[]) =>
 		invoke<void>('warm_map_pictures', { maps, tiles, whole }),
 
