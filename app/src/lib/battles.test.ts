@@ -327,6 +327,32 @@ describe("relevance, which is Chobby's order", () => {
 			titles(arrange([b, a], filters(), '')),
 		)
 	})
+
+	test('the server placed first leads inside a band however few it seats, and never across bands', () => {
+		const rows = [
+			row({ title: 'bar full', playerCount: 16 }, false, false, 'bar'),
+			row({ title: 'mods small', playerCount: 2 }, false, false, 'mods'),
+			row({ title: 'bar running' }, true, false, 'bar'),
+			row({ title: 'mods idle', playerCount: 0 }, false, false, 'mods'),
+		]
+		expect(titles(arrange(rows, filters(), '', ['mods', 'bar']))).toEqual([
+			'mods small',
+			'bar full',
+			'bar running',
+			'mods idle',
+		])
+	})
+
+	test('a server nobody placed comes after the placed ones', () => {
+		const rows = [
+			row({ title: 'new full', playerCount: 16 }, false, false, 'new'),
+			row({ title: 'mods small', playerCount: 2 }, false, false, 'mods'),
+		]
+		expect(titles(arrange(rows, filters(), '', ['mods']))).toEqual([
+			'mods small',
+			'new full',
+		])
+	})
 })
 
 describe('sorting by a column', () => {
@@ -386,6 +412,18 @@ describe('sorting by a column', () => {
 				arrange(banded, filters({ sort: 'players', sortDescending: true }), ''),
 			),
 		).toEqual(['locked big', 'open small'])
+	})
+
+	test('a column sort ignores the order of the servers', () => {
+		const placed = [
+			row({ title: 'bar full', playerCount: 16 }, false, false, 'bar'),
+			row({ title: 'mods small', playerCount: 2 }, false, false, 'mods'),
+		]
+		const byPlayers = filters({ sort: 'players', sortDescending: true })
+		expect(titles(arrange(placed, byPlayers, '', ['mods', 'bar']))).toEqual([
+			'bar full',
+			'mods small',
+		])
 	})
 })
 

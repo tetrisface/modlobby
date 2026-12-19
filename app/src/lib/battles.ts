@@ -220,12 +220,22 @@ export function band(row: Row): number {
 }
 
 /**
- * Chobby's order: by band, then player count inside a band; the id breaks the
- * tie so the order never flickers between updates. Passworded rooms go by
- * title.
+ * Where a room's server stands in the order the reader gave the servers. One
+ * they never placed stands after the rest, and with no order at all every
+ * server stands level.
  */
-function relevance(a: Row, b: Row): number {
-	const apart = band(a) - band(b)
+function place(row: Row, servers: readonly string[]): number {
+	const at = servers.indexOf(row.server)
+	return at === -1 ? servers.length : at
+}
+
+/**
+ * Chobby's order: by band, then the server's place, then player count inside
+ * a band; the id breaks the tie so the order never flickers between updates.
+ * Passworded rooms go by title.
+ */
+function relevance(a: Row, b: Row, servers: readonly string[]): number {
+	const apart = band(a) - band(b) || place(a, servers) - place(b, servers)
 	if (apart !== 0) return apart
 	if (a.battle.passworded)
 		return a.battle.title.toLowerCase() < b.battle.title.toLowerCase() ? -1 : 1
@@ -261,12 +271,19 @@ const BY: Record<
 	rank: (row) => row.chev ?? -1,
 }
 
-export function compare(a: Row, b: Row, sort: BattleSort, descending: boolean) {
-	if (sort === 'relevance') return relevance(a, b)
+export function compare(
+	a: Row,
+	b: Row,
+	sort: BattleSort,
+	descending: boolean,
+	/** The servers, first to last; only the two made orders read it. */
+	servers: readonly string[] = [],
+) {
+	if (sort === 'relevance') return relevance(a, b, servers)
 	// The modded rooms ahead of everything, then Chobby's order: an empty
 	// modded autohost under three hundred busy rooms is as good as hidden.
 	if (sort === 'modded')
-		return Number(b.modded) - Number(a.modded) || relevance(a, b)
+		return Number(b.modded) - Number(a.modded) || relevance(a, b, servers)
 
 	const key = BY[sort]
 	const left = key(a)
@@ -281,14 +298,17 @@ export function arrange(
 	rows: Row[],
 	filters: BattleList,
 	query: string,
+	servers: readonly string[] = [],
 ): Row[] {
 	const words = wordsOf(query)
 	return rows
 		.filter((row) => keep(row, filters, words))
-		.sort((a, b) => compare(a, b, filters.sort, filters.sortDescending))
+		.sort((a, b) =>
+			compare(a, b, filters.sort, filters.sortDescending, servers),
+		)
 }
 
-/** Every sort, with what its chip says and what a hover explains. */
+/** Every sort, with what the list calls it and what a hover explains. */
 export const SORTS: ReadonlyArray<{
 	key: BattleSort
 	label: string
@@ -312,8 +332,8 @@ export const SORTS: ReadonlyArray<{
 
 export const MODES: ReadonlyArray<{ key: ModeFilter; label: string }> = [
 	{ key: 'all', label: 'All' },
-	{ key: 'pve', label: 'PvE' },
 	{ key: 'pvp', label: 'PvP' },
+	{ key: 'pve', label: 'PvE' },
 ]
 
 /**

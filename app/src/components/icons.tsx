@@ -444,6 +444,58 @@ export function IconSprite() {
 						stroke-linejoin='round'
 					/>
 				</symbol>
+				{/* A lens: the box it sits in searches. */}
+				<symbol id='act-search' viewBox='0 0 20 20'>
+					<path
+						d='M12.4 12.4 L17 17'
+						stroke='currentColor'
+						stroke-width='1.8'
+						stroke-linecap='round'
+					/>
+					<circle
+						cx='8.4'
+						cy='8.4'
+						r='5.2'
+						fill='none'
+						stroke='currentColor'
+						stroke-width='1.8'
+					/>
+				</symbol>
+				{/* Six dots: what they sit on can be dragged along its row. */}
+				<symbol id='act-grip' viewBox='0 0 20 20'>
+					<path
+						d='M7 4.5 h0 M13 4.5 h0 M7 10 h0 M13 10 h0 M7 15.5 h0 M13 15.5 h0'
+						stroke='currentColor'
+						stroke-width='2.6'
+						stroke-linecap='round'
+					/>
+				</symbol>
+				{/* Two heads: the rooms a friend is in. */}
+				<symbol id='mark-friends' viewBox='0 0 20 20'>
+					<path
+						d='M1.8 17 c0 -3.2 2.3 -5.2 5.3 -5.2 s5.3 2 5.3 5.2 M14.8 12.2 c2.2 0 3.6 1.7 3.6 4.2'
+						fill='none'
+						stroke='currentColor'
+						stroke-width='1.7'
+						stroke-linecap='round'
+					/>
+					<circle
+						cx='7.1'
+						cy='6.2'
+						r='2.9'
+						fill='none'
+						stroke='currentColor'
+						stroke-width='1.7'
+					/>
+					<circle
+						cx='14.7'
+						cy='7.3'
+						r='2.2'
+						fill='none'
+						stroke='currentColor'
+						stroke-width='1.7'
+					/>
+				</symbol>
 				{/* A question block: a rounded square with a question mark in it.
 				    Drawn a touch smaller than the other marks, and the mark a touch
 				    smaller than its box, so it reads as light as they do. */}

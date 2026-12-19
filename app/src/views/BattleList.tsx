@@ -18,6 +18,7 @@ import type { UserView } from '../ipc/bindings/UserView'
 import type { ModeFilter } from '../ipc/bindings/ModeFilter'
 import { Ghost, createCompletion } from '../components/completion'
 import { dismiss, keepInView } from '../components/dismiss'
+import { createHover } from '../components/hover'
 import { Chevrons, Glyph, RankIcon } from '../components/icons'
 import { HostChoices } from '../components/HostChoices'
 import { ListedChallenge } from '../components/ListedChallenge'
@@ -54,6 +55,8 @@ import {
 import { searchSuggestions } from '../lib/compose'
 import { LIST_TILE, shownMapNames, warmMapPictures } from '../lib/maps'
 import { remPx } from '../lib/rem'
+import { move, ordered } from '../lib/reorder'
+import { sticky } from '../lib/sticky'
 import { pushNotice } from '../store/chat'
 import { gateRefusals, joinRoom } from '../store/gates'
 import { joinMilestone, markJoinAsked } from '../store/join'
@@ -95,6 +98,16 @@ function toggleServer(server: string) {
 	if (!next.delete(server)) next.add(server)
 	setLeftOut(next)
 }
+
+const SERVERS_KEY = 'modlobby.battleServers'
+/** A press that travels this far along the servers is a drag, not a click. */
+const DRAG_SLOP = 4
+/** How long the sort list and the servers row wait for the pointer to come back. */
+const SORT_LINGER_MS = 280
+const SERVERS_LINGER_MS = 320
+
+/** With Alt held, the keys that move a server one place along. */
+const NUDGE: Record<string, number> = { ArrowLeft: -1, ArrowRight: 1 }
 
 export function BattleList() {
 	const navigate = useNavigate()
@@ -169,7 +182,24 @@ export function BattleList() {
 	const included = createMemo(() =>
 		all().filter((row) => !leftOut().has(row.server)),
 	)
-	const sorted = createMemo(() => arrange(included(), filters(), search()))
+	/**
+	 * The servers as the reader dragged them, kept between runs: in each band
+	 * of the two made orders the first one's rooms come first. Empty until a
+	 * first drag, and until then the servers mix by size.
+	 */
+	const [serverOrder, setServerOrder] = sticky<string[]>(SERVERS_KEY, [])
+	/** The listed servers in that order, one never placed after the rest. */
+	const servers = createMemo(() => ordered(listed(), serverOrder()))
+	/** How many rooms each server has, left out or not. */
+	const roomsOn = createMemo(() => {
+		const counts = new Map<string, number>()
+		for (const row of all())
+			counts.set(row.server, (counts.get(row.server) ?? 0) + 1)
+		return counts
+	})
+	const sorted = createMemo(() =>
+		arrange(included(), filters(), search(), serverOrder()),
+	)
 	const completion = createCompletion({
 		text: search,
 		setText: setSearch,
@@ -186,9 +216,10 @@ export function BattleList() {
 	 * you are reaching for jumps away as you reach. So entering the list pins
 	 * the order and leaving it lets the fresh sort through; rows keep updating
 	 * their contents in place the whole time. Changing what is asked for —
-	 * sort, filters, search — releases the pin too, because then the reader
-	 * asked for the movement. So does the window losing focus: an alt-tab can
-	 * leave without a `pointerleave`, and the pin would outlive the visit.
+	 * sort, filters, search, the servers' order — releases the pin too, because
+	 * then the reader asked for the movement. So does the window losing focus:
+	 * an alt-tab can leave without a `pointerleave`, and the pin would outlive
+	 * the visit.
 	 *
 	 * A room whose band changes under the pin — its game started, it locked —
 	 * moves to where the order puts it now; see `regrouped`.
@@ -206,6 +237,7 @@ export function BattleList() {
 		filters()
 		search()
 		leftOut()
+		serverOrder()
 		setHeld(null)
 	})
 	const release = () => setHeld(null)
@@ -323,16 +355,9 @@ export function BattleList() {
 		}
 	}
 
-	/** Clicking the sort you are already on flips it, as a table header would. */
-	function sortBy(key: BattleSort) {
-		if (key === filters().sort && !fixed(key))
-			return update({ sortDescending: !filters().sortDescending })
-		// Biggest and most experienced first: that is what these are sorted for.
-		return update({
-			sort: key,
-			sortDescending: key === 'players' || key === 'rank',
-		})
-	}
+	/** Biggest and most experienced first: that is what these are sorted for. */
+	const sortBy = (key: BattleSort) =>
+		update({ sort: key, sortDescending: key === 'players' || key === 'rank' })
 
 	/**
 	 * A room of your own without joining one first: the same empty autohost
@@ -436,6 +461,7 @@ export function BattleList() {
 		<section class='battles'>
 			<header class='toolbar'>
 				<div class='battle-search'>
+					<Glyph id='act-search' />
 					<input
 						ref={completion.ref}
 						class='search'
@@ -449,9 +475,24 @@ export function BattleList() {
 					<Ghost picture={completion.shadow()} />
 				</div>
 
+				<div class='filter-box pick' role='group' aria-label='Mode'>
+					<For each={MODES}>
+						{(mode) => (
+							<button
+								classList={{ on: filters().mode === mode.key }}
+								aria-pressed={filters().mode === mode.key}
+								onClick={() => update({ mode: mode.key as ModeFilter })}
+							>
+								{mode.label}
+							</button>
+						)}
+					</For>
+				</div>
+
 				{/* Each says what it lets through, so an unlit one is a room type
-            you have switched off. No label needed above them. */}
-				<div class='filter-group' role='group' aria-label='Show rooms that are'>
+            you have switched off. */}
+				<div class='filter-box' role='group' aria-label='Show rooms that are'>
+					<span class='filter-label'>Show</span>
 					<Include
 						label='Passworded'
 						on={filters().showPassworded}
@@ -484,61 +525,48 @@ export function BattleList() {
 						sessions().some(([, session]) => session.friends.friends.length > 0)
 					}
 				>
-					<div class='filter-group' role='group' aria-label='Friends'>
-						<Choice
-							label='Friends only'
-							on={filters().friendsOnly}
+					<div class='filter-box'>
+						<button
+							class='friends'
+							classList={{ on: filters().friendsOnly }}
+							aria-pressed={filters().friendsOnly}
 							onClick={() => update({ friendsOnly: !filters().friendsOnly })}
-						/>
+						>
+							<Glyph id='mark-friends' />
+							Friends only
+						</button>
 					</div>
 				</Show>
+
+				<div class='filter-box'>
+					<span class='filter-label'>Sort</span>
+					<SortPick sort={filters().sort} onPick={sortBy} />
+					{/* The two made orders run one way, so there is nothing to flip. */}
+					<button
+						class='flip'
+						aria-label='Flip the sort'
+						title='Flip the sort'
+						disabled={fixed(filters().sort)}
+						onClick={() =>
+							update({ sortDescending: !filters().sortDescending })
+						}
+					>
+						{filters().sortDescending ? '↓' : '↑'}
+					</button>
+				</div>
 
 				{/* Only once there is a choice: with one server there is nothing
-            to leave out. */}
+            to leave out or to put first. Last of the boxes, so that opening
+            it covers the gap after it and no other control. */}
 				<Show when={listed().length > 1}>
-					<div class='filter-group' role='group' aria-label='Servers'>
-						<For each={listed()}>
-							{(server) => (
-								<Include
-									label={serverLabel(server)}
-									what={serverLabel(server)}
-									on={!leftOut().has(server)}
-									onClick={() => toggleServer(server)}
-								/>
-							)}
-						</For>
-					</div>
+					<Servers
+						servers={servers()}
+						rooms={roomsOn()}
+						leftOut={leftOut()}
+						onToggle={toggleServer}
+						onReorder={setServerOrder}
+					/>
 				</Show>
-
-				<div class='filter-group' role='group' aria-label='Mode'>
-					<For each={MODES}>
-						{(mode) => (
-							<Choice
-								label={mode.label}
-								on={filters().mode === mode.key}
-								onClick={() => update({ mode: mode.key as ModeFilter })}
-							/>
-						)}
-					</For>
-				</div>
-
-				<div class='filter-group' role='group' aria-label='Sort'>
-					<span class='filter-label'>Sort</span>
-					<For each={SORTS}>
-						{(sort) => (
-							<Choice
-								label={
-									filters().sort === sort.key && !fixed(sort.key)
-										? `${sort.label} ${filters().sortDescending ? '↓' : '↑'}`
-										: sort.label
-								}
-								title={sort.tip}
-								on={filters().sort === sort.key}
-								onClick={() => sortBy(sort.key)}
-							/>
-						)}
-					</For>
-				</div>
 
 				<span class='spacer' />
 				<span class='muted count'>
@@ -1093,48 +1121,221 @@ function PasswordDialog(props: {
 	)
 }
 
-/**
- * A room type the list lets through. On is the resting state, so the eye is
- * drawn to what you have switched off rather than to four lit chips.
- */
-function Include(props: {
-	label: string
-	/** The rooms it lets through, as the hint names them; the label, lowercased. */
-	what?: string
-	on: boolean
-	onClick: () => void
-}) {
-	const what = () => props.what ?? props.label.toLowerCase()
+/** A room type the list lets through, its mark lit while it does. */
+function Include(props: { label: string; on: boolean; onClick: () => void }) {
+	const what = () => props.label.toLowerCase()
 	return (
 		<button
-			class='chip-include'
 			classList={{ off: !props.on }}
 			aria-pressed={props.on}
 			title={props.on ? `Hide ${what()} rooms` : `Show ${what()} rooms`}
 			onClick={props.onClick}
 		>
+			<span class='led' classList={{ on: props.on }} />
 			{props.label}
 		</button>
 	)
 }
 
-/** One of a set, where exactly one is active. */
-function Choice(props: {
-	label: string
-	title?: string
-	on: boolean
-	onClick: () => void
+/**
+ * The sort, with every other dropped down under it while the pointer or the
+ * keyboard is on it: a platform select opens on a press, never on a hover.
+ * The box holds every name in one cell, so it is as wide as the longest and
+ * keeps its width when the sort changes.
+ */
+function SortPick(props: {
+	sort: BattleSort
+	onPick: (sort: BattleSort) => void
 }) {
+	const hover = createHover(SORT_LINGER_MS)
 	return (
-		<button
-			class='chip-choice'
-			classList={{ on: props.on }}
-			aria-pressed={props.on}
-			title={props.title}
-			onClick={props.onClick}
+		<div
+			class='sort-pick'
+			classList={{ hover: hover.open() }}
+			onPointerEnter={hover.enter}
+			onPointerLeave={hover.leave}
 		>
-			{props.label}
-		</button>
+			<span class='sort-shown' aria-hidden='true'>
+				<For each={SORTS}>
+					{(sort) => (
+						<span classList={{ on: sort.key === props.sort }}>
+							{sort.label}
+						</span>
+					)}
+				</For>
+			</span>
+			<Glyph id='act-expand' />
+			<div class='sort-menu' role='group' aria-label='Sort by'>
+				<For each={SORTS}>
+					{(sort) => (
+						<button
+							classList={{ on: sort.key === props.sort }}
+							aria-pressed={sort.key === props.sort}
+							title={sort.tip}
+							onClick={() => {
+								hover.close()
+								props.onPick(sort.key)
+							}}
+						>
+							{sort.label}
+						</button>
+					)}
+				</For>
+			</div>
+		</div>
+	)
+}
+
+/**
+ * The servers with rooms in the list, first to last: a click leaves one out,
+ * a drag puts it somewhere else in the order.
+ *
+ * Folded to one mark a server until the pointer or the keyboard is on them,
+ * and then drawn over the gap to their right, so the bar is short at rest and
+ * nothing in it moves when they open.
+ *
+ * Dragged by pointer events, not the platform's drag and drop: Tauri's
+ * file-drop handler, on unless a window turns it off, takes that from the
+ * page on Windows.
+ */
+function Servers(props: {
+	servers: string[]
+	/** How many rooms each has. */
+	rooms: ReadonlyMap<string, number>
+	leftOut: ReadonlySet<string>
+	onToggle: (server: string) => void
+	/** Called with the new order when a drag or an arrow key moves one. */
+	onReorder: (servers: string[]) => void
+}) {
+	let open: HTMLDivElement | undefined
+	/** Where the press began: which server, and how far along. */
+	let pressed: { at: number; x: number } | null = null
+	/** Whether the press travelled, so that the click ending it leaves nothing out. */
+	let travelled = false
+	const [dragging, setDragging] = createSignal<number | null>(null)
+	const [over, setOver] = createSignal<number | null>(null)
+	const hover = createHover(SERVERS_LINGER_MS)
+	/** How far left the open row starts, so that it ends inside the bar. */
+	const [shift, setShift] = createSignal(0)
+
+	/** Measured as the row opens: a narrow window has no gap to its right. */
+	function fitInBar() {
+		const bar = open?.closest('.toolbar')
+		const fold = open?.parentElement
+		if (!open || !bar || !fold) return
+		const edge =
+			bar.getBoundingClientRect().right -
+			Number.parseFloat(getComputedStyle(bar).paddingRight)
+		// Its whole width, which it is cut short of while folded.
+		setShift(
+			Math.max(0, fold.getBoundingClientRect().left + open.scrollWidth - edge),
+		)
+	}
+
+	/** The server under a point along the row; past either end, the end one. */
+	function serverAt(x: number): number {
+		const chips = [...(open?.children ?? [])]
+		const at = chips.findIndex((chip) => x < chip.getBoundingClientRect().right)
+		return at === -1 ? chips.length - 1 : at
+	}
+
+	function travel(event: PointerEvent) {
+		if (pressed === null) return
+		if (!travelled && Math.abs(event.clientX - pressed.x) < DRAG_SLOP) return
+		travelled = true
+		setDragging(pressed.at)
+		setOver(serverAt(event.clientX))
+	}
+
+	function release() {
+		const from = dragging()
+		const to = over()
+		pressed = null
+		setDragging(null)
+		setOver(null)
+		if (from !== null && to !== null && to !== from)
+			props.onReorder(move(props.servers, from, to))
+	}
+
+	function nudge(event: KeyboardEvent, at: number) {
+		const step = NUDGE[event.key]
+		if (!event.altKey || step === undefined) return
+		const to = at + step
+		if (to < 0 || to >= props.servers.length) return
+		event.preventDefault()
+		const chip = event.currentTarget as HTMLElement
+		props.onReorder(move(props.servers, at, to))
+		// The button moves with its server, and moving it can drop the focus.
+		chip.focus()
+	}
+
+	return (
+		<div
+			class='filter-box servers'
+			classList={{ drag: dragging() !== null, hover: hover.open() }}
+			role='group'
+			aria-label='Servers, first to last'
+			onPointerEnter={() => {
+				hover.enter()
+				fitInBar()
+			}}
+			onPointerLeave={hover.leave}
+			onFocusIn={fitInBar}
+		>
+			<span class='filter-label'>Servers</span>
+			<div class='servers-fold'>
+				<div class='servers-marks' aria-hidden='true'>
+					<For each={props.servers}>
+						{(server) => (
+							<span
+								class='led'
+								classList={{ on: !props.leftOut.has(server) }}
+							/>
+						)}
+					</For>
+				</div>
+				<div class='servers-open' ref={open} style={{ left: `${-shift()}px` }}>
+					<For each={props.servers}>
+						{(server, at) => {
+							const on = () => !props.leftOut.has(server)
+							return (
+								<button
+									classList={{
+										off: !on(),
+										dragging: dragging() === at(),
+										// The side it would land on, by the way it travels.
+										before: over() === at() && at() < (dragging() ?? 0),
+										after: over() === at() && at() > (dragging() ?? 0),
+									}}
+									aria-pressed={on()}
+									title={`${on() ? 'Hide' : 'Show'} ${serverLabel(server)} rooms. Drag it, or press Alt and an arrow key, to change whose rooms come first.`}
+									onClick={() => {
+										if (!travelled) props.onToggle(server)
+										travelled = false
+									}}
+									onPointerDown={(event) => {
+										if (event.button !== 0) return
+										pressed = { at: at(), x: event.clientX }
+										travelled = false
+										event.currentTarget.setPointerCapture(event.pointerId)
+									}}
+									onPointerMove={travel}
+									onPointerUp={release}
+									onPointerCancel={release}
+									onKeyDown={(event) => nudge(event, at())}
+								>
+									<Glyph id='act-grip' />
+									{serverLabel(server)}
+									<span class='server-rooms'>
+										{props.rooms.get(server) ?? 0}
+									</span>
+								</button>
+							)
+						}}
+					</For>
+				</div>
+			</div>
+		</div>
 	)
 }
 
