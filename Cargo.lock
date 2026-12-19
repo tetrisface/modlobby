@@ -899,7 +899,7 @@ checksum = "a6ef517f0926dd24a1582492c791b6a4818a4d94e789a334894aa15b0d12f55c"
 
 [[package]]
 name = "content"
-version = "0.2.24"
+version = "0.2.25"
 dependencies = [
  "flate2",
  "image",
@@ -1765,7 +1765,7 @@ dependencies = [
 
 [[package]]
 name = "game-history"
-version = "0.2.24"
+version = "0.2.25"
 dependencies = [
  "content",
  "flate2",
@@ -2894,7 +2894,7 @@ dependencies = [
 
 [[package]]
 name = "lan"
-version = "0.2.24"
+version = "0.2.25"
 dependencies = [
  "if-addrs",
  "lobby-runtime",
@@ -3007,7 +3007,7 @@ checksum = "47d9d19d1d6efa0109d2f65ff4c85cddd50bd572e5a00127ab10987290bcefae"
 
 [[package]]
 name = "lobby-core"
-version = "0.2.24"
+version = "0.2.25"
 dependencies = [
  "serde_json",
  "spring-protocol",
@@ -3017,7 +3017,7 @@ dependencies = [
 
 [[package]]
 name = "lobby-runtime"
-version = "0.2.24"
+version = "0.2.25"
 dependencies = [
  "content",
  "full_moon",
@@ -3042,7 +3042,7 @@ dependencies = [
 
 [[package]]
 name = "lobby-ui"
-version = "0.2.24"
+version = "0.2.25"
 dependencies = [
  "lobby-core",
  "serde",
@@ -3192,7 +3192,7 @@ dependencies = [
 
 [[package]]
 name = "modlobby-app"
-version = "0.2.24"
+version = "0.2.25"
 dependencies = [
  "base64 0.23.1",
  "content",
@@ -3244,7 +3244,7 @@ dependencies = [
 
 [[package]]
 name = "modlobby-cli"
-version = "0.2.24"
+version = "0.2.25"
 dependencies = [
  "anyhow",
  "clap 4.6.6",
@@ -3263,7 +3263,7 @@ dependencies = [
 
 [[package]]
 name = "modoptions"
-version = "0.2.24"
+version = "0.2.25"
 dependencies = [
  "full_moon",
  "serde",
@@ -3341,7 +3341,7 @@ checksum = "650eef8c711430f1a879fdd01d4745a7deea475becfb90269c06775983bbf086"
 
 [[package]]
 name = "news"
-version = "0.2.24"
+version = "0.2.25"
 dependencies = [
  "content",
  "httpdate",
@@ -4277,7 +4277,7 @@ checksum = "925383efa346730478fb4838dbe9137d2a47675ad789c546d150a6e1dd4ab31c"
 
 [[package]]
 name = "presets"
-version = "0.2.24"
+version = "0.2.25"
 dependencies = [
  "serde",
  "serde_json",
@@ -4352,7 +4352,7 @@ dependencies = [
 
 [[package]]
 name = "pve"
-version = "0.2.24"
+version = "0.2.25"
 dependencies = [
  "content",
  "reqwest",
@@ -4462,7 +4462,7 @@ checksum = "20675572f6f24e9e76ef639bc5552774ed45f1c30e2951e1e99c59888861c539"
 
 [[package]]
 name = "recoil"
-version = "0.2.24"
+version = "0.2.25"
 dependencies = [
  "tempfile",
 ]
@@ -4714,7 +4714,7 @@ dependencies = [
 
 [[package]]
 name = "sandbox"
-version = "0.2.24"
+version = "0.2.25"
 dependencies = [
  "landlock",
  "libc",
@@ -5058,7 +5058,7 @@ dependencies = [
 
 [[package]]
 name = "settings"
-version = "0.2.24"
+version = "0.2.25"
 dependencies = [
  "directories",
  "jsonc-parser",
@@ -5211,7 +5211,7 @@ checksum = "8ee5873ec9cce0195efcb7a4e9507a04cd49aec9c83d0389df45b1ef7ba2e649"
 
 [[package]]
 name = "skirmish"
-version = "0.2.24"
+version = "0.2.25"
 dependencies = [
  "lobby-ui",
  "presets",
@@ -5324,7 +5324,7 @@ dependencies = [
 
 [[package]]
 name = "spring-protocol"
-version = "0.2.24"
+version = "0.2.25"
 dependencies = [
  "base64 0.23.1",
  "md-5",
@@ -5347,7 +5347,7 @@ checksum = "6ce2be8dc25455e1f91df71bfa12ad37d7af1092ae736f3a6cd0e37bc7810596"
 
 [[package]]
 name = "startbox"
-version = "0.2.24"
+version = "0.2.25"
 dependencies = [
  "base64 0.23.1",
  "flate2",
@@ -6513,7 +6513,7 @@ dependencies = [
 
 [[package]]
 name = "tweaks"
-version = "0.2.24"
+version = "0.2.25"
 dependencies = [
  "base64 0.23.1",
  "full_moon",
@@ -6913,7 +6913,7 @@ dependencies = [
 
 [[package]]
 name = "widgets"
-version = "0.2.24"
+version = "0.2.25"
 dependencies = [
  "base64 0.23.1",
  "content",
