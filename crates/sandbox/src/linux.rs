@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 
 use crate::bwrap::{Session, System, session_refusal};
 use crate::inside::{PROXY, Rules, rules_args};
-use crate::{Confined, Confinement, Guard, Network, Policy};
+use crate::{Confined, Confinement, Guard, Network, Policy, nix};
 
 /// Inside the sandbox: the runtime directory holding the sockets, and the
 /// home, both made fresh.
@@ -94,13 +94,16 @@ fn bwrap() -> Option<PathBuf> {
 }
 
 /// Whether bwrap may make a user namespace here: once a run, a sandbox that
-/// does nothing.
+/// runs bwrap itself, the one program every host with a sandbox has (NixOS
+/// has no `/bin/true`).
 fn trial(bwrap: &Path) -> Result<(), String> {
 	static TRIED: OnceLock<Result<(), String>> = OnceLock::new();
 	TRIED
 		.get_or_init(|| {
 			let out = Command::new(bwrap)
-				.args(["--unshare-user", "--ro-bind", "/", "/", "--", "/bin/true"])
+				.args(["--unshare-user", "--ro-bind", "/", "/", "--"])
+				.arg(bwrap)
+				.arg("--version")
 				.stdin(Stdio::null())
 				.output()
 				.map_err(|err| err.to_string())?;
@@ -148,10 +151,14 @@ impl Confinement for Bubblewrap {
 		std::fs::create_dir_all(&run)
 			.map_err(|err| format!("the sandbox's run directory: {err}"))?;
 		let helper = crate::probe::copied(&self.helper, &run.join("bin"))?;
+		let pulse = pulse_socket();
+		let env = environment(command, policy, pulse.is_some());
+		let mut system = system();
+		// Before the proxy starts, so a refusal leaves nothing running.
+		system.extend(store_pieces(&system, &helper, &env)?);
 
 		let proxy = Proxy::start(&helper, &run)?;
 		let mut sockets = vec![(proxy.listen.clone(), Path::new(RUNTIME).join("wayland-0"))];
-		let pulse = pulse_socket();
 		if let Some(pulse) = &pulse {
 			sockets.push((
 				pulse.clone(),
@@ -159,13 +166,12 @@ impl Confinement for Bubblewrap {
 			));
 		}
 		let session = Session {
-			system: system(),
+			system,
 			devices: devices(),
 			sockets,
 			runtime: RUNTIME.into(),
 			home: HOME.into(),
 		};
-		let env = environment(command, policy, pulse.is_some());
 		let rules = rules(policy, &session, &helper);
 		let mut line: Vec<OsString> = vec![command.get_program().to_owned()];
 		line.extend(command.get_args().map(OsStr::to_owned));
@@ -283,6 +289,79 @@ fn system() -> Vec<System> {
 	pieces
 }
 
+/// What the sandbox needs from the Nix store, on a host that keeps its
+/// programs there; nothing on any other. The paths to reach: the helper's
+/// loader and libraries, the links in the system's own directories (nix-ld's
+/// loader at `/lib64`), nix-ld's loader and libraries for the engine, and
+/// the GPU driver.
+fn store_pieces(
+	system: &[System],
+	helper: &Path,
+	env: &[(OsString, OsString)],
+) -> Result<Vec<System>, String> {
+	if !Path::new(nix::STORE).is_dir() {
+		return Ok(Vec::new());
+	}
+	let mut paths = std::fs::read(helper)
+		.map(|bytes| nix::references(&bytes))
+		.map_err(|err| format!("the sandbox helper: {err}"))?;
+	for piece in system {
+		if let System::Bind(dir) = piece
+			&& TOP.iter().any(|top| dir == &Path::new("/").join(top))
+			&& let Ok(entries) = std::fs::read_dir(dir)
+		{
+			paths.extend(
+				entries
+					.filter_map(Result::ok)
+					.filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_symlink()))
+					.map(|entry| entry.path()),
+			);
+		}
+	}
+	for (key, value) in env {
+		if key == "NIX_LD" || key == "NIX_LD_LIBRARY_PATH" {
+			paths.extend(std::env::split_paths(value));
+		}
+	}
+	paths.push("/run/opengl-driver".into());
+	let ends: Vec<(PathBuf, PathBuf)> = paths
+		.into_iter()
+		.filter_map(|path| {
+			let end = std::fs::canonicalize(&path).ok()?;
+			nix::store_path(&end).is_some().then_some((path, end))
+		})
+		.collect();
+	if ends.is_empty() {
+		return Ok(Vec::new());
+	}
+	let stores: Vec<PathBuf> = ends
+		.iter()
+		.filter_map(|(_, end)| nix::store_path(end))
+		.collect();
+	Ok(nix::pieces(&ends, &closure(&stores)?, system))
+}
+
+/// Every store path `paths` need, themselves among them, as the Nix
+/// database lists them.
+fn closure(paths: &[PathBuf]) -> Result<Vec<PathBuf>, String> {
+	let out = Command::new("nix-store")
+		.args(["--query", "--requisites"])
+		.args(paths)
+		.stdin(Stdio::null())
+		.output()
+		.map_err(|err| format!("asking nix-store what the sandbox needs: {err}"))?;
+	if !out.status.success() {
+		return Err(format!(
+			"asking nix-store what the sandbox needs: {}",
+			String::from_utf8_lossy(&out.stderr).trim()
+		));
+	}
+	Ok(String::from_utf8_lossy(&out.stdout)
+		.lines()
+		.map(PathBuf::from)
+		.collect())
+}
+
 /// The GPU's nodes this host has: the DRM nodes, WSL's, NVIDIA's.
 fn devices() -> Vec<PathBuf> {
 	let mut nodes: Vec<PathBuf> = ["/dev/dri", "/dev/dxg"]
@@ -347,9 +426,9 @@ fn environment(command: &Command, policy: &Policy, pulse: bool) -> Vec<(OsString
 }
 
 /// What Landlock lets the process inside do, under bwrap's root: read the
-/// content and the system, execute the system's programs and libraries, the
-/// engine and the helper, and write the mods directory, `/tmp`, its home
-/// and its devices.
+/// content and the system, execute the system's programs and libraries (in
+/// the Nix store too), the engine and the helper, and write the mods
+/// directory, `/tmp`, its home and its devices.
 fn rules(policy: &Policy, session: &Session, helper: &Path) -> Rules {
 	let mut read: Vec<PathBuf> = policy
 		.roots
@@ -363,7 +442,10 @@ fn rules(policy: &Policy, session: &Session, helper: &Path) -> Rules {
 	read.extend([PathBuf::from("/proc"), session.runtime.clone()]);
 	let mut exec = vec![PathBuf::from("/usr")];
 	exec.extend(session.system.iter().filter_map(|piece| match piece {
-		System::Bind(path) if TOP.iter().any(|top| path == &Path::new("/").join(top)) => {
+		System::Bind(path)
+			if path.starts_with(nix::STORE)
+				|| TOP.iter().any(|top| path == &Path::new("/").join(top)) =>
+		{
 			Some(path.clone())
 		}
 		_ => None,

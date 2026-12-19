@@ -68,7 +68,8 @@
             buildInputs =
               buildPackages
               ++ pkgs.lib.optionals pkgs.stdenv.hostPlatform.isLinux (
-                tauriLibraries ++ engineLibraries
+                # bwrap: the sandbox games run inside
+                tauriLibraries ++ engineLibraries ++ [ pkgs.bubblewrap ]
               );
 
             shellHook = pkgs.lib.optionalString pkgs.stdenv.hostPlatform.isLinux ''

@@ -13,6 +13,8 @@ pub mod grants;
 pub mod inside;
 #[cfg(target_os = "linux")]
 pub mod linux;
+#[cfg(target_os = "linux")]
+mod nix;
 pub mod policy;
 pub mod probe;
 pub mod refuse;

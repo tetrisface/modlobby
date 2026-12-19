@@ -61,7 +61,7 @@ Because modlobby downloads precompiled Linux engine binaries (`pr-downloader`, `
 programs.nix-ld.enable = true;
 ```
 
-The flake's dev shell automatically populates `NIX_LD_LIBRARY_PATH` with the required engine runtime libraries (SDL2, OpenAL, libGL, and X11).
+The flake's dev shell automatically populates `NIX_LD_LIBRARY_PATH` with the required engine runtime libraries (SDL2, OpenAL, libGL, and X11), and puts `bwrap` (bubblewrap), which the game sandbox needs, on the `PATH`.
 
 # Alongside other lobbies
 

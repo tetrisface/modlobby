@@ -73,6 +73,10 @@ const KEPT_ENV_LINUX: &[&str] = &[
 	"MESA_SHADER_CACHE_DIR",
 	// bwrap sets it to the directory it starts the command in.
 	"PWD",
+	// nix-ld's loader and libraries, which run the engine on NixOS: store
+	// paths, nothing of the user's.
+	"NIX_LD",
+	"NIX_LD_LIBRARY_PATH",
 ];
 
 /// What a confined engine on `os` may find in its environment.
@@ -229,6 +233,8 @@ mod tests {
 			"SPRING_WRITEDIR",
 			"SPRING_ISOLATED",
 			"PWD",
+			"NIX_LD",
+			"NIX_LD_LIBRARY_PATH",
 		] {
 			assert!(linux.contains(&key), "{key}");
 		}
