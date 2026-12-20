@@ -78,6 +78,8 @@ import {
 } from '../lib/resize'
 import { unclaimedEscape } from '../lib/overlay'
 import { stopwatch } from '../lib/running'
+import { markOf, teamLos } from '../lib/lava/display'
+import { createLavaRoom, memberOf } from '../lib/lava/room'
 import { readSkills, teamSkill, type Skill } from '../lib/skill'
 import { refusedBySandbox } from '../lib/sandbox'
 import { chat, pushNotice, watchRoom } from '../store/chat'
@@ -88,6 +90,7 @@ import { over } from '../store/overlay'
 import { settings, showsLeavers } from '../store/settings'
 import { HostBar } from './HostBar'
 import { PveScore } from './PveScore'
+import { LavaPanel } from './room/LavaPanel'
 import { RoomTitle } from './RoomTitle'
 import { useRoom, type RoomModel } from './room/model'
 import { RosterRuler, UNMEASURED, teamColumns } from './room/Columns'
@@ -149,6 +152,26 @@ export function Room() {
 	const skills = createMemo(() => readSkills(room.my()?.scriptTags))
 	const skillOf = (name: string): Skill | null =>
 		skills()[name.toLowerCase()] ?? null
+
+	/**
+	 * lavabalance's ratings, where this is a lava room. Asked again when who is
+	 * here or the room's tweaks change; only an online room has accounts to
+	 * rate, so any other room is never asked about.
+	 */
+	const lava = createLavaRoom(
+		() => {
+			const tweaks = Object.entries(room.my()?.scriptTags ?? {})
+				.filter(([key]) => key.startsWith('game/modoptions/tweak'))
+				.map(([key, value]) => `${key}:${value.length}`)
+			return [...(battle()?.members ?? []), ...tweaks].join('|')
+		},
+		() => (room.caps.spads ? api.lavaRoom() : Promise.resolve(null)),
+	)
+	/** A row's LOS mark; `undefined` outside a lava room keeps the row as it was. */
+	const lavaOf = (name: string) => {
+		const here = lava()
+		return here ? markOf(memberOf(here, name), here.checkedAt) : undefined
+	}
 
 	/** Who left the running game, where Settings draws them for this room. */
 	const leavers = (b: BattleView) =>
@@ -1087,6 +1110,7 @@ export function Room() {
 					</header>
 
 					<PveScore />
+					<LavaPanel lava={lava()} />
 					{/* Votes and the host bar are SPADS: there is nothing behind them
               in a room that answers to nobody. */}
 					<Show when={room.caps.spads}>
@@ -1106,7 +1130,11 @@ export function Room() {
 							}}
 						>
 							<RosterRuler row={() => teamsRow} onChange={setSpace} />
-							<div class='rosters' ref={rosters}>
+							<div
+								class='rosters'
+								classList={{ 'lava-room': lava() !== null }}
+								ref={rosters}
+							>
 								<div
 									class='teams'
 									ref={teamsRow}
@@ -1145,6 +1173,27 @@ export function Room() {
 															<span class='os'>Σ {sum().toFixed(1)}</span>
 														)}
 													</Show>
+													<Show
+														when={(() => {
+															const here = lava()
+															return here
+																? teamLos(
+																		team().users.map((u) =>
+																			memberOf(here, u.name),
+																		),
+																	)
+																: null
+														})()}
+													>
+														{(mean) => (
+															<span
+																class='los-avg'
+																title='Mean lava skill (LOS) from lavabalance, newcomers counted as it counts them'
+															>
+																LOS {mean().toFixed(1)}
+															</span>
+														)}
+													</Show>
 													<Show when={canJoin(team().allyTeam)}>
 														<button
 															class='team-join'
@@ -1161,6 +1210,7 @@ export function Room() {
 															<PlayerRow
 																user={user}
 																skill={skillOf(user.name)}
+																lava={lavaOf(user.name)}
 																me={user.name === room.me()}
 																friend={isFriend(user.name)}
 																boss={isBoss(room.my()?.boss, user.name)}
@@ -1292,6 +1342,7 @@ export function Room() {
 										joinQueue={joinQueue()}
 										joinSpectators={joinSpectators()}
 										skillOf={skillOf}
+										lavaOf={lavaOf}
 										me={room.me()}
 										isFriend={isFriend}
 										boss={room.my()?.boss ?? null}

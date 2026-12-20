@@ -2,6 +2,7 @@ import { Show } from 'solid-js'
 import type { BotView } from '../ipc/bindings/BotView'
 import type { DownloadStatus } from '../ipc/bindings/DownloadStatus'
 import type { UserView } from '../ipc/bindings/UserView'
+import type { LavaMark } from '../lib/lava/display'
 import { type Skill, skillText, skillTier, skillTitle } from '../lib/skill'
 import { Flag, Glyph, Marks, RankIcon, SideIcon, StatusIcon } from './icons'
 import { rowGesture } from '../lib/drag'
@@ -24,6 +25,8 @@ import {
 export function PlayerRow(props: {
 	user: UserView
 	skill: Skill | null
+	/** lavabalance's LOS, in a lava room; see [`markOf`]. */
+	lava?: LavaMark | null
 	me: boolean
 	friend?: boolean
 	boss?: boolean
@@ -71,7 +74,7 @@ export function PlayerRow(props: {
 					/>
 					<Flag country={props.user.country} />
 					<RankIcon status={props.user.status} />
-					<SkillCell skill={props.skill} />
+					<SkillCell skill={props.skill} lava={props.lava} />
 					<SideIcon side={battle().side} />
 					{/* The press is handled by the row, so that a drag off the name
               is the same gesture as a drag off anywhere else in it. */}
@@ -281,6 +284,8 @@ export function GhostRow(props: { name: string }) {
 export function WatcherRow(props: {
 	user: UserView
 	skill: Skill | null
+	/** lavabalance's LOS, in a lava room; see [`markOf`]. */
+	lava?: LavaMark | null
 	me: boolean
 	friend?: boolean
 	boss?: boolean
@@ -297,7 +302,7 @@ export function WatcherRow(props: {
 			</Show>
 			<Flag country={props.user.country} />
 			<RankIcon status={props.user.status} />
-			<SkillCell skill={props.skill} absent='' />
+			<SkillCell skill={props.skill} absent='' lava={props.lava} />
 			<span class='who'>
 				<span
 					class='pname'
@@ -318,8 +323,13 @@ export function WatcherRow(props: {
 }
 
 /** `absent` is what stands in for a skill nobody sent; a dot by default. */
-function SkillCell(props: { skill: Skill | null; absent?: string }) {
-	return (
+function SkillCell(props: {
+	skill: Skill | null
+	absent?: string
+	/** lavabalance's LOS beside it, in a lava room; see [`markOf`]. */
+	lava?: LavaMark | null
+}) {
+	const own = () => (
 		<Show
 			when={props.skill}
 			fallback={<span class='skill none'>{props.absent ?? '·'}</span>}
@@ -332,6 +342,20 @@ function SkillCell(props: { skill: Skill | null; absent?: string }) {
 					{skillText(skill())}
 				</span>
 			)}
+		</Show>
+	)
+	return (
+		<Show when={props.lava !== undefined} fallback={own()}>
+			<span class='skill-pair'>
+				{own()}
+				<Show when={props.lava}>
+					{(mark) => (
+						<span class='los' title={mark().title}>
+							{mark().text}
+						</span>
+					)}
+				</Show>
+			</span>
 		</Show>
 	)
 }

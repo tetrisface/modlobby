@@ -3,12 +3,14 @@
 	"vcs": { "enabled": true, "clientKind": "git", "useIgnoreFile": true },
 	// `!!` keeps the scanner out: a submodule's own biome.json would be a
 	// second root config, which Biome refuses.
-	// The translation engine's glue is Firefox's generated file, kept as it came.
+	// The translation engine's glue is Firefox's generated file, kept as it came;
+	// lavabalance's balancer likewise, so it still diffs cleanly against upstream.
 	"files": {
 		"includes": [
 			"app/**",
 			"!app/src-tauri",
 			"!app/src/lib/translate/vendor",
+			"!app/src/lib/lava/vendor",
 			"!!external"
 		]
 	},

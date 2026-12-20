@@ -2924,6 +2924,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "lava"
+version = "0.2.25"
+dependencies = [
+ "content",
+ "flate2",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.20",
+ "tokio",
+ "tracing",
+ "ts-rs",
+ "wiremock",
+]
+
+[[package]]
 name = "lazy_static"
 version = "1.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3200,6 +3217,7 @@ dependencies = [
  "futures-util",
  "game-history",
  "lan",
+ "lava",
  "lobby-runtime",
  "lobby-ui",
  "md-5",

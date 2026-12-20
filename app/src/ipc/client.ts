@@ -34,6 +34,7 @@ import type { Plan } from './bindings/Plan'
 import type { PlayerFilesView } from './bindings/PlayerFilesView'
 import type { HardestClears } from './bindings/HardestClears'
 import type { ListedScore } from './bindings/ListedScore'
+import type { LavaRoom } from './bindings/LavaRoom'
 import type { Score } from './bindings/Score'
 import type { Sections } from './bindings/Sections'
 import type { Settings } from './bindings/Settings'
@@ -234,6 +235,8 @@ export const api = {
 		invoke<void>('request_game_status', { server, founder }),
 
 	pveScore: () => invoke<Score | null>('pve_score'),
+	/** lavabalance's ratings for the room we are in; `null` unless it is a lava room. */
+	lavaRoom: () => invoke<LavaRoom | null>('lava_room'),
 	/** A mode's hardest clears; `null` while PvE stats are switched off. */
 	pveHardestClears: (mode: string) =>
 		invoke<HardestClears | null>('pve_hardest_clears', { mode }),

@@ -1,0 +1,207 @@
+import { cleanup, render } from '@solidjs/testing-library'
+import { createRoot, createSignal } from 'solid-js'
+import { afterEach, describe, expect, test, vi } from 'vitest'
+import type { LavaMember } from '../../ipc/bindings/LavaMember'
+import type { LavaRoom } from '../../ipc/bindings/LavaRoom'
+import type { UserView } from '../../ipc/bindings/UserView'
+import { markOf } from '../../lib/lava/display'
+import { createLavaRoom, LAVA_REFRESH_MS } from '../../lib/lava/room'
+import { type LavaSplit, lavaSplit } from '../../lib/lava/split'
+import { PlayerRow, WatcherRow } from '../../components/PlayerRow'
+import { LAVABALANCE_BOT, lavaAction } from './LavaPanel'
+import type { RoomModel } from './model'
+
+const member = (name: string, mu: number): LavaMember => ({
+	name,
+	standing: 'rated',
+	rating: { mu, sigma: 4, games: 100 },
+})
+
+/** Four players, the two strong ones together on ally team 0. */
+const lava: LavaRoom = {
+	checkedAt: '2026-12-20T21:00:00Z',
+	stale: false,
+	members: [member('a', 45), member('b', 44), member('c', 20), member('d', 19)],
+}
+const stacked = [
+	{ name: 'a', allyTeam: 0 },
+	{ name: 'b', allyTeam: 0 },
+	{ name: 'c', allyTeam: 1 },
+	{ name: 'd', allyTeam: 1 },
+]
+
+type Fake = {
+	boss?: string | null
+	autoBalance?: string | null
+	me?: string
+	running?: boolean
+	members?: string[]
+	spads?: boolean
+}
+
+function fakeRoom(over: Fake = {}): RoomModel {
+	return {
+		caps: { spads: over.spads ?? true, runs: false },
+		my: () => ({
+			boss: over.boss ?? null,
+			autoBalance: over.autoBalance ?? 'off',
+		}),
+		me: () => over.me ?? 'a',
+		running: () => (over.running ? { vacated: [] } : null),
+		battle: () => ({ members: over.members ?? ['a', 'b', 'c', 'd'] }),
+	} as unknown as RoomModel
+}
+
+const split = (): LavaSplit => lavaSplit(lava, stacked)
+
+describe('what the balance button does', () => {
+	test('a boss applies the split in one line', () => {
+		const action = lavaAction(fakeRoom({ boss: 'a' }), split())
+		expect(action.kind).toBe('send')
+		expect(action.kind === 'send' && action.label).toBe('Apply')
+		expect(action.kind === 'send' && action.lines).toHaveLength(1)
+		expect(action.kind === 'send' && action.lines[0]).toMatch(/^!fb \(/)
+	})
+
+	test('a boss in a self-balancing room turns that off first', () => {
+		const action = lavaAction(
+			fakeRoom({ boss: 'a', autoBalance: 'on' }),
+			split(),
+		)
+		expect(action.kind === 'send' && action.lines).toEqual([
+			'!set autoBalance off',
+			expect.stringMatching(/^!fb /),
+		])
+	})
+
+	test('anyone else calls a vote', () => {
+		const action = lavaAction(fakeRoom(), split())
+		expect(action.kind === 'send' && action.label).toBe('Call a vote')
+		expect(action.kind === 'send' && action.lines[0]).toMatch(/^!cv fb \(/)
+	})
+
+	test('nobody but a boss can when the room balances itself', () => {
+		expect(
+			lavaAction(fakeRoom({ autoBalance: 'advanced' }), split()).kind,
+		).toBe('none')
+	})
+
+	test('the lavabalance bot bossing the room is left to balance it', () => {
+		const action = lavaAction(
+			fakeRoom({
+				boss: LAVABALANCE_BOT,
+				members: ['a', 'b', 'c', 'd', LAVABALANCE_BOT],
+			}),
+			split(),
+		)
+		expect(action.kind === 'none' && action.reason).toContain('.balance')
+	})
+
+	test('nothing while a game runs, or when nothing would move', () => {
+		expect(
+			lavaAction(fakeRoom({ boss: 'a', running: true }), split()).kind,
+		).toBe('none')
+		const settled = split()
+		if (settled.kind !== 'split') throw new Error('expected a split')
+		const even = lavaSplit(
+			lava,
+			stacked.map((s) => ({
+				...s,
+				allyTeam: settled.teams[0].includes(s.name) ? 0 : 1,
+			})),
+		)
+		expect(lavaAction(fakeRoom({ boss: 'a' }), even)).toEqual({
+			kind: 'none',
+			reason: 'The teams are already the most even split.',
+		})
+	})
+
+	test('a room that hears nobody gets no button', () => {
+		expect(lavaAction(fakeRoom({ spads: false }), split()).kind).toBe('none')
+	})
+})
+
+const user = (name: string): UserView => ({
+	name,
+	country: 'SE',
+	userId: 1,
+	lobbyClient: 'modlobby',
+	status: { inGame: false, away: false, rank: 0, moderator: false, bot: false },
+	battleStatus: {
+		ready: true,
+		team: 0,
+		allyTeam: 0,
+		player: true,
+		handicap: 0,
+		sync: 'synced',
+		side: 0,
+	},
+	battleId: 1,
+})
+
+describe('the mark beside the regular rating', () => {
+	afterEach(cleanup)
+	const skill = { value: 23.4, origin: 'plugin' as const, sigma: 0.9 }
+
+	test('a lava room shows LOS after the rating', () => {
+		const mark = markOf(member('a', 45), lava.checkedAt)
+		const { container } = render(() => (
+			<PlayerRow user={user('a')} skill={skill} lava={mark} me={false} />
+		))
+		expect(container.querySelector('.skill-pair')?.textContent).toBe('23(41)')
+		expect(container.querySelector('.los')?.getAttribute('title')).toContain(
+			'(LOS) 41.0',
+		)
+	})
+
+	test('a hidden rating shows nothing but keeps the column', () => {
+		const { container } = render(() => (
+			<WatcherRow user={user('h')} skill={skill} lava={null} me={false} />
+		))
+		expect(container.querySelector('.skill-pair')).not.toBeNull()
+		expect(container.querySelector('.los')).toBeNull()
+	})
+
+	test('any other room is drawn as before', () => {
+		const { container } = render(() => (
+			<PlayerRow user={user('a')} skill={skill} me={false} />
+		))
+		expect(container.querySelector('.skill-pair')).toBeNull()
+		expect(container.querySelector('.skill')?.textContent).toBe('23')
+	})
+})
+
+describe('the room’s ratings', () => {
+	test('asked when the room changes and once a minute, newest answer kept', async () => {
+		vi.useFakeTimers()
+		const ask = vi.fn(async () => lava)
+		const [key, setKey] = createSignal('a|b')
+		const read = createRoot((dispose) => {
+			const lava = createLavaRoom(key, ask)
+			return { lava, dispose }
+		})
+		await vi.waitFor(() => expect(read.lava()).toEqual(lava))
+		setKey('a|b|c')
+		await Promise.resolve()
+		expect(ask).toHaveBeenCalledTimes(2)
+		vi.advanceTimersByTime(LAVA_REFRESH_MS)
+		expect(ask).toHaveBeenCalledTimes(3)
+		read.dispose()
+		vi.advanceTimersByTime(LAVA_REFRESH_MS)
+		expect(ask).toHaveBeenCalledTimes(3)
+		vi.useRealTimers()
+	})
+
+	test('a failed ask shows nothing rather than an old room', async () => {
+		const ask = vi.fn(async (): Promise<LavaRoom | null> => {
+			throw new Error('down')
+		})
+		const read = createRoot((dispose) => ({
+			lava: createLavaRoom(() => 'x', ask),
+			dispose,
+		}))
+		await vi.waitFor(() => expect(ask).toHaveBeenCalled())
+		expect(read.lava()).toBeNull()
+		read.dispose()
+	})
+})

@@ -10,11 +10,14 @@ import { WatcherRow } from '../../components/PlayerRow'
 import type { UserView } from '../../ipc/bindings/UserView'
 import { localStore, readFlag, writeFlag } from '../../lib/resize'
 import { isBoss } from '../../lib/roster'
+import type { LavaMark } from '../../lib/lava/display'
 import type { Skill } from '../../lib/skill'
 
 /** What both cards need to draw a person. */
 type People = {
 	skillOf: (name: string) => Skill | null
+	/** lavabalance's LOS per row, in a lava room; `undefined` elsewhere. */
+	lavaOf?: (name: string) => LavaMark | null | undefined
 	me: string | null
 	isFriend: (name: string) => boolean
 	boss: string | null
@@ -170,6 +173,7 @@ function contentHeight(card: HTMLElement): number {
 
 const people = (p: People): People => ({
 	skillOf: p.skillOf,
+	lavaOf: p.lavaOf,
 	me: p.me,
 	isFriend: p.isFriend,
 	boss: p.boss,
@@ -214,6 +218,7 @@ export function WatcherCard(
 		<WatcherRow
 			user={user}
 			skill={props.skillOf(user.name)}
+			lava={props.lavaOf?.(user.name)}
 			me={user.name === props.me}
 			friend={props.isFriend(user.name)}
 			boss={isBoss(props.boss, user.name)}

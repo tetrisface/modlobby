@@ -10,6 +10,7 @@ mod flash;
 mod game_history;
 mod ingame;
 mod lan;
+mod lava;
 mod logging;
 mod overlay;
 mod presets;
@@ -649,6 +650,7 @@ pub fn run() {
 		})
 		.register_asynchronous_uri_scheme_protocol(thumbs::SCHEME, thumbs::serve)
 		.invoke_handler(tauri::generate_handler![
+			lava::lava_room,
 			widgets::widget_usage,
 			widgets::widget_usage_generated_at,
 			widgets::widget_installed,

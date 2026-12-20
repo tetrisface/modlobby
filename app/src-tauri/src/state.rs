@@ -100,6 +100,8 @@ pub struct App {
 	pub pve_listed: pve::Listed,
 	/// The same service's hardest clears of each mode, kept a few minutes.
 	pub pve_hardest: pve::Hardest,
+	/// lavabalance's ratings, mirrored by pve.bar, kept on disk between runs.
+	pub lava: ::lava::Service,
 	/// BAR's map index for this run, loaded the first time anything asks.
 	map_index: tokio::sync::Mutex<MapIndexHeld>,
 	/// What of BAR's news has already been read, kept between runs.
@@ -179,6 +181,7 @@ impl App {
 			pve: pve::Service::new(http.clone(), pve::ENDPOINT),
 			pve_listed: pve::Listed::new(http.clone(), pve::LIVE_GAMES_ENDPOINT),
 			pve_hardest: pve::Hardest::new(http.clone(), pve::HARDEST_CLEARS_ENDPOINT),
+			lava: ::lava::Service::new(http.clone(), ::lava::ENDPOINT, &cache_dir),
 			thumbs: content::map_thumb::Service::new(http.clone(), &cache_dir),
 			translation: content::translation::Store::new(
 				http.clone(),
