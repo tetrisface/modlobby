@@ -4970,7 +4970,7 @@ input[type='checkbox'].v-edit {
    where players start. Reads as part of the line rather than as a form. */
 .card-choice {
 	display: inline-flex;
-	align-items: center;
+	align-items: baseline;
 	gap: 0.25rem;
 }
 
@@ -4980,6 +4980,9 @@ input[type='checkbox'].v-edit {
 	border: none;
 	border-bottom: 1px dotted var(--line);
 	padding: 0 0.125rem;
+	/* base-select's own 24px floor would make the box taller than the line,
+	   and the dotted underline would hang well below the text. */
+	min-height: 0;
 	font: inherit;
 	font-weight: 600;
 	cursor: pointer;
