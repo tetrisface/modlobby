@@ -827,6 +827,15 @@ pub struct Overlay {
 	/// so a game launched from Chobby behaves exactly as it always did. It is
 	/// still someone else's directory, which is why it is a setting.
 	pub in_game_escape: bool,
+	/// Whether a game that would cover its display is drawn one pixel column
+	/// short of it, under a window stretched over the whole display with a
+	/// black 1 px edge on the right. Windows only.
+	///
+	/// On some displays every switch away from a game whose picture covers
+	/// the display exactly goes black for a second or more; the taskbar only
+	/// hides behind a window that covers it. Off by default: most displays
+	/// switch cleanly, and the edge is a visible line.
+	pub edge_line: bool,
 }
 
 impl Default for Overlay {
@@ -836,6 +845,7 @@ impl Default for Overlay {
 			hotkey: "Alt+Shift+L".into(),
 			return_focus_to_game: true,
 			in_game_escape: true,
+			edge_line: false,
 		}
 	}
 }

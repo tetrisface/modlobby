@@ -299,12 +299,15 @@ pub fn os_build() -> String {
 /// `overlay_config_dir` is where a borderless copy of the user's settings may
 /// be kept, when they have the overlay on and their own settings would put the
 /// game in exclusive full screen. Passing `None`, or having settings that
-/// already work, launches against their configuration untouched.
+/// already work, launches against their configuration untouched. A game
+/// that would cover a display in `edge_on` is fitted one column short of it
+/// ([`recoil::window_mode::edge_line`]).
 pub fn spawn_open(
 	dirs: &DataDirs,
 	engine_version: &str,
 	target: String,
 	overlay_config_dir: Option<&Path>,
+	edge_on: &[recoil::window_mode::Display],
 	menu: Option<recoil::MenuArchive>,
 	files: &[(PathBuf, String)],
 ) -> Result<Launched, String> {
@@ -313,6 +316,7 @@ pub fn spawn_open(
 		engine_version,
 		target,
 		overlay_config_dir,
+		edge_on,
 		menu,
 		None,
 		files,
@@ -330,11 +334,13 @@ struct Prepared {
 /// Everything [`spawn_open`] does before the engine starts. With `builds`,
 /// that directory is read too: a view of the lobby's builds, for a game the
 /// player trusts with their own rights.
+#[allow(clippy::too_many_arguments)]
 fn prepare_open(
 	dirs: &DataDirs,
 	engine_version: &str,
 	target: String,
 	overlay_config_dir: Option<&Path>,
+	edge_on: &[recoil::window_mode::Display],
 	menu: Option<recoil::MenuArchive>,
 	builds: Option<&Path>,
 	files: &[(PathBuf, String)],
@@ -354,7 +360,7 @@ fn prepare_open(
 	let config = overlay_config_dir.and_then(|dir| {
 		let data_dirs = settings_dirs(dirs, &engine);
 		let data_dirs: Vec<&Path> = data_dirs.iter().map(PathBuf::as_path).collect();
-		recoil::window_mode::borderless_config(&data_dirs, engine_version, dir)
+		recoil::window_mode::borderless_config(&data_dirs, engine_version, dir, edge_on)
 			.inspect_err(|err| tracing::warn!(%err, "no borderless config; overlay may not show"))
 			.ok()
 			.flatten()
@@ -414,11 +420,13 @@ fn start_open(prepared: Prepared) -> Result<Launched, String> {
 /// directory reset and seeded, its config written with sockets off, the
 /// probe run inside the same container, and only then the engine, reading
 /// every data directory and writing nowhere else.
+#[allow(clippy::too_many_arguments)]
 pub async fn spawn(
 	dirs: &DataDirs,
 	engine_version: &str,
 	target: String,
 	overlay_config_dir: Option<&Path>,
+	edge_on: &[recoil::window_mode::Display],
 	menu: Option<recoil::MenuArchive>,
 	files: &LaunchFiles,
 	mode: Mode<'_>,
@@ -430,6 +438,7 @@ pub async fn spawn(
 				engine_version,
 				target,
 				overlay_config_dir,
+				edge_on,
 				menu,
 				&files.open,
 			);
@@ -442,6 +451,7 @@ pub async fn spawn(
 				engine_version,
 				target,
 				overlay_config_dir,
+				edge_on,
 				menu,
 				Some(&view),
 				&files.open,
@@ -453,6 +463,7 @@ pub async fn spawn(
 				engine_version,
 				target,
 				overlay_config_dir.is_some(),
+				edge_on,
 				menu,
 				files,
 				home,
@@ -506,8 +517,9 @@ pub async fn spawn(
 	.map_err(|err| failed("marking the mods directory", err))?;
 	let data_dirs = settings_dirs(dirs, &engine);
 	let data_dirs: Vec<&Path> = data_dirs.iter().map(PathBuf::as_path).collect();
-	let config = crate::mods::write_config(mods, &data_dirs, engine_version, theirs.as_deref())
-		.map_err(|err| failed("writing the mods config", err))?;
+	let config =
+		crate::mods::write_config(mods, &data_dirs, engine_version, theirs.as_deref(), edge_on)
+			.map_err(|err| failed("writing the mods config", err))?;
 	write_files(&mods.write, &files.mods)
 		.map_err(|err| failed("writing into the mods directory", err))?;
 
@@ -590,11 +602,13 @@ pub async fn spawn(
 /// player's settings handed over as a copy, the way an open launch would
 /// resolve them, kept beside what went in so the changes go back at exit.
 /// No reset, seed or capture: BAR's files stay where BAR keeps them.
+#[allow(clippy::too_many_arguments)]
 async fn spawn_home(
 	dirs: &DataDirs,
 	engine_version: &str,
 	target: String,
 	overlay: bool,
+	edge_on: &[recoil::window_mode::Display],
 	menu: Option<recoil::MenuArchive>,
 	files: &LaunchFiles,
 	home: Home<'_>,
@@ -625,7 +639,10 @@ async fn spawn_home(
 	let data_dirs: Vec<&Path> = data_dirs.iter().map(PathBuf::as_path).collect();
 	let borderless =
 		overlay && !recoil::window_mode::window_mode(&data_dirs, engine_version).can_be_covered();
-	let text = recoil::window_mode::settings_copy(&data_dirs, engine_version, borderless);
+	let text = recoil::window_mode::edge_line(
+		&recoil::window_mode::settings_copy(&data_dirs, engine_version, borderless),
+		edge_on,
+	);
 	let copy = dirs.write.join(SANDBOX_CONFIG);
 	std::fs::write(&copy, &text).map_err(|err| failed("writing the settings copy", err))?;
 	if let Some(parent) = home.before.parent() {
@@ -804,6 +821,46 @@ pub fn spawn_download(download: &recoil::Download) -> Result<Child, String> {
 		.kill_on_drop(true)
 		.spawn()
 		.map_err(|err| format!("spawning pr-downloader: {err}"))
+}
+
+/// The desktop's displays, in the pixels the engine places its window in.
+#[cfg(windows)]
+pub fn displays() -> Vec<recoil::window_mode::Display> {
+	use recoil::window_mode::Display;
+	use windows_sys::Win32::Foundation::{LPARAM, RECT, TRUE};
+	use windows_sys::Win32::Graphics::Gdi::{EnumDisplayMonitors, HDC, HMONITOR};
+	use windows_sys::core::BOOL;
+
+	unsafe extern "system" fn each(_: HMONITOR, _: HDC, area: *mut RECT, found: LPARAM) -> BOOL {
+		// SAFETY: `found` is the vector below and `area` the display's
+		// rectangle; both outlive the enumeration, which is synchronous.
+		let (found, area) = unsafe { (&mut *(found as *mut Vec<Display>), &*area) };
+		found.push(Display {
+			x: area.left,
+			y: area.top,
+			width: area.right - area.left,
+			height: area.bottom - area.top,
+		});
+		TRUE
+	}
+
+	let mut found: Vec<Display> = Vec::new();
+	// SAFETY: no device context and no clip, so every display, in desktop
+	// coordinates; `each` matches the callback's signature.
+	unsafe {
+		EnumDisplayMonitors(
+			std::ptr::null_mut(),
+			std::ptr::null(),
+			Some(each),
+			&raw mut found as LPARAM,
+		);
+	}
+	found
+}
+
+#[cfg(not(windows))]
+pub fn displays() -> Vec<recoil::window_mode::Display> {
+	Vec::new()
 }
 
 #[cfg(test)]
@@ -1074,6 +1131,7 @@ mod confined {
 			"0.0.0",
 			"script.txt".into(),
 			None,
+			&[],
 			Some(menu),
 			None,
 			&files,
@@ -1107,6 +1165,7 @@ mod confined {
 			"0.0.0",
 			"script.txt".into(),
 			None,
+			&[],
 			None,
 			&escape_files(),
 			mode(Arc::new(recording), &mods, dir.path(), None),
@@ -1140,6 +1199,7 @@ mod confined {
 			"0.0.0",
 			"script.txt".into(),
 			None,
+			&[],
 			None,
 			&escape_files(),
 			mode(Arc::new(recording), &mods, dir.path(), None),
@@ -1200,6 +1260,7 @@ mod confined {
 			"0.0.0",
 			"script.txt".into(),
 			None,
+			&[],
 			None,
 			&escape_files(),
 			Mode::Home(Home {
@@ -1270,6 +1331,7 @@ mod confined {
 			"0.0.0",
 			"script.txt".into(),
 			None,
+			&[],
 			None,
 			&escape_files(),
 			Mode::Home(Home {
@@ -1309,6 +1371,7 @@ mod confined {
 			"0.0.0",
 			replay.to_string_lossy().into_owned(),
 			None,
+			&[],
 			None,
 			&escape_files(),
 			Mode::Home(Home {
@@ -1336,7 +1399,7 @@ mod confined {
 		let dirs = engine_in(dir.path());
 		let mark = dirs.write.join(crate::mods::CONFINED_MARK);
 		std::fs::write(&mark, "left by a sandboxed BAR that crashed").unwrap();
-		let _ = spawn_open(&dirs, "0.0.0", "script.txt".into(), None, None, &[]);
+		let _ = spawn_open(&dirs, "0.0.0", "script.txt".into(), None, &[], None, &[]);
 		assert!(!mark.exists());
 	}
 
@@ -1353,6 +1416,7 @@ mod confined {
 			"0.0.0",
 			"script.txt".into(),
 			None,
+			&[],
 			None,
 			&escape_files(),
 			mode(Arc::new(refuse), &mods, dir.path(), None),
@@ -1390,6 +1454,7 @@ mod confined {
 			"0.0.0",
 			replay.to_string_lossy().into_owned(),
 			None,
+			&[],
 			None,
 			&LaunchFiles::default(),
 			mode(Arc::new(recording), &mods, dir.path(), None),
@@ -1425,6 +1490,7 @@ mod confined {
 			"0.0.0",
 			"script.txt".into(),
 			None,
+			&[],
 			None,
 			&LaunchFiles::default(),
 			mode(Arc::new(recording), &mods, dir.path(), None),
@@ -1508,6 +1574,7 @@ mod confined {
 			"0.0.0",
 			"script.txt".into(),
 			None,
+			&[],
 			None,
 			Some(&view),
 			&[],
@@ -1532,8 +1599,17 @@ mod confined {
 				.join("modinfo.lua")
 				.is_file()
 		);
-		let open =
-			prepare_open(&dirs, "0.0.0", "script.txt".into(), None, None, None, &[]).unwrap();
+		let open = prepare_open(
+			&dirs,
+			"0.0.0",
+			"script.txt".into(),
+			None,
+			&[],
+			None,
+			None,
+			&[],
+		)
+		.unwrap();
 		assert!(!open.launch.read_dirs.contains(&mods.builds));
 	}
 
@@ -1596,6 +1672,7 @@ mod confined {
 			"0.0.0",
 			"script.txt".into(),
 			None,
+			&[],
 			None,
 			&LaunchFiles::default(),
 			mode(Arc::new(recording), &mods, dir.path(), Some(set)),
@@ -1633,6 +1710,7 @@ mod confined {
 			"0.0.0",
 			"script.txt".into(),
 			None,
+			&[],
 			None,
 			&LaunchFiles::default(),
 			mode(Arc::new(recording), &mods, dir.path(), Some(set)),
@@ -1665,6 +1743,7 @@ mod confined {
 			"0.0.0",
 			"script.txt".into(),
 			None,
+			&[],
 			None,
 			&LaunchFiles::default(),
 			mode(Arc::new(recording), &mods, dir.path(), Some(set.clone())),

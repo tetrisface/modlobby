@@ -332,19 +332,21 @@ pub const PINNED: &[(&str, &str)] = &[
 
 /// Writes `<write>/springsettings.cfg` afresh with [`PINNED`] and the
 /// borderless keys over the player's settings: `theirs` when the last game
-/// of the same mods left some, else those read from `data_dirs`. Where it is.
+/// of the same mods left some, else those read from `data_dirs`, fitted to
+/// [`recoil::window_mode::edge_line`] on `edge_on`. Where it is.
 pub fn write_config(
 	mods: &ModsLayout,
 	data_dirs: &[&Path],
 	engine_version: &str,
 	theirs: Option<&str>,
+	edge_on: &[recoil::window_mode::Display],
 ) -> io::Result<PathBuf> {
 	let path = mods.write.join("springsettings.cfg");
 	let text = match theirs {
 		Some(theirs) => recoil::window_mode::config_text_over(theirs, PINNED),
 		None => recoil::window_mode::config_text(data_dirs, engine_version, PINNED),
 	};
-	std::fs::write(&path, text)?;
+	std::fs::write(&path, recoil::window_mode::edge_line(&text, edge_on))?;
 	Ok(path)
 }
 
@@ -549,7 +551,7 @@ mod tests {
 		.unwrap();
 		let mods = layout(&theirs);
 		std::fs::create_dir_all(&mods.write).unwrap();
-		let config = write_config(&mods, &[&theirs], "2026.09.01", None).unwrap();
+		let config = write_config(&mods, &[&theirs], "2026.09.01", None, &[]).unwrap();
 		assert_eq!(config, mods.write.join("springsettings.cfg"));
 		let text = std::fs::read_to_string(&config).unwrap();
 		let value = |key: &str| {
@@ -578,7 +580,7 @@ mod tests {
 			"LuaSocketEnabled = 1\n",
 		)
 		.unwrap();
-		write_config(&mods, &[], "2026.09.01", None).unwrap();
+		write_config(&mods, &[], "2026.09.01", None, &[]).unwrap();
 		let text = std::fs::read_to_string(mods.write.join("springsettings.cfg")).unwrap();
 		assert!(text.contains("LuaSocketEnabled = 0"), "{text}");
 		assert!(!text.contains("LuaSocketEnabled = 1"), "{text}");

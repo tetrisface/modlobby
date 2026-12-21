@@ -5,6 +5,9 @@
  */
 export const IS_MAC = /Macintosh|Mac OS X/.test(navigator.userAgent)
 
+/** Whether this is Windows, for settings only Windows can act on. */
+export const IS_WINDOWS = /Windows/.test(navigator.userAgent)
+
 /** The key a shortcut is held with, for prose: `⌘` on a Mac, `Ctrl` elsewhere. */
 export const MOD = IS_MAC ? '⌘' : 'Ctrl'
 

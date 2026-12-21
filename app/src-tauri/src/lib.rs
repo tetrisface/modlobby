@@ -33,6 +33,7 @@ fn overlay_settings(settings: &settings::Settings) -> overlay::OverlaySettings {
 		hotkey: settings.overlay.hotkey.clone(),
 		return_focus_to_game: settings.overlay.return_focus_to_game,
 		in_game_escape: settings.overlay.in_game_escape,
+		edge_line: settings.overlay.edge_line,
 	}
 }
 
@@ -110,6 +111,7 @@ pub(crate) async fn push_settings(handle: &tauri::AppHandle, settings: &settings
 	let _ = client
 		.set_overlay_config_dir(overlay_config_dir(settings))
 		.await;
+	let _ = client.set_edge_line(settings.overlay.edge_line).await;
 	let _ = client.set_idle_timeout(idle_timeout(settings)).await;
 	let _ = client
 		.set_rapid_masters(per_server(settings, |entry| entry.rapid.as_deref()))
@@ -417,6 +419,9 @@ pub fn run() {
 				)
 				.run(),
 			);
+			// And the game's window over the column the edge line leaves.
+			#[cfg(windows)]
+			tauri::async_runtime::spawn(overlay::edge::Edge::new(controller.clone()).run());
 			// Held by the app so it lives as long as the process, and so the
 			// exit handler can drop it — dropping is what removes the widget.
 			let held: InGameHandle = std::sync::Arc::new(std::sync::Mutex::new(None));

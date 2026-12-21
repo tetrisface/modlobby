@@ -98,6 +98,7 @@ function loaded(): Settings {
 			hotkey: 'Alt+Shift+L',
 			returnFocusToGame: true,
 			inGameEscape: true,
+			edgeLine: false,
 		},
 		tweaks: { styluaConfig: null, defaultSlot: 'tweakdefs1' },
 		logging: { filter: 'info' },
