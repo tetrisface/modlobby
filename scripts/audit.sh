@@ -12,6 +12,10 @@
 # - ws at 8.23.1 under happy-dom 21.0.4, the tests' DOM, whose `^8.21.0` the
 #   lockfile held at 8.21.3 (GHSA-37g9-w4hg-h9qr). Goes once the lockfile
 #   would resolve 8.23.0 or later without it.
+# - parse5 at 8.1.1 under babel-plugin-jsx-dom-expressions 0.40.10, Solid's
+#   JSX compiler, whose `^7.1.2` stops at 7.3.0 (GHSA-wp8c-jm64-5g84). 8.x
+#   ships only as an ES module, which the compiler's `require` loads on Node
+#   26. Goes once the compiler asks for 8.1.1 or later; 0.40.14 does not.
 #
 # Ignored: GHSA-fc5q-39xc-vjpf, a ReDoS in picomatch through 4.0.7 with no
 # fixed release to move to. picomatch is only in vite's and vitest's tree,

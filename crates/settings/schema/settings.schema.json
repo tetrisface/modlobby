@@ -95,6 +95,7 @@
     "overlay": {
       "$ref": "#/$defs/Overlay",
       "default": {
+        "edgeLine": false,
         "enabled": true,
         "hotkey": "Alt+Shift+L",
         "inGameEscape": true,
@@ -680,6 +681,11 @@
       "description": "The lobby raised over a running game by a hotkey.",
       "type": "object",
       "properties": {
+        "edgeLine": {
+          "description": "Whether a game that would cover its display is drawn one pixel column\nshort of it, under a window stretched over the whole display with a\nblack 1 px edge on the right. Windows only.\n\nOn some displays every switch away from a game whose picture covers\nthe display exactly goes black for a second or more; the taskbar only\nhides behind a window that covers it. Off by default: most displays\nswitch cleanly, and the edge is a visible line.",
+          "type": "boolean",
+          "default": false
+        },
         "enabled": {
           "type": "boolean",
           "default": true
