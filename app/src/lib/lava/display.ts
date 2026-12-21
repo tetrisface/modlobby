@@ -19,11 +19,17 @@ export function losOf(member: LavaMember | undefined): number | null {
 	return shownLosOf(rating.mu, rating.sigma, rating.games)
 }
 
+/** `31`, `–` for a newcomer, `null` where nothing is shown. */
+export function losFigure(member: LavaMember | undefined): string | null {
+	if (member?.standing === 'new') return '–'
+	const los = losOf(member)
+	return los === null ? null : String(Math.round(los))
+}
+
 /** `(31)`, `(–)` for a newcomer, `null` where nothing is shown. */
 export function losText(member: LavaMember | undefined): string | null {
-	if (member?.standing === 'new') return '(–)'
-	const los = losOf(member)
-	return los === null ? null : `(${Math.round(los)})`
+	const figure = losFigure(member)
+	return figure === null ? null : `(${figure})`
 }
 
 /** `14:05` in the reader's own clock, for a check time. */
@@ -60,7 +66,7 @@ export function teamLos(members: Array<LavaMember | undefined>): number | null {
 	return total / known.length
 }
 
-/** What a row shows after the regular rating, and its tooltip. */
+/** What a row shows after the regular rating, behind a volcano, and its tooltip. */
 export type LavaMark = { text: string; title: string }
 
 /**
@@ -71,6 +77,6 @@ export function markOf(
 	member: LavaMember | undefined,
 	checkedAt: string,
 ): LavaMark | null {
-	const text = losText(member)
+	const text = losFigure(member)
 	return text === null ? null : { text, title: losTitle(member, checkedAt) }
 }

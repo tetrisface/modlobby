@@ -1,11 +1,14 @@
-//! Whether a room runs the LAVA tweak pack.
+//! Whether a room is a lava room. Either of two signs makes it one; nothing
+//! keys on the room's title.
 //!
-//! lavabalance's own rule (`src/lavaos/lava.ts`, `isLavaGame`), so a room
-//! counts here exactly when its games would count there: decode every tweak
-//! slot, and require one of the lava pack's core signatures and at least two
-//! signatures in all. Single files such as OneBigNuke circulate in other rooms,
-//! so one hit is not enough. Nothing keys on the room's title or host: the
-//! tweaks are what make it lava.
+//! The LAVA tweak pack, by lavabalance's own rule (`src/lavaos/lava.ts`,
+//! `isLavaGame`), so these rooms count here exactly when their games would
+//! count there: decode every tweak slot, and require one of the lava pack's
+//! core signatures and at least two signatures in all. Single files such as
+//! OneBigNuke circulate in other rooms, so one hit is not enough.
+//!
+//! lavabalance's bot among the bosses, whatever the tweaks: the lobby's
+//! classic setup drops the pack and keeps the bot.
 
 /// The lava pack's own files: one of these must be present.
 const CORE: [&str; 3] = ["lavapack", "lava qol", "lava sky ops"];
@@ -31,6 +34,21 @@ pub fn is_lava<'a>(modoptions: impl IntoIterator<Item = (&'a str, &'a str)>) -> 
 	let core = CORE.iter().filter(|sig| text.contains(*sig)).count();
 	let extra = EXTRA.iter().filter(|sig| text.contains(*sig)).count();
 	core >= 1 && core + extra >= 2
+}
+
+/// lavabalance's bot account.
+pub const BOT_NAME: &str = "lavabalance";
+
+/// The same account by id, which a rename leaves as it is.
+pub const BOT_ID: u64 = 617_742;
+
+/// Whether lavabalance's bot is among these bosses, as SPADS lists them: names
+/// joined with commas. `id_of` gives a name's account id where it is known.
+pub fn bossed_by_bot(bosses: &str, id_of: impl Fn(&str) -> Option<u64>) -> bool {
+	bosses
+		.split(',')
+		.map(str::trim)
+		.any(|boss| boss == BOT_NAME || id_of(boss) == Some(BOT_ID))
 }
 
 /// `tweakdefs`, `tweakunits`, and their numbered slots.
@@ -149,5 +167,19 @@ mod tests {
 	fn cleared_slots_and_standard_padding_are_fine() {
 		let pack = format!("{}==", blob("-- LavaPack v5\n-- Roomba\n"));
 		assert!(is_lava([("tweakdefs", "0"), ("tweakdefs1", pack.as_str())]));
+	}
+
+	#[test]
+	fn the_bot_is_found_among_several_bosses_by_name_or_by_id() {
+		let unknown = |_: &str| None;
+		assert!(bossed_by_bot("lavabalance,Lucifer_", unknown));
+		assert!(bossed_by_bot("Lucifer_, lavabalance", unknown));
+		// Renamed: the id still says who it is.
+		assert!(bossed_by_bot("Lucifer_,magma", |name| {
+			(name == "magma").then_some(BOT_ID)
+		}));
+		assert!(!bossed_by_bot("Lucifer_,GODOFWAR09", |_| Some(1)));
+		assert!(!bossed_by_bot("lavabalance2", unknown));
+		assert!(!bossed_by_bot("", unknown));
 	}
 }

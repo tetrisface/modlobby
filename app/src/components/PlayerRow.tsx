@@ -4,7 +4,15 @@ import type { DownloadStatus } from '../ipc/bindings/DownloadStatus'
 import type { UserView } from '../ipc/bindings/UserView'
 import type { LavaMark } from '../lib/lava/display'
 import { type Skill, skillText, skillTier, skillTitle } from '../lib/skill'
-import { Flag, Glyph, Marks, RankIcon, SideIcon, StatusIcon } from './icons'
+import {
+	Flag,
+	Glyph,
+	Marks,
+	RankIcon,
+	SideIcon,
+	StatusIcon,
+	Volcano,
+} from './icons'
 import { rowGesture } from '../lib/drag'
 import { isGameMode } from '../lib/roster'
 import {
@@ -351,6 +359,7 @@ function SkillCell(props: {
 				<Show when={props.lava}>
 					{(mark) => (
 						<span class='los' title={mark().title}>
+							<Volcano />
 							{mark().text}
 						</span>
 					)}

@@ -33,7 +33,7 @@ use ts_rs::TS;
 
 pub mod detect;
 
-pub use detect::is_lava;
+pub use detect::{bossed_by_bot, is_lava};
 
 /// Where pve.bar publishes the mirror.
 pub const ENDPOINT: &str = "https://d29i3oohxql6zz.cloudfront.net/lavabalance/ratings.json";

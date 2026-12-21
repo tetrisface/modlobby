@@ -148,7 +148,13 @@ describe('the mark beside the regular rating', () => {
 		const { container } = render(() => (
 			<PlayerRow user={user('a')} skill={skill} lava={mark} me={false} />
 		))
-		expect(container.querySelector('.skill-pair')?.textContent).toBe('23(41)')
+		expect(container.querySelector('.skill-pair .skill')?.textContent).toBe(
+			'23',
+		)
+		expect(container.querySelector('.los')?.textContent).toBe('41')
+		expect(container.querySelector('.los use')?.getAttribute('href')).toBe(
+			'#stat-volcano',
+		)
 		expect(container.querySelector('.los')?.getAttribute('title')).toContain(
 			'(LOS) 41.0',
 		)

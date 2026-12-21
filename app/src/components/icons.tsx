@@ -212,6 +212,35 @@ export function IconSprite() {
 						stroke-linecap='round'
 					/>
 				</symbol>
+				{/* lavabalance's LOS, after the regular rating in a lava room: a
+            volcano. What tells it from a mountain: flanks that curve in, a
+            dip for the crater, and lava down the side, one stream to the foot
+            and a shorter one beside it.
+            Solid shapes, since outlines and sparks blur at the size of a
+            figure. The lava is magma: yellow at the crater, cooling to red
+            with distance from it. Its colours are the picture's own, apart
+            from the figure's beside it. */}
+				<radialGradient
+					id='stat-volcano-magma'
+					gradientUnits='userSpaceOnUse'
+					cx='10'
+					cy='6.6'
+					r='10'
+				>
+					<stop offset='0' stop-color='#ffd257' />
+					<stop offset='0.45' stop-color='#ff8f3a' />
+					<stop offset='1' stop-color='#ee4b2b' />
+				</radialGradient>
+				<symbol id='stat-volcano' viewBox='0 0 20 20'>
+					<path
+						d='M0.8 17.8 Q5.65 15.05 7.35 6 Q10 7.6 12.65 6 Q14.35 15.05 19.2 17.8 Z'
+						fill='var(--faint)'
+					/>
+					<path
+						d='M7.35 6 Q10 7.6 12.65 6 L13.23 8.6 L12.55 9.1 L13.75 13.2 L12.85 13.5 L11.5 9.3 L10.6 9.4 L10.5 16.3 L9.5 16.3 L9 9.5 L7.8 11.1 L6.77 8.6 Z'
+						fill='url(#stat-volcano-magma)'
+					/>
+				</symbol>
 
 				{/* Faction. The one coloured mark on a row, because `side` is chosen
             and known — unlike the colour the engine assigns at game start. */}
@@ -539,6 +568,15 @@ export function Gauge() {
 	return (
 		<svg class='icon gauge' aria-hidden='true'>
 			<use href='#stat-gauge' />
+		</svg>
+	)
+}
+
+/** Before a row's LOS; the mark's tooltip says the rest. */
+export function Volcano() {
+	return (
+		<svg class='icon volcano' aria-hidden='true'>
+			<use href='#stat-volcano' />
 		</svg>
 	)
 }

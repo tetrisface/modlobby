@@ -155,15 +155,19 @@ export function Room() {
 
 	/**
 	 * lavabalance's ratings, where this is a lava room. Asked again when who is
-	 * here or the room's tweaks change; only an online room has accounts to
-	 * rate, so any other room is never asked about.
+	 * here, who bosses, or the room's tweaks change; only an online room has
+	 * accounts to rate, so any other room is never asked about.
 	 */
 	const lava = createLavaRoom(
 		() => {
 			const tweaks = Object.entries(room.my()?.scriptTags ?? {})
 				.filter(([key]) => key.startsWith('game/modoptions/tweak'))
 				.map(([key, value]) => `${key}:${value.length}`)
-			return [...(battle()?.members ?? []), ...tweaks].join('|')
+			return [
+				room.my()?.boss ?? '',
+				...(battle()?.members ?? []),
+				...tweaks,
+			].join('|')
 		},
 		() => (room.caps.spads ? api.lavaRoom() : Promise.resolve(null)),
 	)
