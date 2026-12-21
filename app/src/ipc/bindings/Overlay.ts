@@ -30,4 +30,15 @@ export type Overlay = {
 	 * still someone else's directory, which is why it is a setting.
 	 */
 	inGameEscape: boolean
+	/**
+	 * Whether a game that would cover its display is drawn one pixel column
+	 * short of it, under a window stretched over the whole display with a
+	 * black 1 px edge on the right. Windows only.
+	 *
+	 * On some displays every switch away from a game whose picture covers
+	 * the display exactly goes black for a second or more; the taskbar only
+	 * hides behind a window that covers it. Off by default: most displays
+	 * switch cleanly, and the edge is a visible line.
+	 */
+	edgeLine: boolean
 }

@@ -15,6 +15,7 @@ members = [
     "crates/skirmish",
     "crates/pve",
     "crates/widgets",
+    "crates/lava",
     "crates/news",
     "crates/recoil",
     "crates/lan",
@@ -87,6 +88,7 @@ startbox = { path = "crates/startbox" }
 skirmish = { path = "crates/skirmish" }
 pve = { path = "crates/pve" }
 widgets = { path = "crates/widgets" }
+lava = { path = "crates/lava" }
 news = { path = "crates/news" }
 tweaks = { path = "crates/tweaks" }
 modoptions = { path = "crates/modoptions" }

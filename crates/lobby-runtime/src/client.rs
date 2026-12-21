@@ -815,6 +815,9 @@ enum Command {
 	/// would put the game in exclusive full screen. `None` while the
 	/// overlay is switched off, which is also when nothing is written.
 	SetOverlayConfigDir(Option<PathBuf>),
+	/// Whether a game that would cover its display is fitted one column short
+	/// of it ([`recoil::window_mode::edge_line`]), with the overlay on.
+	SetEdgeLine(bool),
 	SetMenuArchive(Option<recoil::MenuArchive>),
 	/// What a launch writes ahead of the engine.
 	SetLaunchFiles(launch::LaunchFiles),
@@ -1555,6 +1558,10 @@ impl Client {
 		self.send(Command::SetOverlayConfigDir(dir)).await
 	}
 
+	pub async fn set_edge_line(&self, on: bool) -> Result<(), ClientError> {
+		self.send(Command::SetEdgeLine(on)).await
+	}
+
 	/// Joins an empty public autohost; the first person in it becomes its
 	/// boss, which is how a public room of your own is made. Which one is
 	/// decided by latency and by which cluster has rooms to spare, inside
@@ -1775,6 +1782,8 @@ struct Runtime {
 	/// own would not let the overlay cover it. `None` leaves their settings
 	/// entirely alone, which is also what happens when they already work.
 	overlay_config_dir: Option<PathBuf>,
+	/// See [`Command::SetEdgeLine`].
+	edge_line: bool,
 	menu_archive: Option<recoil::MenuArchive>,
 	/// The room's engine, game, map and mutators the content check last ran
 	/// against; scanning the rapid index is too slow to repeat per message.
@@ -2392,6 +2401,7 @@ impl Runtime {
 			bar_check: crate::games::no_bar_check(),
 			engine_run: None,
 			overlay_config_dir: None,
+			edge_line: false,
 			menu_archive: None,
 			checked: None,
 			checked_lobby: None,
@@ -2472,6 +2482,7 @@ impl Runtime {
 			engine_version,
 			target,
 			self.overlay_config_dir.as_deref(),
+			&self.edge_on(),
 			self.menu_archive.clone(),
 			&self.launch_files,
 			self.launch_mode(how, &mods, set),
@@ -2530,6 +2541,7 @@ impl Runtime {
 			engine_version,
 			path.to_string_lossy().into_owned(),
 			self.overlay_config_dir.as_deref(),
+			&self.edge_on(),
 			self.menu_archive.clone(),
 			&self.launch_files.open,
 		) {
@@ -2641,6 +2653,7 @@ impl Runtime {
 			&version,
 			path,
 			self.overlay_config_dir.as_deref(),
+			&self.edge_on(),
 			self.menu_archive.clone(),
 			&self.launch_files,
 			self.launch_mode(
@@ -2698,6 +2711,16 @@ impl Runtime {
 			None => true,
 			Some(Engine::Started(_)) => self.engine_run.as_ref().is_some_and(|run| run.replay),
 			Some(_) => false,
+		}
+	}
+
+	/// The displays a game is fitted one column short of, read as it starts:
+	/// none unless the overlay and its edge line are both on.
+	fn edge_on(&self) -> Vec<recoil::window_mode::Display> {
+		if self.edge_line && self.overlay_config_dir.is_some() {
+			launch::displays()
+		} else {
+			Vec::new()
 		}
 	}
 
@@ -4045,6 +4068,7 @@ impl Runtime {
 					.await;
 			}
 			Command::SetOverlayConfigDir(dir) => self.overlay_config_dir = dir,
+			Command::SetEdgeLine(on) => self.edge_line = on,
 			Command::SetMenuArchive(menu) => self.menu_archive = menu,
 			Command::SetLaunchFiles(files) => self.launch_files = files,
 			Command::SetSkirmishPath(path) => self.skirmish_path = path,
@@ -4827,6 +4851,7 @@ impl Runtime {
 			&engine_version,
 			url,
 			self.overlay_config_dir.as_deref(),
+			&self.edge_on(),
 			self.menu_archive.clone(),
 			&self.launch_files,
 			self.launch_mode(how, &mods, set),

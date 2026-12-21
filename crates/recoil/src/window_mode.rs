@@ -198,6 +198,11 @@ fn flattened(data_dirs: &[&Path], engine_version: &str) -> String {
 /// down, 32 px short, and the taskbar over the bottom. A position they set
 /// themselves is kept, since that is how the game stays on the monitor they
 /// chose.
+///
+/// A full-screen setup also gets the display's size, `0` to the engine
+/// (`GetCfgWinRes`): its windowed keys hold whatever some earlier window
+/// left there, and a borderless window short of the display has the
+/// taskbar over its bottom edge.
 fn pinned(theirs: &str) -> Vec<(&'static str, &'static str)> {
 	let mut keys = vec![("Fullscreen", "0"), ("WindowBorderless", "1")];
 	keys.extend(
@@ -206,7 +211,62 @@ fn pinned(theirs: &str) -> Vec<(&'static str, &'static str)> {
 			.filter(|key| value_of(theirs, key).is_none())
 			.map(|key| (key, "0")),
 	);
+	if value_of(theirs, "Fullscreen").is_none_or(|value| truthy(&value)) {
+		keys.extend([("XResolutionWindowed", "0"), ("YResolutionWindowed", "0")]);
+	}
 	keys
+}
+
+/// A display, in the desktop's pixels, where the engine places its window.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Display {
+	pub x: i32,
+	pub y: i32,
+	pub width: i32,
+	pub height: i32,
+}
+
+/// `copy` with a borderless window that would cover its display fitted one
+/// column short of it, at its corner; anything else, or anything at all with
+/// no `displays`, as it was.
+///
+/// On some displays every switch away from a game whose picture covers the
+/// display exactly goes black for a second or more, and one column short it
+/// never does. The lobby then stretches the window, but not the picture, over
+/// that column, so the taskbar still hides (`overlay::edge` in the app).
+pub fn edge_line(copy: &str, displays: &[Display]) -> String {
+	let number = |key: &str| value_of(copy, key).and_then(|value| value.parse::<i32>().ok());
+	let borderless = value_of(copy, "Fullscreen").is_some_and(|value| !truthy(&value))
+		&& value_of(copy, "WindowBorderless").is_some_and(|value| truthy(&value));
+	// The engine's defaults: `GlobalRendering.cpp`'s `WindowPosX/Y` configs.
+	let (x, y) = (
+		number("WindowPosX").unwrap_or(0),
+		number("WindowPosY").unwrap_or(32),
+	);
+	let (width, height) = (
+		number("XResolutionWindowed").unwrap_or(0),
+		number("YResolutionWindowed").unwrap_or(0),
+	);
+	let Some(display) = displays
+		.iter()
+		.find(|display| display.x == x && display.y == y)
+	else {
+		return copy.to_owned();
+	};
+	// A size of 0 is the display's own (`GetCfgWinRes`).
+	let covers = width <= 0 || height <= 0 || (width >= display.width && height >= display.height);
+	if !borderless || !covers {
+		return copy.to_owned();
+	}
+	let width = (display.width - 1).to_string();
+	let height = display.height.to_string();
+	set_keys(
+		copy,
+		&[
+			("XResolutionWindowed", &width),
+			("YResolutionWindowed", &height),
+		],
+	)
 }
 
 /// The player's settings flattened into one file's worth of text, with the
@@ -234,12 +294,19 @@ pub fn config_text_over(theirs: &str, extra: &[(&str, &str)]) -> String {
 /// file for `--config`, with the borderless keys pinned only when the
 /// overlay needs them, as an open launch would: what a sandboxed BAR runs
 /// on, since a confined engine reads nothing but that one file.
+///
+/// With only the engine's defaults below the copy, a key set to its default
+/// would be deleted from it rather than written, and the change lost on the
+/// way back to their own file; `StoreDefaultSettings` keeps it written.
 pub fn settings_copy(data_dirs: &[&Path], engine_version: &str, borderless: bool) -> String {
 	let theirs = flattened(data_dirs, engine_version);
-	if !borderless {
-		return theirs;
-	}
-	set_keys(&theirs, &pinned(&theirs))
+	let mut keys = if borderless {
+		pinned(&theirs)
+	} else {
+		Vec::new()
+	};
+	keys.push(("StoreDefaultSettings", "1"));
+	set_keys(&theirs, &keys)
 }
 
 /// Where modlobby keeps the config it launches with, and what seeded it.
@@ -250,8 +317,9 @@ fn ours(config_dir: &Path) -> (PathBuf, PathBuf) {
 	)
 }
 
-/// A config file to launch with that gets the game borderless, leaving the
-/// user's own alone. `None` when their settings already allow an overlay.
+/// A config file to launch with that gets the game borderless, and fitted to
+/// [`edge_line`] on `displays`, leaving the user's own alone. `None` when their
+/// settings already give that.
 ///
 /// The seed records the copy as first written. While that is still what would
 /// be written now, the copy is left as the engine last wrote it — so a graphics
@@ -263,14 +331,20 @@ pub fn borderless_config(
 	data_dirs: &[&Path],
 	engine_version: &str,
 	config_dir: &Path,
+	displays: &[Display],
 ) -> std::io::Result<Option<PathBuf>> {
-	if window_mode(data_dirs, engine_version).can_be_covered() {
-		return Ok(None);
-	}
+	let theirs = flattened(data_dirs, engine_version);
+	let fresh = if window_mode(data_dirs, engine_version).can_be_covered() {
+		let fitted = edge_line(&theirs, displays);
+		if fitted == theirs {
+			return Ok(None);
+		}
+		fitted
+	} else {
+		edge_line(&set_keys(&theirs, &pinned(&theirs)), displays)
+	};
 
 	let (config, seed) = ours(config_dir);
-	let theirs = flattened(data_dirs, engine_version);
-	let fresh = set_keys(&theirs, &pinned(&theirs));
 
 	let unchanged = std::fs::read_to_string(&seed).is_ok_and(|last| last == fresh);
 	if unchanged && config.is_file() {
@@ -382,7 +456,7 @@ mod tests {
 		let dirs = [write.path(), bar.path()];
 		assert_eq!(window_mode(&dirs, ""), WindowMode::Borderless);
 		assert_eq!(
-			borderless_config(&dirs, "", mine.path()).unwrap(),
+			borderless_config(&dirs, "", mine.path(), &[]).unwrap(),
 			None,
 			"the engine would already open borderless; a copy would only lose keys"
 		);
@@ -404,7 +478,7 @@ mod tests {
 		)
 		.unwrap();
 
-		let config = borderless_config(&[write.path(), bar.path()], "", mine.path())
+		let config = borderless_config(&[write.path(), bar.path()], "", mine.path(), &[])
 			.unwrap()
 			.unwrap();
 		let copy = std::fs::read_to_string(config).unwrap();
@@ -447,7 +521,7 @@ mod tests {
 		)
 		.unwrap();
 
-		let config = borderless_config(&[home.path()], "2026.07.04", mine.path()).unwrap();
+		let config = borderless_config(&[home.path()], "2026.07.04", mine.path(), &[]).unwrap();
 		assert_eq!(config, None, "no copy, no flag, nothing to explain");
 		assert!(!mine.path().join("springsettings.cfg").exists());
 	}
@@ -460,7 +534,7 @@ mod tests {
 		let original = "Fullscreen = 1\r\nVSync = 2\r\nShadows = 1\r\n";
 		std::fs::write(&theirs, original).unwrap();
 
-		let config = borderless_config(&[home.path()], "2026.07.04", mine.path())
+		let config = borderless_config(&[home.path()], "2026.07.04", mine.path(), &[])
 			.unwrap()
 			.expect("a config to launch with");
 
@@ -483,12 +557,120 @@ mod tests {
 		let mine = dir();
 		std::fs::write(home.path().join("springsettings.cfg"), "Fullscreen = 1\n").unwrap();
 
-		let config = borderless_config(&[home.path()], "", mine.path())
+		let config = borderless_config(&[home.path()], "", mine.path(), &[])
 			.unwrap()
 			.unwrap();
 		let copy = std::fs::read_to_string(config).unwrap();
 		assert!(copy.contains("WindowPosX = 0"));
 		assert!(copy.contains("WindowPosY = 0"));
+	}
+
+	/// Full-screen, the window is the display's size, whatever size the
+	/// windowed keys still hold from some earlier window: BAR's "Window
+	/// 3840 × 2160" leaves 2134 on a 4K display, the title bar taken off. A
+	/// borderless window that size stops short of the bottom edge, and the
+	/// taskbar stays up over the game. A borderless window they sized
+	/// themselves keeps its size.
+	#[test]
+	fn a_full_screen_setup_gets_the_displays_size() {
+		let full_screen =
+			"Fullscreen = 1\nXResolutionWindowed = 3840\nYResolutionWindowed = 2134\n";
+		let copy = config_text_over(full_screen, &[]);
+		assert!(copy.contains("XResolutionWindowed = 0"), "{copy}");
+		assert!(copy.contains("YResolutionWindowed = 0"), "{copy}");
+		assert!(!copy.contains("2134"), "{copy}");
+
+		let theirs = "Fullscreen = 0\nWindowBorderless = 1\nYResolutionWindowed = 1000\n";
+		let copy = config_text_over(theirs, &[]);
+		assert!(copy.contains("YResolutionWindowed = 1000"), "{copy}");
+	}
+
+	const FOUR_K_RIGHT: Display = Display {
+		x: 2560,
+		y: 0,
+		width: 3840,
+		height: 2160,
+	};
+	const PRIMARY: Display = Display {
+		x: 0,
+		y: 0,
+		width: 2560,
+		height: 1440,
+	};
+
+	/// A borderless window covering its display is fitted one column short of
+	/// the display it is placed on: the picture must not cover the display
+	/// exactly, or switching away from the game goes black on some displays.
+	#[test]
+	fn the_edge_line_fits_a_covering_window_one_column_short_of_its_display() {
+		let pinned = config_text_over("Fullscreen = 1\nWindowPosX = 2560\nWindowPosY = 0\n", &[]);
+		let fitted = edge_line(&pinned, &[PRIMARY, FOUR_K_RIGHT]);
+		assert!(fitted.contains("XResolutionWindowed = 3839"), "{fitted}");
+		assert!(fitted.contains("YResolutionWindowed = 2160"), "{fitted}");
+		assert!(fitted.contains("WindowPosX = 2560"), "{fitted}");
+
+		let mine = "Fullscreen = 0\nWindowBorderless = 1\nWindowPosX = 0\nWindowPosY = 0\n\
+			XResolutionWindowed = 2560\nYResolutionWindowed = 1440\n";
+		let fitted = edge_line(mine, &[PRIMARY, FOUR_K_RIGHT]);
+		assert!(fitted.contains("XResolutionWindowed = 2559"), "{fitted}");
+	}
+
+	/// Only a borderless window that covers its display is touched: a window
+	/// they sized or placed themselves, an exclusive full screen, and every
+	/// copy when the setting is off are left exactly as they were.
+	#[test]
+	fn the_edge_line_leaves_every_other_window_alone() {
+		let cases = [
+			"Fullscreen = 0\nWindowBorderless = 1\nWindowPosX = 2560\nWindowPosY = 0\n\
+				XResolutionWindowed = 1920\nYResolutionWindowed = 1080\n",
+			"Fullscreen = 0\nWindowBorderless = 1\nWindowPosX = 2600\nWindowPosY = 40\n",
+			"Fullscreen = 1\nWindowBorderless = 0\nWindowPosX = 2560\nWindowPosY = 0\n",
+			"Fullscreen = 0\nWindowBorderless = 0\nWindowPosX = 2560\nWindowPosY = 0\n",
+		];
+		for copy in cases {
+			assert_eq!(edge_line(copy, &[PRIMARY, FOUR_K_RIGHT]), copy);
+		}
+		let covering = config_text_over("Fullscreen = 1\n", &[]);
+		assert_eq!(edge_line(&covering, &[]), covering);
+	}
+
+	/// Settings that already give a borderless full screen need no copy of
+	/// ours, until the edge line asks for a size they do not have.
+	#[test]
+	fn a_borderless_setup_gets_a_copy_only_for_the_edge_line() {
+		let home = dir();
+		let mine = dir();
+		std::fs::write(
+			home.path().join("springsettings.cfg"),
+			"Fullscreen = 0\nWindowBorderless = 1\nWindowPosX = 0\nWindowPosY = 0\n",
+		)
+		.unwrap();
+		assert_eq!(
+			borderless_config(&[home.path()], "", mine.path(), &[]).unwrap(),
+			None
+		);
+
+		let config = borderless_config(&[home.path()], "", mine.path(), &[PRIMARY])
+			.unwrap()
+			.unwrap();
+		let copy = std::fs::read_to_string(config).unwrap();
+		assert!(copy.contains("XResolutionWindowed = 2559"), "{copy}");
+		assert!(copy.contains("YResolutionWindowed = 1440"), "{copy}");
+	}
+
+	/// A sandboxed engine reads only the copy, so the engine's defaults are
+	/// all that sits below it, and a key set back to its default is deleted
+	/// instead of written (`ConfigHandlerImpl::SetString`). The write-back
+	/// then never sees the change: BAR's Borderless sets `Fullscreen = 1`,
+	/// the default, and the next game opened windowed again.
+	#[test]
+	fn the_sandbox_copy_keeps_a_key_set_to_the_engines_default() {
+		let home = dir();
+		std::fs::write(home.path().join("springsettings.cfg"), "Fullscreen = 0\n").unwrap();
+		for borderless in [false, true] {
+			let copy = settings_copy(&[home.path()], "", borderless);
+			assert!(copy.contains("StoreDefaultSettings = 1"), "{copy}");
+		}
 	}
 
 	/// A second monitor to the left sits at a negative X; a position they set
@@ -503,7 +685,7 @@ mod tests {
 		)
 		.unwrap();
 
-		let config = borderless_config(&[home.path()], "", mine.path())
+		let config = borderless_config(&[home.path()], "", mine.path(), &[])
 			.unwrap()
 			.unwrap();
 		let copy = std::fs::read_to_string(config).unwrap();
@@ -526,7 +708,7 @@ mod tests {
 		)
 		.unwrap();
 
-		let config = borderless_config(&[home.path()], "2026.07.04", mine.path())
+		let config = borderless_config(&[home.path()], "2026.07.04", mine.path(), &[])
 			.unwrap()
 			.expect("the versioned file forces fullscreen, so a copy is needed");
 
@@ -544,7 +726,7 @@ mod tests {
 		let mine = dir();
 		std::fs::write(home.path().join("springsettings.cfg"), "Fullscreen = 1\n").unwrap();
 
-		let config = borderless_config(&[home.path()], "", mine.path())
+		let config = borderless_config(&[home.path()], "", mine.path(), &[])
 			.unwrap()
 			.unwrap();
 		// The engine writes to the file it was handed; pretend it did.
@@ -554,7 +736,7 @@ mod tests {
 		)
 		.unwrap();
 
-		let again = borderless_config(&[home.path()], "", mine.path())
+		let again = borderless_config(&[home.path()], "", mine.path(), &[])
 			.unwrap()
 			.unwrap();
 		assert_eq!(again, config);
@@ -573,7 +755,7 @@ mod tests {
 		let theirs = home.path().join("springsettings.cfg");
 		std::fs::write(&theirs, "Fullscreen = 1\nShadows = 1\n").unwrap();
 
-		let config = borderless_config(&[home.path()], "", mine.path())
+		let config = borderless_config(&[home.path()], "", mine.path(), &[])
 			.unwrap()
 			.unwrap();
 		assert!(
@@ -583,7 +765,7 @@ mod tests {
 		);
 
 		std::fs::write(&theirs, "Fullscreen = 1\nShadows = 3\n").unwrap();
-		let again = borderless_config(&[home.path()], "", mine.path())
+		let again = borderless_config(&[home.path()], "", mine.path(), &[])
 			.unwrap()
 			.unwrap();
 
@@ -609,7 +791,7 @@ mod tests {
 		)
 		.unwrap();
 
-		borderless_config(&[home.path()], "", mine.path())
+		borderless_config(&[home.path()], "", mine.path(), &[])
 			.unwrap()
 			.unwrap();
 		let copy = std::fs::read_to_string(&config).unwrap();

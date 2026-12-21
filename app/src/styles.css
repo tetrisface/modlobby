@@ -18,6 +18,8 @@
 	--body: 'IBM Plex Sans', 'Segoe UI', system-ui, sans-serif;
 	--mono: 'IBM Plex Mono', ui-monospace, Consolas, monospace;
 	--warn: #f2b84b;
+	/* lavabalance's LOS, apart from the regular rating's amber. */
+	--lava: #f2804a;
 	--error: #ff6b6b;
 	--ok: #5fd08a;
 
@@ -1444,8 +1446,21 @@ body.resizing-y {
 	opacity: 0;
 }
 
-.team-head .os + .team-join {
+.team-head .os + .team-join,
+.team-head .los-avg + .team-join {
 	margin-left: 0;
+}
+
+.team-head .los-avg {
+	margin-left: auto;
+	font-family: var(--mono);
+	font-size: 0.6875rem;
+	color: var(--lava);
+	font-variant-numeric: tabular-nums;
+}
+
+.team-head .os + .los-avg {
+	margin-left: 0.5rem;
 }
 
 .team-head:hover .team-join,
@@ -1650,6 +1665,54 @@ body.resizing-y {
 
 .skill.none {
 	color: var(--line);
+}
+
+/* A lava room: lavabalance's LOS rides after the regular rating, so the
+   rating's track widens for every row there, filled or not, and the columns
+   stay aligned. Bot rows keep their own tracks. */
+.lava-room .player:not(.bot-row):not(.bot-row-no-side) {
+	grid-template-columns: 1.125rem 1rem 1.125rem 3.25rem 1.25rem minmax(0, 1fr);
+}
+
+.lava-room .watcher {
+	grid-template-columns: 1rem 1.125rem 3.25rem minmax(0, 1fr);
+}
+
+.lava-room .watcher.queued {
+	grid-template-columns: 1.25rem 1rem 1.125rem 3.25rem minmax(0, 1fr);
+}
+
+/* Two columns read down the roster: the rating, then the volcano and the LOS,
+   each figure right-aligned. The LOS track stays when a row has none, so the
+   rating beside it does not move. `ch` is the mono digit both are set in. */
+.skill-pair {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) calc(1rem + 0.125rem + 2ch);
+	align-items: center;
+	column-gap: 0.25rem;
+	min-width: 0;
+	font-family: var(--mono);
+	font-size: 0.71875rem;
+}
+
+.skill-pair > .skill {
+	grid-column: 1;
+}
+
+.los {
+	grid-column: 2;
+	display: grid;
+	grid-template-columns: auto minmax(2ch, 1fr);
+	align-items: center;
+	column-gap: 0.125rem;
+	text-align: right;
+	font-variant-numeric: tabular-nums;
+	color: var(--lava);
+}
+
+.icon.volcano {
+	width: 1rem;
+	height: 1rem;
 }
 
 .pname {
@@ -9190,4 +9253,76 @@ button.link:hover {
 
 .notice-actions button.link {
 	font-size: 0.9em;
+}
+
+/* ---- a lava room's strip: lavabalance's ratings and its split ---- */
+
+.lava-panel {
+	padding: 0.375rem 1rem;
+	background: var(--sunken);
+	border-bottom: 1px solid var(--line);
+	font-size: 0.75rem;
+	flex-shrink: 0;
+}
+
+.lava-strip {
+	display: flex;
+	align-items: center;
+	gap: 0.5rem;
+	white-space: nowrap;
+	overflow: hidden;
+}
+
+.lava-panel.stale .lava-strip .muted {
+	color: var(--warn);
+}
+
+.lava-open,
+.lava-apply {
+	padding: 0.0625rem 0.5rem;
+	font-size: 0.6875rem;
+}
+
+.lava-open {
+	margin-left: auto;
+}
+
+.lava-split {
+	display: flex;
+	flex-direction: column;
+	gap: 0.375rem;
+	padding-top: 0.375rem;
+}
+
+.lava-teams {
+	display: grid;
+	grid-template-columns: 1fr 1fr;
+	gap: 0.25rem 1rem;
+}
+
+.lava-team {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0.125rem 0.5rem;
+	align-items: baseline;
+}
+
+.lava-team-name {
+	color: var(--faint);
+	margin-right: 0.25rem;
+}
+
+/* Who the split moves to the other side. */
+.lava-who.moved {
+	color: var(--lava);
+}
+
+.lava-odds {
+	font-family: var(--mono);
+	font-variant-numeric: tabular-nums;
+	color: var(--muted);
+}
+
+.lava-apply {
+	align-self: flex-start;
 }

@@ -1,0 +1,24 @@
+[package]
+name = "lava"
+description = "lavabalance's lava ratings for a room, from pve.bar's mirror, and whether a room runs the LAVA tweak pack"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+# The cached document is gzipped, like the widget usage document beside it.
+flate2 = { workspace = true }
+reqwest = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true }
+tracing = { workspace = true }
+ts-rs = { workspace = true }
+
+[dev-dependencies]
+# For the client the tests hand the service.
+content = { workspace = true }
+tempfile = { workspace = true }
+wiremock = { workspace = true }

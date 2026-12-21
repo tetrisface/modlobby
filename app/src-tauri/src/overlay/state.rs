@@ -21,6 +21,9 @@ pub struct OverlaySettings {
 	pub return_focus_to_game: bool,
 	/// Whether Escape in a game should raise the lobby.
 	pub in_game_escape: bool,
+	/// Whether the game's window is stretched over the column the edge line
+	/// leaves free (see [`super::edge`]).
+	pub edge_line: bool,
 }
 
 impl Default for OverlaySettings {
@@ -30,6 +33,7 @@ impl Default for OverlaySettings {
 			hotkey: "Alt+Shift+L".into(),
 			return_focus_to_game: true,
 			in_game_escape: true,
+			edge_line: false,
 		}
 	}
 }
@@ -181,6 +185,15 @@ impl Overlay {
 			return None;
 		}
 		self.engine_pid().filter(|pid| self.loaded != Some(*pid))
+	}
+
+	/// The game whose window the edge line stretches: ours, with the overlay
+	/// and the edge line on.
+	pub fn edge_game(&self) -> Option<u32> {
+		if !self.settings.enabled || !self.settings.edge_line {
+			return None;
+		}
+		self.engine_pid()
 	}
 
 	pub fn step(&mut self, input: Input) -> Vec<Effect> {

@@ -152,6 +152,75 @@ pub fn cloak(window: HWND, cloaked: bool) -> bool {
 	}
 }
 
+/// `window`'s rectangle, frame included, in physical pixels.
+pub fn window_rect(window: HWND) -> Option<Rect> {
+	use windows_sys::Win32::UI::WindowsAndMessaging::GetWindowRect;
+
+	let mut area = windows_sys::Win32::Foundation::RECT::default();
+	// SAFETY: `area` outlives the call; a dead handle answers zero.
+	if unsafe { GetWindowRect(window, &mut area) } == 0 {
+		return None;
+	}
+	Some(Rect {
+		left: area.left,
+		top: area.top,
+		width: (area.right - area.left).max(0) as u32,
+		height: (area.bottom - area.top).max(0) as u32,
+	})
+}
+
+/// Whether `window`, another process's, has a thin frame (`WS_BORDER`).
+pub fn has_thin_frame(window: HWND) -> bool {
+	use windows_sys::Win32::UI::WindowsAndMessaging::{GWL_STYLE, GetWindowLongPtrW, WS_BORDER};
+
+	// SAFETY: any handle is accepted; a dead one answers zero.
+	unsafe { GetWindowLongPtrW(window, GWL_STYLE) as u32 & WS_BORDER != 0 }
+}
+
+/// Gives `window`, another process's, a thin frame and sets its rectangle,
+/// frame included, to `area`. Who has the keyboard does not change. Whether
+/// it took.
+pub fn frame_over(window: HWND, area: Rect) -> bool {
+	use windows_sys::Win32::UI::WindowsAndMessaging::{
+		GWL_STYLE, GetWindowLongPtrW, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOZORDER,
+		SetWindowLongPtrW, SetWindowPos, WS_BORDER,
+	};
+
+	// SAFETY: plain style bits and a rectangle on a handle from the
+	// enumeration; a dead one answers zero.
+	unsafe {
+		let style = GetWindowLongPtrW(window, GWL_STYLE);
+		SetWindowLongPtrW(window, GWL_STYLE, style | WS_BORDER as isize);
+		SetWindowPos(
+			window,
+			std::ptr::null_mut(),
+			area.left,
+			area.top,
+			area.width as i32,
+			area.height as i32,
+			SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
+		) != 0
+	}
+}
+
+/// The colour Windows draws every thin window frame in, `0x00BBGGRR`.
+pub fn frame_colour() -> u32 {
+	use windows_sys::Win32::Graphics::Gdi::{COLOR_WINDOWFRAME, GetSysColor};
+
+	// SAFETY: takes a colour index and touches no memory.
+	unsafe { GetSysColor(COLOR_WINDOWFRAME) }
+}
+
+/// Sets [`frame_colour`] for the whole desktop until sign-out; nothing is
+/// written to the registry.
+pub fn set_frame_colour(colour: u32) {
+	use windows_sys::Win32::Graphics::Gdi::{COLOR_WINDOWFRAME, SetSysColors};
+
+	let index = COLOR_WINDOWFRAME;
+	// SAFETY: one index and one colour, both outliving the call.
+	unsafe { SetSysColors(1, &index, &colour) };
+}
+
 /// A modal error box with nothing behind it.
 pub fn alert(title: &str, message: &str) {
 	use windows_sys::Win32::UI::WindowsAndMessaging::{MB_ICONERROR, MB_OK, MessageBoxW};

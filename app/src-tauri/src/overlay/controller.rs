@@ -105,6 +105,11 @@ impl Controller {
 		self.overlay.lock().expect("overlay").loading_game()
 	}
 
+	/// The game whose window the edge line stretches, where there is one.
+	pub fn edge_game(&self) -> Option<u32> {
+		self.overlay.lock().expect("overlay").edge_game()
+	}
+
 	/// The game says it has the keyboard. Answers whether there was a game of
 	/// ours to say it.
 	pub fn game_loaded(&self) -> bool {

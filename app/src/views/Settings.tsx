@@ -24,7 +24,7 @@ import { createOverview } from '../lib/overview'
 import { languageName } from '../lib/translate/detect'
 import { fingerprint, rebase } from '../lib/rebase'
 import { bounds } from '../lib/scale'
-import { MOD, shortcut } from '../lib/platform'
+import { IS_WINDOWS, MOD, shortcut } from '../lib/platform'
 import {
 	applySettings,
 	resetScale,
@@ -710,6 +710,27 @@ export function SettingsView() {
 								would do, so there two quick presses open the lobby.
 							</p>
 						</Row>
+						<Show when={IS_WINDOWS}>
+							<Row>
+								<label class='row'>
+									<input
+										type='checkbox'
+										checked={draft.overlay.edgeLine}
+										disabled={!draft.overlay.enabled}
+										onChange={(e) =>
+											setDraft('overlay', 'edgeLine', e.currentTarget.checked)
+										}
+									/>
+									Leave a 1-pixel black edge on the right of the game
+								</label>
+								<p class='muted'>
+									Some displays go black for a second whenever you switch away
+									from a game that fills the screen exactly. This draws the game
+									one pixel narrower so that does not happen, and the taskbar
+									still stays hidden.
+								</p>
+							</Row>
+						</Show>
 					</Section>
 
 					<Section id='updates'>
@@ -1037,6 +1058,7 @@ export function blankSettings(): Settings {
 			hotkey: 'Alt+Shift+L',
 			returnFocusToGame: true,
 			inGameEscape: true,
+			edgeLine: false,
 		},
 		tweaks: { styluaConfig: null, defaultSlot: 'tweakdefs1' },
 		logging: { filter: 'info' },
