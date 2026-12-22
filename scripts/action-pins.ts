@@ -1,7 +1,8 @@
 #!/usr/bin/env bun
 /**
  * Names the GitHub Actions in .github/workflows whose pinned commit is not
- * their latest release's, with the line that pins that release. Dependabot
+ * their latest release's, with how many days ago it was released and the line
+ * that pins that release. Dependabot
  * raises no alerts for SHA-pinned actions and opens no PRs here, so `just dev`
  * runs this instead. A check that cannot run says so in one line; it never
  * stops the caller.
@@ -75,10 +76,12 @@ function describe(pin: Pin, release: Release, now: number): string[] {
   const repo = `${pin.owner}/${pin.name}`
   if (!release?.tagCommit) return [`  ${repo}: no release to compare with`]
   if (release.tagCommit.oid === pin.sha) return []
-  const bump = `  ${repo} ${pin.version} -> ${release.tagName}`
-  const oldEnough = Date.parse(release.publishedAt) + MIN_AGE_DAYS * DAY_MS
+  const publishedAt = Date.parse(release.publishedAt)
+  const age = Math.floor((now - publishedAt) / DAY_MS)
+  const bump = `  ${repo} ${pin.version} -> ${release.tagName}: released ${age} days ago`
+  const oldEnough = publishedAt + MIN_AGE_DAYS * DAY_MS
   if (oldEnough <= now) return [bump, `    uses: ${repo}@${release.tagCommit.oid} # ${release.tagName}`]
-  return [`${bump}: too new, wait until ${new Date(oldEnough).toISOString().slice(0, 10)}`]
+  return [`${bump}, wait until ${new Date(oldEnough).toISOString().slice(0, 10)}`]
 }
 
 async function report(token: string): Promise<string> {
