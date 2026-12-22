@@ -66,7 +66,7 @@ describe('display', () => {
 		// Chobby's threshold; 6.81 is the case that prompted this.
 		expect(skillText({ value: 12, origin: 'plugin', sigma: 6.81 })).toBe('??')
 		expect(skillText({ value: 12, origin: 'plugin', sigma: 6.65 })).toBe('12')
-		expect(isUnrated({ value: 12, origin: 'plugin', sigma: null })).toBe(false)
+		expect(isUnrated({ sigma: null })).toBe(false)
 	})
 
 	test('a negative rating shows as zero, as Chobby does', () => {

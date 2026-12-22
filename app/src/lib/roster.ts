@@ -24,8 +24,11 @@ export function isBoss(
 	return !!name && bossesOf(boss).includes(name)
 }
 
-/** A skill by name, where the host has sent one. */
-export type SkillOf = (name: string) => Skill | null
+/**
+ * What the roster's order reads of somebody's strength, by name: a skill
+ * where the host has sent one, or another rating read the same way.
+ */
+export type SkillOf = (name: string) => Pick<Skill, 'value' | 'sigma'> | null
 
 /**
  * The room's roster, drawn before the server has said who sits where.

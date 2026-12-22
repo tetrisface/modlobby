@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest'
 import type { LavaMember } from '../../ipc/bindings/LavaMember'
 import type { LavaRoom } from '../../ipc/bindings/LavaRoom'
 import { BATTLE_LINE_LIMIT, commandSafe, forceLine } from './command'
-import { losOf, losText, losTitle, teamLos } from './display'
+import { isUnrated } from '../skill'
+import { losOf, losStrength, losText, losTitle, teamLos } from './display'
 import { lavaSplit, type Seated } from './split'
 import { balanceTeams, UNRATED_LOS } from './vendor/balancer'
 
@@ -55,6 +56,18 @@ describe('what a row shows', () => {
 			9,
 		)
 		expect(losText(rated('a', 40.6, 5, 200))).toBe('(36)')
+	})
+
+	it('orders a roster by the figure, a newcomer after every figure, a hidden rating last', () => {
+		const strong = losStrength(rated('a', 40, 5, 35))
+		expect(strong).toEqual({ value: 35, sigma: null })
+		const debut = losStrength(fresh('n'))
+		// The roster puts whoever is too uncertain to state after the numbers.
+		expect(strong && isUnrated(strong)).toBe(false)
+		expect(debut && isUnrated(debut)).toBe(true)
+		// And whoever has nothing after them.
+		expect(losStrength(hidden('h'))).toBeNull()
+		expect(losStrength(undefined)).toBeNull()
 	})
 
 	it('marks a newcomer and says nothing of a hidden rating', () => {

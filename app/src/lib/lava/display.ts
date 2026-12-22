@@ -11,6 +11,7 @@
 import type { LavaMember } from '../../ipc/bindings/LavaMember'
 import { UNRATED_LOS } from './vendor/balancer'
 import { shownLosOf } from './vendor/losGames'
+import { SIGMA } from './vendor/openskill'
 
 /** The LOS lavabalance shows for this person, or `null` where it shows none. */
 export function losOf(member: LavaMember | undefined): number | null {
@@ -30,6 +31,20 @@ export function losFigure(member: LavaMember | undefined): string | null {
 export function losText(member: LavaMember | undefined): string | null {
 	const figure = losFigure(member)
 	return figure === null ? null : `(${figure})`
+}
+
+/**
+ * LOS as the roster's order reads a skill, so a lava room lists its people
+ * by what it is balanced on: the figure shown; for a newcomer lavabalance's
+ * starting rating, too uncertain to state and so after every figure, as `??`
+ * is; `null`, after everybody, for somebody with nothing to show.
+ */
+export function losStrength(
+	member: LavaMember | undefined,
+): { value: number; sigma: number | null } | null {
+	if (member?.standing === 'new') return { value: UNRATED_LOS, sigma: SIGMA }
+	const los = losOf(member)
+	return los === null ? null : { value: los, sigma: null }
 }
 
 /** `14:05` in the reader's own clock, for a check time. */

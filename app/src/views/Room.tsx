@@ -78,7 +78,7 @@ import {
 } from '../lib/resize'
 import { unclaimedEscape } from '../lib/overlay'
 import { stopwatch } from '../lib/running'
-import { markOf, teamLos } from '../lib/lava/display'
+import { losStrength, markOf, teamLos } from '../lib/lava/display'
 import { createLavaRoom, memberOf } from '../lib/lava/room'
 import { readSkills, teamSkill, type Skill } from '../lib/skill'
 import { refusedBySandbox } from '../lib/sandbox'
@@ -176,6 +176,11 @@ export function Room() {
 		const here = lava()
 		return here ? markOf(memberOf(here, name), here.checkedAt) : undefined
 	}
+	/** What the roster is ordered by: LOS in a lava room, which is balanced on it. */
+	const strengthOf = (name: string) => {
+		const here = lava()
+		return here ? losStrength(memberOf(here, name)) : skillOf(name)
+	}
 
 	/** Who left the running game, where Settings draws them for this room. */
 	const leavers = (b: BattleView) =>
@@ -191,7 +196,7 @@ export function Room() {
 				spectatorCount: 0,
 				leavers: [],
 			}
-		return arrange(b, room.users(), room.me(), skillOf, leavers(b))
+		return arrange(b, room.users(), room.me(), strengthOf, leavers(b))
 	})
 
 	/**

@@ -83,7 +83,7 @@ export function readSkills(
 }
 
 /** `??` is "too uncertain to state", not "unknown". */
-export function isUnrated(skill: Skill): boolean {
+export function isUnrated(skill: Pick<Skill, 'sigma'>): boolean {
 	return skill.sigma !== null && skill.sigma > UNRATED_SIGMA
 }
 
