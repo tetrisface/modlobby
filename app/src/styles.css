@@ -1695,7 +1695,7 @@ body.resizing-y {
 	grid-template-columns: 1.25rem 1rem 1.125rem 2.25rem minmax(0, 1fr);
 }
 
-/* `TS` and a volcano, once a card, over the columns they name: on a team's
+/* `OS` and a volcano, once a card, over the columns they name: on a team's
    own header line, past its name and count. A watchers' title is too long for
    that, so there they share the chevron's line, clear of it. */
 .rating-head {

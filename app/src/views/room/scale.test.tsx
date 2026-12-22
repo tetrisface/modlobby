@@ -355,8 +355,8 @@ describe('how the room gives way', () => {
 		)
 		const { container } = await open(rated)
 		expect(heads(container)).toEqual([
-			...['Team 1', '8', 'TS', 'avg20.531.0'],
-			...['Team 2', '8', 'TS'],
+			...['Team 1', '8', 'OS', 'avg20.531.0'],
+			...['Team 2', '8', 'OS'],
 		])
 	})
 

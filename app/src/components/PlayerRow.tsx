@@ -354,7 +354,7 @@ export function RatingHead() {
 		<div class='rating-head'>
 			<span class='skill-pair'>
 				<span class='skill' title='OpenSkill, as the lobby rates everybody'>
-					TS
+					OS
 				</span>
 				<span class='los' title='Lava skill (LOS) from lavabalance'>
 					<Volcano />
