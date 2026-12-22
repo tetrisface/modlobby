@@ -18,7 +18,8 @@
 		"check": "biome check && tsc --noEmit && vitest run",
 		"test:watch": "vitest",
 		"prune": "bash ../scripts/prune-target.sh",
-		"audit": "sh ../scripts/audit.sh"
+		"audit": "sh ../scripts/audit.sh",
+		"screenshots": "bun scripts/screenshots.ts"
 	},
 	"dependencies": {
 		"@fontsource/chakra-petch": "5.3.0",

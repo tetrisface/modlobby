@@ -2,6 +2,31 @@
 
 A Beyond All Reason lobby focused on modding, experiments and performance that uses the legacy spring protocol.
 
+# Features
+
+Main improvements over Chobby:
+
+- Starts and shows the battle list in a second, with no lobby lag
+- Full mod and mutator support
+- One battle list combined from several servers
+- Most third-party widgets install with one click
+
+Also:
+
+- Remembers your password in the OS keychain, not in a plain-text file
+- See the approximate difficulty of a PvE lobby
+- Configurable OS notifications
+- Edit tweaks directly in Lua in the lobby room
+- Save and use presets from replays and previous games
+- macOS on Apple Silicon (skirmish, LAN and replays only)
+- LAN support and LAN map sharing
+
+![The battle list: lobbies from BAR and the mods server in one list, with map pictures, player counts and PvE difficulty](.github/screenshots/battles.png)
+
+<img src=".github/screenshots/room.png" width="49%" alt="A co-op lobby: players and their ranks, chat, the estimated challenge and win chance, and the settings that differ from the default"> <img src=".github/screenshots/setup.png" width="49%" alt="A Lua tweak open in the editor inside the lobby's options">
+
+<img src=".github/screenshots/mutators.png" width="49%" alt="The mods a lobby loads from GitHub, in load order, each at its commit"> <img src=".github/screenshots/widgets.png" width="49%" alt="Third-party widgets ranked by how many players use them, with install buttons">
+
 # Install
 
 ## Packages
@@ -200,6 +225,10 @@ please open an issue — this list exists to make that conversation easy to have
 ## Development
 
 After `bun install` above launch the app with `bun run dev`.
+
+The pictures at the top are taken by the release workflow, from the real interface and
+made-up players (`app/src/screenshots/`). `bun run screenshots` takes them into
+`.github/screenshots/`.
 
 ## Rust workspace
 

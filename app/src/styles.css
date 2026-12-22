@@ -4388,6 +4388,21 @@ input[type='checkbox'].v-edit {
 	row-gap: 0.5rem;
 }
 
+/* Host battle keeps the bar's top-right corner; the boxes wrap to its left. */
+.battles > .toolbar {
+	flex-wrap: nowrap;
+	align-items: flex-start;
+}
+
+.battle-filters {
+	display: flex;
+	flex: 1;
+	flex-wrap: wrap;
+	gap: 0.5rem 0.75rem;
+	align-items: center;
+	min-width: 0;
+}
+
 .toolbar .search {
 	width: 16.25rem;
 }
@@ -4645,9 +4660,9 @@ input[type='checkbox'].v-edit {
 }
 
 /* The servers fold to one mark each. The open row lies over the marks and on
-   past the box, so opening it moves nothing. Folded, it is cut to the marks'
-   width, so it widens nothing it cannot be seen in, and it stays focusable:
-   that is what lets the keyboard open it. */
+   over the room the box keeps after it, so opening it moves and covers
+   nothing. Folded, it stays focusable: that is what lets the keyboard open
+   it. */
 .servers-fold {
 	position: relative;
 	display: flex;
@@ -4679,8 +4694,6 @@ input[type='checkbox'].v-edit {
 	background: var(--sunken);
 	/* The box's own edge, carried on round the row. */
 	box-shadow: 0 0 0 1px var(--line);
-	max-width: 100%;
-	overflow: hidden;
 	opacity: 0;
 	pointer-events: none;
 }
@@ -4689,16 +4702,8 @@ input[type='checkbox'].v-edit {
 .servers.hover .servers-open,
 .servers:has(:focus-visible) .servers-open,
 .servers.drag .servers-open {
-	max-width: none;
-	overflow: visible;
 	opacity: 1;
 	pointer-events: auto;
-}
-
-/* With no gap after the box, the open row lies over the count; a count cut
-   short reads as broken, so it is hidden whole while the row is open. */
-.servers.covers:is(.hover, .drag, :has(:focus-visible)) ~ .count {
-	visibility: hidden;
 }
 
 .servers-open > button {

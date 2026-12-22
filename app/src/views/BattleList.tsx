@@ -460,124 +460,128 @@ export function BattleList() {
 	return (
 		<section class='battles'>
 			<header class='toolbar'>
-				<div class='battle-search'>
-					<Glyph id='act-search' />
-					<input
-						ref={completion.ref}
-						class='search'
-						placeholder='Search title, map, host, game'
-						value={search()}
-						onInput={completion.typed}
-						onKeyUp={completion.track}
-						onMouseUp={completion.track}
-						onKeyDown={completion.keyDown}
-					/>
-					<Ghost picture={completion.shadow()} />
-				</div>
-
-				<div class='filter-box pick' role='group' aria-label='Mode'>
-					<For each={MODES}>
-						{(mode) => (
-							<button
-								classList={{ on: filters().mode === mode.key }}
-								aria-pressed={filters().mode === mode.key}
-								onClick={() => update({ mode: mode.key as ModeFilter })}
-							>
-								{mode.label}
-							</button>
-						)}
-					</For>
-				</div>
-
-				{/* Each says what it lets through, so an unlit one is a room type
-            you have switched off. */}
-				<div class='filter-box' role='group' aria-label='Show rooms that are'>
-					<span class='filter-label'>Show</span>
-					<Include
-						label='Passworded'
-						on={filters().showPassworded}
-						onClick={() =>
-							update({ showPassworded: !filters().showPassworded })
-						}
-					/>
-					<Include
-						label='Locked'
-						on={filters().showLocked}
-						onClick={() => update({ showLocked: !filters().showLocked })}
-					/>
-					<Include
-						label='Running'
-						on={filters().showRunning}
-						onClick={() => update({ showRunning: !filters().showRunning })}
-					/>
-					<Include
-						label='Empty'
-						on={filters().showEmpty}
-						onClick={() => update({ showEmpty: !filters().showEmpty })}
-					/>
-				</div>
-
-				{/* Shown while it is on even with no friends loaded: hiding the
-            control that is emptying the list would strand the reader. */}
-				<Show
-					when={
-						filters().friendsOnly ||
-						sessions().some(([, session]) => session.friends.friends.length > 0)
-					}
-				>
-					<div class='filter-box'>
-						<button
-							class='friends'
-							classList={{ on: filters().friendsOnly }}
-							aria-pressed={filters().friendsOnly}
-							onClick={() => update({ friendsOnly: !filters().friendsOnly })}
-						>
-							<Glyph id='mark-friends' />
-							Friends only
-						</button>
+				<div class='battle-filters'>
+					<div class='battle-search'>
+						<Glyph id='act-search' />
+						<input
+							ref={completion.ref}
+							class='search'
+							placeholder='Search title, map, host, game'
+							value={search()}
+							onInput={completion.typed}
+							onKeyUp={completion.track}
+							onMouseUp={completion.track}
+							onKeyDown={completion.keyDown}
+						/>
+						<Ghost picture={completion.shadow()} />
 					</div>
-				</Show>
 
-				<div class='filter-box'>
-					<span class='filter-label'>Sort</span>
-					<SortPick sort={filters().sort} onPick={sortBy} />
-					{/* The two made orders run one way, so there is nothing to flip. */}
-					<button
-						class='flip'
-						aria-label='Flip the sort'
-						title='Flip the sort'
-						disabled={fixed(filters().sort)}
-						onClick={() =>
-							update({ sortDescending: !filters().sortDescending })
+					<div class='filter-box pick' role='group' aria-label='Mode'>
+						<For each={MODES}>
+							{(mode) => (
+								<button
+									classList={{ on: filters().mode === mode.key }}
+									aria-pressed={filters().mode === mode.key}
+									onClick={() => update({ mode: mode.key as ModeFilter })}
+								>
+									{mode.label}
+								</button>
+							)}
+						</For>
+					</div>
+
+					{/* Each says what it lets through, so an unlit one is a room type
+            you have switched off. */}
+					<div class='filter-box' role='group' aria-label='Show rooms that are'>
+						<span class='filter-label'>Show</span>
+						<Include
+							label='Passworded'
+							on={filters().showPassworded}
+							onClick={() =>
+								update({ showPassworded: !filters().showPassworded })
+							}
+						/>
+						<Include
+							label='Locked'
+							on={filters().showLocked}
+							onClick={() => update({ showLocked: !filters().showLocked })}
+						/>
+						<Include
+							label='Running'
+							on={filters().showRunning}
+							onClick={() => update({ showRunning: !filters().showRunning })}
+						/>
+						<Include
+							label='Empty'
+							on={filters().showEmpty}
+							onClick={() => update({ showEmpty: !filters().showEmpty })}
+						/>
+					</div>
+
+					{/* Shown while it is on even with no friends loaded: hiding the
+            control that is emptying the list would strand the reader. */}
+					<Show
+						when={
+							filters().friendsOnly ||
+							sessions().some(
+								([, session]) => session.friends.friends.length > 0,
+							)
 						}
 					>
-						{filters().sortDescending ? '↓' : '↑'}
-					</button>
+						<div class='filter-box'>
+							<button
+								class='friends'
+								classList={{ on: filters().friendsOnly }}
+								aria-pressed={filters().friendsOnly}
+								onClick={() => update({ friendsOnly: !filters().friendsOnly })}
+							>
+								<Glyph id='mark-friends' />
+								Friends only
+							</button>
+						</div>
+					</Show>
+
+					<div class='filter-box'>
+						<span class='filter-label'>Sort</span>
+						<SortPick sort={filters().sort} onPick={sortBy} />
+						{/* The two made orders run one way, so there is nothing to flip. */}
+						<button
+							class='flip'
+							aria-label='Flip the sort'
+							title='Flip the sort'
+							disabled={fixed(filters().sort)}
+							onClick={() =>
+								update({ sortDescending: !filters().sortDescending })
+							}
+						>
+							{filters().sortDescending ? '↓' : '↑'}
+						</button>
+					</div>
+
+					{/* Only once there is a choice: with one server there is nothing
+            to leave out or to put first. Last of the boxes, so that the room
+            kept for it to open into runs on into the gap before the count. */}
+					<Show when={listed().length > 1}>
+						<Servers
+							servers={servers()}
+							rooms={roomsOn()}
+							leftOut={leftOut()}
+							onToggle={toggleServer}
+							onReorder={setServerOrder}
+						/>
+					</Show>
+
+					<span class='spacer' />
+					<span class='muted count'>
+						{rows().length} rooms
+						<Show when={hidden() > 0}> · {hidden()} hidden</Show> ·{' '}
+						{sessions().reduce(
+							(total, [, session]) => total + Object.keys(session.users).length,
+							0,
+						)}{' '}
+						users
+					</span>
 				</div>
-
-				{/* Only once there is a choice: with one server there is nothing
-            to leave out or to put first. Last of the boxes, so that opening
-            it covers the gap after it and no other control. */}
-				<Show when={listed().length > 1}>
-					<Servers
-						servers={servers()}
-						rooms={roomsOn()}
-						leftOut={leftOut()}
-						onToggle={toggleServer}
-						onReorder={setServerOrder}
-					/>
-				</Show>
-
-				<span class='spacer' />
-				<span class='muted count'>
-					{rows().length} rooms
-					<Show when={hidden() > 0}> · {hidden()} hidden</Show> ·{' '}
-					{sessions().reduce(
-						(total, [, session]) => total + Object.keys(session.users).length,
-						0,
-					)}{' '}
-					users
-				</span>
 				<div class='host-pick host-split' ref={hostPick}>
 					<button
 						class='primary host-main'
@@ -1191,8 +1195,8 @@ function SortPick(props: {
  * a drag puts it somewhere else in the order.
  *
  * Folded to one mark a server until the pointer or the keyboard is on them,
- * and then drawn over the gap to their right, so the bar is short at rest and
- * nothing in it moves when they open.
+ * and then drawn over the room kept free to their right, so nothing in the
+ * bar moves or is covered when they open.
  *
  * Dragged by pointer events, not the platform's drag and drop: Tauri's
  * file-drop handler, on unless a window turns it off, takes that from the
@@ -1207,6 +1211,7 @@ function Servers(props: {
 	/** Called with the new order when a drag or an arrow key moves one. */
 	onReorder: (servers: string[]) => void
 }) {
+	let fold: HTMLDivElement | undefined
 	let open: HTMLDivElement | undefined
 	/** Where the press began: which server, and how far along. */
 	let pressed: { at: number; x: number } | null = null
@@ -1215,36 +1220,21 @@ function Servers(props: {
 	const [dragging, setDragging] = createSignal<number | null>(null)
 	const [over, setOver] = createSignal<number | null>(null)
 	const hover = createHover(SERVERS_LINGER_MS)
-	/** How far left the open row starts, so that it ends inside the bar. */
-	const [shift, setShift] = createSignal(0)
-	/** Whether the open row lies over the bar's count, which then steps aside. */
-	const [covers, setCovers] = createSignal(false)
-
 	/**
-	 * Measured as the row opens. It may lie over the gap after the box and the
-	 * count beside it, but not over the controls past them: a narrow window
-	 * has no gap, and the row starts further left.
+	 * How far the open row reaches past the folded box: kept free after it, so
+	 * the box wraps to the next line together with that room.
 	 */
-	function fitInBar() {
-		const box = open?.closest('.servers')
-		const bar = box?.closest('.toolbar')
-		const fold = open?.parentElement
-		if (!open || !box || !bar || !fold) return
-		const at = fold.getBoundingClientRect()
-		const count = bar.querySelector('.count')?.getBoundingClientRect()
-		const beside = count !== undefined && count.top < at.bottom
-		const edge = beside
-			? count.right
-			: bar.getBoundingClientRect().right -
-				Number.parseFloat(getComputedStyle(bar).paddingRight)
-		// Its whole width, which it is cut short of while folded.
-		const past = Math.max(0, at.left + open.scrollWidth - edge)
-		// Moved at all, it lies over the box's name whole rather than cut it.
-		const moved =
-			past > 0 ? Math.max(past, at.left - box.getBoundingClientRect().left) : 0
-		setShift(moved)
-		setCovers(beside && at.left - moved + open.scrollWidth > count.left)
-	}
+	const [reach, setReach] = createSignal(0)
+	onMount(() => {
+		if (!fold || !open || typeof ResizeObserver === 'undefined') return
+		const [folded, row] = [fold, open]
+		const watching = new ResizeObserver(() =>
+			setReach(Math.max(0, row.offsetWidth - folded.offsetWidth)),
+		)
+		watching.observe(folded)
+		watching.observe(row)
+		onCleanup(() => watching.disconnect())
+	})
 
 	/** The server under a point along the row; past either end, the end one. */
 	function serverAt(x: number): number {
@@ -1286,22 +1276,15 @@ function Servers(props: {
 	return (
 		<div
 			class='filter-box servers'
-			classList={{
-				drag: dragging() !== null,
-				hover: hover.open(),
-				covers: covers(),
-			}}
+			classList={{ drag: dragging() !== null, hover: hover.open() }}
+			style={{ 'margin-right': `${reach()}px` }}
 			role='group'
 			aria-label='Servers, first to last'
-			onPointerEnter={() => {
-				hover.enter()
-				fitInBar()
-			}}
+			onPointerEnter={hover.enter}
 			onPointerLeave={hover.leave}
-			onFocusIn={fitInBar}
 		>
 			<span class='filter-label'>Servers</span>
-			<div class='servers-fold'>
+			<div class='servers-fold' ref={fold}>
 				<div class='servers-marks' aria-hidden='true'>
 					<For each={props.servers}>
 						{(server) => (
@@ -1312,7 +1295,7 @@ function Servers(props: {
 						)}
 					</For>
 				</div>
-				<div class='servers-open' ref={open} style={{ left: `${-shift()}px` }}>
+				<div class='servers-open' ref={open}>
 					<For each={props.servers}>
 						{(server, at) => {
 							const on = () => !props.leftOut.has(server)

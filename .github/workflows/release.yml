@@ -6,7 +6,7 @@
 # whose Cargo.toml already states its own version, and
 # `git checkout v<x> && cargo build` reproduces the shipped version string.
 #
-# Five jobs: `gate` decides whether this run releases and which version;
+# Six jobs: `gate` decides whether this run releases and which version;
 # `tag` bumps, tags and opens the GitHub release as a draft; `build` runs once
 # per platform (Windows NSIS; Linux AppImage and .deb; macOS .app and
 # .dmg, signed with a self-signed certificate -- a Developer ID certificate
@@ -16,7 +16,8 @@
 # rather than replacing it. `attest` signs which run of this workflow built
 # the draft's files. `publish` waits for ci on the pushed commit and
 # makes the draft the latest release: nothing is visible to an updater until
-# every platform is in the manifest.
+# every platform is in the manifest. `screenshots` retakes the README's
+# pictures on the side; no other job waits for it.
 #
 # A red ci leaves the bump on main, the tag and the draft behind. Rerun ci and
 # then the `publish` job if it was a flake; otherwise delete the draft and its
@@ -295,6 +296,36 @@ jobs:
             cp "$path" "latest/$name"
           done
           gh release upload "v$NEXT" latest/* --clobber
+
+  # The README's pictures of the interface, committed to main when the
+  # interface looks different from the last ones.
+  screenshots:
+    needs: tag
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+      - id: bun
+        run: |
+          version=$(sed -nE 's/^bun = "([0-9.]+)".*/\1/p' mise.toml)
+          echo "version=${version:?mise.toml pins no bun version}" >> "$GITHUB_OUTPUT"
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: ${{ steps.bun.outputs.version }}
+      - run: bun install --frozen-lockfile
+        working-directory: app
+      - run: bun run screenshots
+        working-directory: app
+      - run: |
+          git add .github/screenshots
+          git diff --cached --quiet && exit 0
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "update screenshots"
+          git pull --rebase origin main
+          git push origin main
 
   # Signs which run of this workflow, at which commit, built the draft's
   # files; the README shows the check. The commit is the one this run started
