@@ -490,6 +490,25 @@ describe('hardest clears', () => {
 		)
 	})
 
+	test('a failed list can be asked for again', async () => {
+		let failing = true
+		invoke.mockImplementation(async (command: string) => {
+			if (command !== 'pve_hardest_clears') return null
+			if (failing) throw new Error('pve stats is busy')
+			return LISTS
+		})
+		const { container } = open()
+		await waitFor(() => expect(container.textContent).toContain('Try again'))
+
+		failing = false
+		click(container, 'Try again')
+
+		await waitFor(() =>
+			expect(container.textContent).toContain('Mithril Mountain'),
+		)
+		expect(container.textContent).not.toContain('unavailable right now')
+	})
+
 	test('the last 30 days sit before the 365 days and are the list shown first', async () => {
 		const month = {
 			key: '30 days',

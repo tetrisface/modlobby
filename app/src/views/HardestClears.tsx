@@ -118,7 +118,9 @@ export function HardestClears(props: {
 	game?: string | null
 }) {
 	// The skirmish answer names its families, so it decides the tabs whatever is shown.
-	const [skirmish] = createResource(() => api.pveHardestClears(SKIRMISH))
+	const [skirmish, { refetch: askSkirmish }] = createResource(() =>
+		api.pveHardestClears(SKIRMISH),
+	)
 	const all = createMemo(() =>
 		opponents(skirmish.error ? [] : (skirmish()?.families ?? [])),
 	)
@@ -141,7 +143,14 @@ export function HardestClears(props: {
 	const others = () => all().slice(fits())
 	const otherShown = () => others().some((held) => held.key === opponent().key)
 	const mode = () => opponent().mode
-	const [clears] = createResource(mode, (mode) => api.pveHardestClears(mode))
+	const [clears, { refetch: askClears }] = createResource(mode, (mode) =>
+		api.pveHardestClears(mode),
+	)
+	/** Asks again for what failed: the lists shown, and the tabs if they did too. */
+	const tryAgain = () => {
+		void askClears()
+		if (skirmish.error) void askSkirmish()
+	}
 	/** The answer, or nothing while there is none: a failed resource throws on reading. */
 	const answer = () => (clears.error ? undefined : clears())
 	const family = () =>
@@ -521,7 +530,8 @@ export function HardestClears(props: {
 					</Match>
 					<Match when={clears.error}>
 						<p class='pve-line muted'>
-							The hardest clears are unavailable right now.
+							The hardest clears are unavailable right now.{' '}
+							<button onClick={tryAgain}>Try again</button>
 						</p>
 					</Match>
 					<Match when={list()} keyed>

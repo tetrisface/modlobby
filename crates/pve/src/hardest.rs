@@ -23,7 +23,7 @@ use std::time::{Duration, Instant};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use crate::{AiType, Error};
+use crate::{AiType, Error, Patience, answer_of, patiently};
 
 /// The service's list of a mode's hardest clears; the mode is a query.
 pub const HARDEST_CLEARS_ENDPOINT: &str =
@@ -32,9 +32,6 @@ pub const HARDEST_CLEARS_ENDPOINT: &str =
 /// How long a mode's lists are kept before asking again: they change once a
 /// release, and the edge keeps its own copy for five minutes.
 const KEEP: Duration = Duration::from_secs(10 * 60);
-
-/// Long enough for a Lambda waking up; the list is not worth waiting longer.
-const PATIENCE: Duration = Duration::from_secs(40);
 
 /// A game a player won, as a list shows it and finds its replay.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize, TS)]
@@ -283,8 +280,22 @@ impl Hardest {
 		}
 	}
 
-	/// The mode's lists, from memory while they are fresh.
+	/// The mode's lists, with [`Patience::DEFAULT`].
 	pub async fn clears(&self, mode: AiType) -> Result<HardestClears, Error> {
+		self.clears_with(mode, Patience::DEFAULT).await
+	}
+
+	/// The mode's lists, from memory while they are fresh, else trying as the
+	/// patience allows.
+	///
+	/// The service answers one request at a time and turns the rest away with a
+	/// 429, and the clears view asks for two modes at once, so being turned
+	/// away is an ordinary answer here rather than a broken service.
+	pub async fn clears_with(
+		&self,
+		mode: AiType,
+		patience: Patience,
+	) -> Result<HardestClears, Error> {
 		if let Some((at, clears)) = self.kept.lock().expect("hardest kept").get(&mode)
 			&& at.elapsed() < KEEP
 		{
@@ -293,29 +304,11 @@ impl Hardest {
 		let mut url =
 			reqwest::Url::parse(&self.endpoint).map_err(|err| Error::Request(err.to_string()))?;
 		url.query_pairs_mut().append_pair("mode", mode.as_str());
-		let response = self
-			.client
-			.get(url)
-			.timeout(PATIENCE)
-			.send()
-			.await
-			.map_err(|err| {
-				if err.is_timeout() {
-					Error::Timeout(PATIENCE)
-				} else {
-					Error::Request(err.to_string())
-				}
-			})?;
-		let status = response.status();
-		if !status.is_success() {
-			return Err(Error::Status(status.as_u16()));
-		}
-		let clears = checked(
-			response
-				.json::<HardestClears>()
-				.await
-				.map_err(|err| Error::Answer(err.to_string()))?,
-		);
+		let clears: HardestClears = patiently("hardest clears", patience, || {
+			answer_of(self.client.get(url.clone()), patience.attempt)
+		})
+		.await?;
+		let clears = checked(clears);
 		self.kept
 			.lock()
 			.expect("hardest kept")
@@ -497,11 +490,68 @@ mod tests {
 		);
 	}
 
+	/// Three attempts, without the wait between them.
+	fn at_once() -> Patience {
+		Patience {
+			first_pause: Duration::ZERO,
+			..Patience::DEFAULT
+		}
+	}
+
+	#[tokio::test]
+	async fn a_busy_service_is_asked_again() {
+		let server = MockServer::start().await;
+		// What a Lambda at its concurrency limit answers, once.
+		Mock::given(method("GET"))
+			.respond_with(ResponseTemplate::new(429).set_body_json(serde_json::json!({
+				"Reason": "ReservedFunctionConcurrentInvocationLimitExceeded",
+				"Type": "User",
+				"message": "Rate Exceeded."
+			})))
+			.up_to_n_times(1)
+			.expect(1)
+			.mount(&server)
+			.await;
+		Mock::given(method("GET"))
+			.respond_with(ResponseTemplate::new(200).set_body_json(answer()))
+			.expect(1)
+			.mount(&server)
+			.await;
+		let hardest = Hardest::new(content::http::client("test"), server.uri());
+
+		let clears = hardest
+			.clears_with(AiType::Raptors, at_once())
+			.await
+			.unwrap();
+		assert_eq!(clears.lists[0].clears[0].game_id, GAME);
+	}
+
+	#[tokio::test]
+	async fn a_service_that_stays_busy_is_given_up_on_and_nothing_is_kept() {
+		let server = MockServer::start().await;
+		Mock::given(method("GET"))
+			.respond_with(ResponseTemplate::new(429))
+			.expect(6)
+			.mount(&server)
+			.await;
+		let hardest = Hardest::new(content::http::client("test"), server.uri());
+
+		// Asked anew the second time, which is what "Try again" relies on.
+		for _ in 0..2 {
+			let error = hardest
+				.clears_with(AiType::Raptors, at_once())
+				.await
+				.unwrap_err();
+			assert!(matches!(error, Error::Throttled { .. }), "{error}");
+		}
+	}
+
 	#[tokio::test]
 	async fn a_service_without_the_list_is_an_error_not_an_empty_list() {
 		let server = MockServer::start().await;
 		Mock::given(method("GET"))
 			.respond_with(ResponseTemplate::new(404))
+			.expect(1)
 			.mount(&server)
 			.await;
 		let hardest = Hardest::new(content::http::client("test"), server.uri());

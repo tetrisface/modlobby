@@ -1092,45 +1092,58 @@ impl Service {
 			return Ok(held);
 		}
 
-		// How long an answer takes, retries and their pauses included, is what
-		// the front end's pacing (`asking.ts`, `stagger.ts`) is tuned against.
-		let started = Instant::now();
-		let mut attempt = 1;
-		loop {
-			let asked =
-				ask_once(&self.client, &self.endpoint, body.clone(), patience.attempt).await;
-			let failed = match asked {
-				Ok(mut score) => {
-					score.ai_type = ask.ai_type.to_owned();
-					score.seated = Some(ask.encounter_context.human_team_size);
-					score.handicap =
-						player_handicap(&ask.encounter_context.human_player_income_multipliers);
-					self.memo.lock().expect("pve memo").put(key, score.clone());
-					if let Some(game) = &ask.game_id {
-						self.told.lock().expect("pve told").note(game, key);
-					}
-					tracing::info!(
-						ms = started.elapsed().as_millis() as u64,
-						attempts = attempt,
-						"pve stats: answered"
-					);
-					return Ok(score);
-				}
-				Err(err) => err,
-			};
-			let Some(pause) = patience.pause_after(&failed, attempt + 1) else {
-				// The caller logs why.
+		let mut score = patiently("score", patience, || {
+			ask_once(&self.client, &self.endpoint, body.clone(), patience.attempt)
+		})
+		.await?;
+		score.ai_type = ask.ai_type.to_owned();
+		score.seated = Some(ask.encounter_context.human_team_size);
+		score.handicap = player_handicap(&ask.encounter_context.human_player_income_multipliers);
+		self.memo.lock().expect("pve memo").put(key, score.clone());
+		if let Some(game) = &ask.game_id {
+			self.told.lock().expect("pve told").note(game, key);
+		}
+		Ok(score)
+	}
+}
+
+/// Asks until there is an answer, as the patience allows: a failure that could
+/// go differently is asked again after its pause, and any other is final.
+pub(crate) async fn patiently<T, F: Future<Output = Result<T, Error>>>(
+	asking: &'static str,
+	patience: Patience,
+	mut ask: impl FnMut() -> F,
+) -> Result<T, Error> {
+	// How long an answer takes, retries and their pauses included, is what
+	// the front end's pacing (`asking.ts`, `stagger.ts`) is tuned against.
+	let started = Instant::now();
+	let mut attempt = 1;
+	loop {
+		let failed = match ask().await {
+			Ok(answer) => {
 				tracing::info!(
+					asking,
 					ms = started.elapsed().as_millis() as u64,
 					attempts = attempt,
-					"pve stats: gave up"
+					"pve stats: answered"
 				);
-				return Err(failed);
-			};
-			tracing::info!(error = %failed, attempt, ?pause, "pve stats: asking again after a pause");
-			tokio::time::sleep(pause).await;
-			attempt += 1;
-		}
+				return Ok(answer);
+			}
+			Err(err) => err,
+		};
+		let Some(pause) = patience.pause_after(&failed, attempt + 1) else {
+			// The caller logs why.
+			tracing::info!(
+				asking,
+				ms = started.elapsed().as_millis() as u64,
+				attempts = attempt,
+				"pve stats: gave up"
+			);
+			return Err(failed);
+		};
+		tracing::info!(asking, error = %failed, attempt, ?pause, "pve stats: asking again after a pause");
+		tokio::time::sleep(pause).await;
+		attempt += 1;
 	}
 }
 
@@ -1209,28 +1222,35 @@ impl Told {
 	}
 }
 
-/// One attempt, classified so the caller can tell a cold service from a
-/// refusal. The deadline covers the connection and the whole answer.
+/// One attempt at a score.
 async fn ask_once(
 	client: &reqwest::Client,
 	endpoint: &str,
 	body: Vec<u8>,
 	deadline: Duration,
 ) -> Result<Score, Error> {
-	let response = client
+	let request = client
 		.post(endpoint)
-		.timeout(deadline)
 		.header(reqwest::header::CONTENT_TYPE, "application/json")
-		.body(body)
-		.send()
-		.await
-		.map_err(|err| {
-			if err.is_timeout() {
-				Error::Timeout(deadline)
-			} else {
-				Error::Request(err.to_string())
-			}
-		})?;
+		.body(body);
+	let body: serde_json::Value = answer_of(request, deadline).await?;
+	Ok(read(&body))
+}
+
+/// One attempt at a question, classified so the caller can tell a cold or busy
+/// service from a refusal. The deadline covers the connection and the whole
+/// answer.
+pub(crate) async fn answer_of<T: serde::de::DeserializeOwned>(
+	request: reqwest::RequestBuilder,
+	deadline: Duration,
+) -> Result<T, Error> {
+	let response = request.timeout(deadline).send().await.map_err(|err| {
+		if err.is_timeout() {
+			Error::Timeout(deadline)
+		} else {
+			Error::Request(err.to_string())
+		}
+	})?;
 	let status = response.status();
 	let busy = status == reqwest::StatusCode::TOO_MANY_REQUESTS
 		|| status == reqwest::StatusCode::SERVICE_UNAVAILABLE;
@@ -1246,14 +1266,13 @@ async fn ask_once(
 	if !status.is_success() {
 		return Err(Error::Status(status.as_u16()));
 	}
-	let body: serde_json::Value = response.json().await.map_err(|err| {
+	response.json().await.map_err(|err| {
 		if err.is_timeout() {
 			Error::Timeout(deadline)
 		} else {
 			Error::Answer(err.to_string())
 		}
-	})?;
-	Ok(read(&body))
+	})
 }
 
 #[cfg(test)]
