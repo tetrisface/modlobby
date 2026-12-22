@@ -36,6 +36,7 @@ import {
 	GhostRow,
 	GuessedRow,
 	PlayerRow,
+	RatingHead,
 } from '../components/PlayerRow'
 import { ResizeHandle } from '../components/ResizeHandle'
 import { Glyph, SyncIcon } from '../components/icons'
@@ -78,7 +79,7 @@ import {
 } from '../lib/resize'
 import { unclaimedEscape } from '../lib/overlay'
 import { stopwatch } from '../lib/running'
-import { losStrength, markOf, teamLos } from '../lib/lava/display'
+import { losStrength, markOf } from '../lib/lava/display'
 import { createLavaRoom, memberOf } from '../lib/lava/room'
 import { readSkills, teamSkill, type Skill } from '../lib/skill'
 import { refusedBySandbox } from '../lib/sandbox'
@@ -90,7 +91,7 @@ import { over } from '../store/overlay'
 import { settings, showsLeavers } from '../store/settings'
 import { HostBar } from './HostBar'
 import { PveScore } from './PveScore'
-import { LavaPanel } from './room/LavaPanel'
+import { LavaPanel, TeamMeans } from './room/LavaPanel'
 import { RoomTitle } from './RoomTitle'
 import { useRoom, type RoomModel } from './room/model'
 import { RosterRuler, UNMEASURED, teamColumns } from './room/Columns'
@@ -221,7 +222,8 @@ export function Room() {
 	 */
 	const seats = (team: Team): string => {
 		const size = battle()?.layout?.teamSize
-		return size === undefined
+		// A lava room's rating columns are named where the size would stand.
+		return size === undefined || lava()
 			? String(filled(team))
 			: `${filled(team)} / ${size}`
 	}
@@ -1169,39 +1171,32 @@ export function Room() {
 													<span class='count' title={seatsTitle(team())}>
 														{seats(team())}
 													</span>
-													{/* Nothing to say where nobody is rated, which is
-                              every skirmish and any room whose skills have
-                              not arrived yet. A sum of zero is not a fact
-                              about the team. */}
+													{/* A lava room names its rating columns here and gives
+                              each one's mean. Elsewhere the sum, or nothing where
+                              nobody is rated, which is every skirmish and any
+                              room whose skills have not arrived yet: a sum of
+                              zero is not a fact about the team. */}
 													<Show
-														when={teamSkill(
-															team().users.map((u) => skillOf(u.name)),
-														)}
-													>
-														{(sum) => (
-															<span class='os'>Σ {sum().toFixed(1)}</span>
-														)}
-													</Show>
-													<Show
-														when={(() => {
-															const here = lava()
-															return here
-																? teamLos(
-																		team().users.map((u) =>
-																			memberOf(here, u.name),
-																		),
-																	)
-																: null
-														})()}
-													>
-														{(mean) => (
-															<span
-																class='los-avg'
-																title='Mean lava skill (LOS) from lavabalance, newcomers counted as it counts them'
+														when={lava()}
+														fallback={
+															<Show
+																when={teamSkill(
+																	team().users.map((u) => skillOf(u.name)),
+																)}
 															>
-																LOS {mean().toFixed(1)}
-															</span>
-														)}
+																{(sum) => (
+																	<span class='os'>Σ {sum().toFixed(1)}</span>
+																)}
+															</Show>
+														}
+													>
+														<RatingHead />
+														<TeamMeans
+															skills={team().users.map((u) => skillOf(u.name))}
+															members={team().users.map((u) =>
+																memberOf(lava(), u.name),
+															)}
+														/>
 													</Show>
 													<Show when={canJoin(team().allyTeam)}>
 														<button

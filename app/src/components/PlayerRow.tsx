@@ -348,6 +348,22 @@ function titleIfClipped(event: PointerEvent): void {
 	else name.removeAttribute('title')
 }
 
+/** What a card's two rating columns are, over them once, in a lava room. */
+export function RatingHead() {
+	return (
+		<div class='rating-head'>
+			<span class='skill-pair'>
+				<span class='skill' title='OpenSkill, as the lobby rates everybody'>
+					TS
+				</span>
+				<span class='los' title='Lava skill (LOS) from lavabalance'>
+					<Volcano />
+				</span>
+			</span>
+		</div>
+	)
+}
+
 /** `absent` is what stands in for a skill nobody sent; a dot by default. */
 function SkillCell(props: {
 	skill: Skill | null
@@ -377,7 +393,6 @@ function SkillCell(props: {
 				<Show when={props.lava}>
 					{(mark) => (
 						<span class='los' title={mark().title}>
-							<Volcano />
 							{mark().text}
 						</span>
 					)}

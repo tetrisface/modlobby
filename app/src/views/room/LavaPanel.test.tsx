@@ -10,6 +10,7 @@ import { type LavaSplit, lavaSplit } from '../../lib/lava/split'
 import { PlayerRow, WatcherRow } from '../../components/PlayerRow'
 import { LAVABALANCE_BOT, lavaAction } from './LavaPanel'
 import type { RoomModel } from './model'
+import { WatcherCard } from './Watchers'
 
 const member = (name: string, mu: number): LavaMember => ({
 	name,
@@ -152,9 +153,6 @@ describe('the mark beside the regular rating', () => {
 			'23',
 		)
 		expect(container.querySelector('.los')?.textContent).toBe('41')
-		expect(container.querySelector('.los use')?.getAttribute('href')).toBe(
-			'#stat-volcano',
-		)
 		expect(container.querySelector('.los')?.getAttribute('title')).toContain(
 			'(LOS) 41.0',
 		)
@@ -174,6 +172,29 @@ describe('the mark beside the regular rating', () => {
 		))
 		expect(container.querySelector('.skill-pair')).toBeNull()
 		expect(container.querySelector('.skill')?.textContent).toBe('23')
+	})
+
+	test('a card names its rating columns once, in a lava room alone', () => {
+		const mark = markOf(member('a', 45), lava.checkedAt)
+		const [inLava, setInLava] = createSignal(true)
+		const { container } = render(() => (
+			<WatcherCard
+				kind='spectators'
+				users={[user('a'), user('b')]}
+				count={2}
+				spread={false}
+				onToggle={() => {}}
+				skillOf={() => skill}
+				lavaOf={() => (inLava() ? mark : undefined)}
+				me={null}
+				isFriend={() => false}
+				boss={null}
+			/>
+		))
+		expect(container.querySelectorAll('.los[title*="41.0"]')).toHaveLength(2)
+		expect(container.querySelectorAll('[href="#stat-volcano"]')).toHaveLength(1)
+		setInLava(false)
+		expect(container.querySelector('.rating-head')).toBeNull()
 	})
 })
 

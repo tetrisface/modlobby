@@ -212,7 +212,7 @@ export function IconSprite() {
 						stroke-linecap='round'
 					/>
 				</symbol>
-				{/* lavabalance's LOS, after the regular rating in a lava room: a
+				{/* lavabalance's LOS, over its column in a lava room's cards: a
             volcano. What tells it from a mountain: flanks that curve in, a
             dip for the crater, and lava down the side, one stream to the foot
             and a shorter one beside it.
@@ -572,7 +572,7 @@ export function Gauge() {
 	)
 }
 
-/** Before a row's LOS; the mark's tooltip says the rest. */
+/** Over a card's LOS column, which says the rest in its tooltip. */
 export function Volcano() {
 	return (
 		<svg class='icon volcano' aria-hidden='true'>

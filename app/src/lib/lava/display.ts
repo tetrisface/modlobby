@@ -81,7 +81,7 @@ export function teamLos(members: Array<LavaMember | undefined>): number | null {
 	return total / known.length
 }
 
-/** What a row shows after the regular rating, behind a volcano, and its tooltip. */
+/** What a row shows after the regular rating, under the card's volcano, and its tooltip. */
 export type LavaMark = { text: string; title: string }
 
 /**

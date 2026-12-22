@@ -6,7 +6,7 @@ import {
 	onCleanup,
 	onMount,
 } from 'solid-js'
-import { WatcherRow } from '../../components/PlayerRow'
+import { RatingHead, WatcherRow } from '../../components/PlayerRow'
 import type { UserView } from '../../ipc/bindings/UserView'
 import { localStore, readFlag, writeFlag } from '../../lib/resize'
 import { isBoss } from '../../lib/roster'
@@ -213,6 +213,8 @@ export function WatcherCard(
 ) {
 	const queue = () => props.kind === 'queue'
 	const title = () => (queue() ? 'Join queue' : 'Spectators')
+	const inLavaRoom = () =>
+		props.users.some((user) => props.lavaOf?.(user.name) !== undefined)
 
 	const row = (user: UserView, place?: number, pending?: boolean) => (
 		<WatcherRow
@@ -257,6 +259,9 @@ export function WatcherCard(
 					<path d='M2 1.5 L5.5 4 L2 6.5' />
 				</svg>
 			</button>
+			<Show when={inLavaRoom()}>
+				<RatingHead />
+			</Show>
 			<div class='names'>
 				<For each={props.users}>
 					{(user, index) => row(user, queue() ? index() + 1 : undefined)}

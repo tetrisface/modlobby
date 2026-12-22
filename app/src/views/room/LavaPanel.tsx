@@ -1,11 +1,13 @@
 import { createMemo, createSignal, For, type JSX, Show } from 'solid-js'
+import type { LavaMember } from '../../ipc/bindings/LavaMember'
 import type { LavaRoom } from '../../ipc/bindings/LavaRoom'
 import { describeError } from '../../ipc/client'
 import { forceLine } from '../../lib/lava/command'
-import { losText } from '../../lib/lava/display'
+import { losText, teamLos } from '../../lib/lava/display'
 import { memberOf } from '../../lib/lava/room'
 import { lavaSplit, type Seated } from '../../lib/lava/split'
 import { isBoss } from '../../lib/roster'
+import { meanSkill, type Skill } from '../../lib/skill'
 import { pushNotice } from '../../store/chat'
 import type { RoomModel } from './model'
 import { useRoom } from './model'
@@ -67,6 +69,35 @@ export function lavaAction(
 		}
 	}
 	return { kind: 'send', label: 'Apply', lines: [line.line] }
+}
+
+/** A team's mean ratings, at the end of its header in its columns' order. */
+export function TeamMeans(props: {
+	skills: Array<Skill | null>
+	members: Array<LavaMember | undefined>
+}): JSX.Element {
+	const skill = () => meanSkill(props.skills)?.toFixed(1)
+	const los = () => teamLos(props.members)?.toFixed(1)
+	return (
+		<Show when={skill() ?? los()}>
+			<span class='os'>
+				avg
+				<Show when={skill()}>
+					<span class='mean' title='Mean OpenSkill of everybody rated'>
+						{skill()}
+					</span>
+				</Show>
+				<Show when={los()}>
+					<span
+						class='mean los'
+						title='Mean lava skill (LOS) from lavabalance, newcomers counted as it counts them'
+					>
+						{los()}
+					</span>
+				</Show>
+			</span>
+		</Show>
+	)
 }
 
 /** Who is seated, on the ally team the room shows them on. */

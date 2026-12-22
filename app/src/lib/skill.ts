@@ -117,3 +117,9 @@ export function skillTitle(skill: Skill): string {
 export function teamSkill(skills: Array<Skill | null>): number {
 	return skills.reduce((total, skill) => total + (skill?.value ?? 0), 0)
 }
+
+/** The mean over those with a skill, or `null` where nobody has one. */
+export function meanSkill(skills: Array<Skill | null>): number | null {
+	const known = skills.filter((skill) => skill !== null)
+	return known.length === 0 ? null : teamSkill(known) / known.length
+}

@@ -319,6 +319,47 @@ describe('how the room gives way', () => {
 		expect(container.querySelectorAll('.teams > .watchers')).toHaveLength(0)
 	})
 
+	test('a lava room names its ratings where any other sums them', async () => {
+		const model = crowd({ teams: 2, teamSize: 8, spectators: 0, queued: 0 })
+		const rated = fakeRoom({
+			...model,
+			battle: () => ({ ...model.battle()!, layout: { teams: 2, teamSize: 8 } }),
+			my: () => ({
+				...model.my()!,
+				scriptTags: { 'game/players/player0/skill': '[20.5]' },
+			}),
+		})
+		const heads = (container: HTMLElement) =>
+			texts(container, '.team .team-head > :not(.team-join)')
+
+		const usual = await open(rated)
+		expect(heads(usual.container)).toEqual([
+			...['Team 1', '8 / 8', 'Σ 20.5'],
+			...['Team 2', '8 / 8'],
+		])
+		usual.unmount()
+
+		const answer = vi.mocked(invoke).getMockImplementation()!
+		vi.mocked(invoke).mockImplementation(async (command, ...rest) =>
+			command === 'lava_room'
+				? {
+						checkedAt: '2026-12-22T18:00:00Z',
+						stale: false,
+						members: ['player0', 'player2'].map((name, at) => ({
+							name,
+							standing: 'rated',
+							rating: { mu: 30 + at * 10, sigma: 4, games: 100 },
+						})),
+					}
+				: answer(command, ...rest),
+		)
+		const { container } = await open(rated)
+		expect(heads(container)).toEqual([
+			...['Team 1', '8', 'TS', 'avg20.531.0'],
+			...['Team 2', '8', 'TS'],
+		])
+	})
+
 	test('watchers carry the skill the host sent, and an empty cell where it sent none', async () => {
 		const model = crowd({ teams: 2, teamSize: 8, spectators: 4, queued: 2 })
 		const { container } = await open(
