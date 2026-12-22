@@ -91,6 +91,7 @@ export function PlayerRow(props: {
 							class='pname'
 							classList={{ me: props.me, friend: props.friend }}
 							onContextMenu={menu}
+							onPointerEnter={titleIfClipped}
 						>
 							{props.user.name}
 						</span>
@@ -250,6 +251,7 @@ export function GuessedRow(props: {
 				classList={{ me: props.me, friend: props.friend }}
 				onClick={(event) => showPlayerMenu(props.user.name, event)}
 				onContextMenu={(event) => showPlayerMenu(props.user.name, event)}
+				onPointerEnter={titleIfClipped}
 			>
 				{props.user.name}
 			</span>
@@ -271,7 +273,12 @@ export function GhostRow(props: { name: string }) {
 			<span />
 			<span />
 			<span />
-			<span class='pname' onClick={menu} onContextMenu={menu}>
+			<span
+				class='pname'
+				onClick={menu}
+				onContextMenu={menu}
+				onPointerEnter={titleIfClipped}
+			>
 				{props.name}
 			</span>
 		</div>
@@ -321,6 +328,7 @@ export function WatcherRow(props: {
 					}}
 					onClick={(event) => showPlayerMenu(props.user.name, event)}
 					onContextMenu={(event) => showPlayerMenu(props.user.name, event)}
+					onPointerEnter={titleIfClipped}
 				>
 					{props.user.name}
 				</span>
@@ -328,6 +336,16 @@ export function WatcherRow(props: {
 			</span>
 		</div>
 	)
+}
+
+/**
+ * A name the ellipsis cut gets its whole self as a tooltip; one that fits gets
+ * none. Measured as the pointer arrives, since the width changes with the pane.
+ */
+function titleIfClipped(event: PointerEvent): void {
+	const name = event.currentTarget as HTMLElement
+	if (name.scrollWidth > name.clientWidth) name.title = name.textContent ?? ''
+	else name.removeAttribute('title')
 }
 
 /** `absent` is what stands in for a skill nobody sent; a dot by default. */

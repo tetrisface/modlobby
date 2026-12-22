@@ -65,6 +65,27 @@ describe('a player row', () => {
 		expect(container.querySelector('.pname')?.textContent).toBe('DrDandy')
 	})
 
+	test('a name cut by the ellipsis shows in full on hover, one that fits does not', () => {
+		const { container } = render(() => (
+			<PlayerRow user={user()} skill={skill()} me={false} />
+		))
+		const name = container.querySelector('.pname') as HTMLElement
+		const needs = (width: number) =>
+			Object.defineProperty(name, 'scrollWidth', {
+				value: width,
+				configurable: true,
+			})
+		Object.defineProperty(name, 'clientWidth', { value: 100 })
+		needs(149)
+		fireEvent.pointerEnter(name)
+		expect(name.title).toBe('DrDandy')
+
+		// The pane widened.
+		needs(100)
+		fireEvent.pointerEnter(name)
+		expect(name.hasAttribute('title')).toBe(false)
+	})
+
 	test('the status ladder puts in-game above sync above ready', () => {
 		const ladder: Array<[UserView, string]> = [
 			[
