@@ -2,6 +2,7 @@ import { describe, expect, test } from 'vitest'
 import {
 	clickAway,
 	clickLeavesOverlay,
+	fieldToLeave,
 	roomOnScreen,
 	unclaimedEscape,
 } from './overlay'
@@ -50,6 +51,31 @@ describe('escape while sitting over a game', () => {
 	test('still works from an ordinary part of the page', () => {
 		const div = document.createElement('div')
 		expect(key({ target: div })).toBe(true)
+	})
+})
+
+describe('escape in a field', () => {
+	const press = (overrides: Partial<Parameters<typeof fieldToLeave>[0]>) =>
+		fieldToLeave({
+			key: 'Escape',
+			defaultPrevented: false,
+			repeat: false,
+			target: null,
+			...overrides,
+		})
+
+	test('leaves it, so the next one reaches the page', () => {
+		const input = document.createElement('input')
+		expect(press({ target: input })).toBe(input)
+	})
+
+	test('stays in a field that used the press itself', () => {
+		const input = document.createElement('input')
+		expect(press({ target: input, defaultPrevented: true })).toBeNull()
+	})
+
+	test('leaves nothing from outside a field', () => {
+		expect(press({ target: document.createElement('div') })).toBeNull()
 	})
 })
 

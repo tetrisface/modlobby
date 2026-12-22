@@ -1217,19 +1217,33 @@ function Servers(props: {
 	const hover = createHover(SERVERS_LINGER_MS)
 	/** How far left the open row starts, so that it ends inside the bar. */
 	const [shift, setShift] = createSignal(0)
+	/** Whether the open row lies over the bar's count, which then steps aside. */
+	const [covers, setCovers] = createSignal(false)
 
-	/** Measured as the row opens: a narrow window has no gap to its right. */
+	/**
+	 * Measured as the row opens. It may lie over the gap after the box and the
+	 * count beside it, but not over the controls past them: a narrow window
+	 * has no gap, and the row starts further left.
+	 */
 	function fitInBar() {
-		const bar = open?.closest('.toolbar')
+		const box = open?.closest('.servers')
+		const bar = box?.closest('.toolbar')
 		const fold = open?.parentElement
-		if (!open || !bar || !fold) return
-		const edge =
-			bar.getBoundingClientRect().right -
-			Number.parseFloat(getComputedStyle(bar).paddingRight)
+		if (!open || !box || !bar || !fold) return
+		const at = fold.getBoundingClientRect()
+		const count = bar.querySelector('.count')?.getBoundingClientRect()
+		const beside = count !== undefined && count.top < at.bottom
+		const edge = beside
+			? count.right
+			: bar.getBoundingClientRect().right -
+				Number.parseFloat(getComputedStyle(bar).paddingRight)
 		// Its whole width, which it is cut short of while folded.
-		setShift(
-			Math.max(0, fold.getBoundingClientRect().left + open.scrollWidth - edge),
-		)
+		const past = Math.max(0, at.left + open.scrollWidth - edge)
+		// Moved at all, it lies over the box's name whole rather than cut it.
+		const moved =
+			past > 0 ? Math.max(past, at.left - box.getBoundingClientRect().left) : 0
+		setShift(moved)
+		setCovers(beside && at.left - moved + open.scrollWidth > count.left)
 	}
 
 	/** The server under a point along the row; past either end, the end one. */
@@ -1272,7 +1286,11 @@ function Servers(props: {
 	return (
 		<div
 			class='filter-box servers'
-			classList={{ drag: dragging() !== null, hover: hover.open() }}
+			classList={{
+				drag: dragging() !== null,
+				hover: hover.open(),
+				covers: covers(),
+			}}
 			role='group'
 			aria-label='Servers, first to last'
 			onPointerEnter={() => {

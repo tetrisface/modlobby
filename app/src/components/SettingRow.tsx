@@ -20,14 +20,17 @@ export const Heading = createContext('')
  * the page itself: a description can hold markup and is never written twice.
  * Only the query is watched, so the text is read afresh on each keystroke and
  * never on its own.
+ *
+ * `setting` is the key a link names it by (`?setting=`).
  */
-export function Row(props: ParentProps<{ class?: string }>) {
+export function Row(props: ParentProps<{ class?: string; setting?: string }>) {
 	const query = useContext(Query)
 	const heading = useContext(Heading)
 	let row: HTMLDivElement | undefined
 	return (
 		<div
 			ref={row}
+			data-setting={props.setting}
 			class={props.class ? `set-row ${props.class}` : 'set-row'}
 			hidden={!hasEveryWord(`${heading} ${row?.textContent ?? ''}`, query())}
 		>

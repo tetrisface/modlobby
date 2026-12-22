@@ -126,6 +126,25 @@ export async function allowUnencrypted(server: string): Promise<void> {
 	)
 }
 
+/**
+ * Turns the edge line on and writes it down: the Settings → Overlay box,
+ * ticked from the offer a slow switch to the lobby brings.
+ */
+export async function turnOnEdgeLine(): Promise<void> {
+	const current = settings()
+	if (current === null) return
+	try {
+		applySettings(
+			await api.updateSettings({
+				...current,
+				overlay: { ...current.overlay, edgeLine: true },
+			}),
+		)
+	} catch {
+		pushNotice('warning', 'could not turn on the edge line')
+	}
+}
+
 /** One notch of the wheel. */
 export function nudgeScale(direction: 1 | -1): void {
 	setScale(step(uiScale(), direction))

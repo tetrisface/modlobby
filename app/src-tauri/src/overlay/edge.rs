@@ -11,6 +11,8 @@
 //! window was made at, from the top-left corner. What the stretch adds is
 //! frame, drawn in the system's thin-frame colour. That colour belongs to the
 //! whole desktop, so every thin frame is black while a game of ours has one.
+//! The player's own colour comes back from where Windows keeps it, not from
+//! memory, so a lobby that closed or restarted during a game gives it back too.
 
 #![cfg(windows)]
 
@@ -28,19 +30,14 @@ const BLACK: u32 = 0;
 
 pub struct Edge {
 	controller: Arc<Controller>,
-	/// The frame colour this replaced with black, to give back.
-	replaced: Option<u32>,
 }
 
 impl Edge {
 	pub fn new(controller: Arc<Controller>) -> Self {
-		Self {
-			controller,
-			replaced: None,
-		}
+		Self { controller }
 	}
 
-	pub async fn run(mut self) {
+	pub async fn run(self) {
 		loop {
 			let wait = self.look();
 			tokio::time::sleep(wait).await;
@@ -48,9 +45,9 @@ impl Edge {
 	}
 
 	/// One look, answering how long until the next.
-	fn look(&mut self) -> Duration {
+	fn look(&self) -> Duration {
 		let Some(pid) = self.controller.edge_game() else {
-			self.give_colour_back();
+			give_colour_back();
 			return IDLE;
 		};
 		let Some(window) = win::visible_windows_of(pid).into_iter().next() else {
@@ -65,8 +62,7 @@ impl Edge {
 		if !waiting(area, display, win::has_thin_frame(window)) {
 			return LOOK;
 		}
-		if self.replaced.is_none() && win::frame_colour() != BLACK {
-			self.replaced = Some(win::frame_colour());
+		if win::frame_colour() != BLACK {
 			win::set_frame_colour(BLACK);
 		}
 		let stretched = win::frame_over(window, display);
@@ -77,14 +73,15 @@ impl Edge {
 		);
 		LOOK
 	}
+}
 
-	/// The frame colour as it was, unless someone has changed it since.
-	fn give_colour_back(&mut self) {
-		if let Some(colour) = self.replaced.take()
-			&& win::frame_colour() == BLACK
-		{
-			win::set_frame_colour(colour);
-		}
+/// The player's frame colour where ours is still showing.
+fn give_colour_back() {
+	if win::frame_colour() != BLACK {
+		return;
+	}
+	if let Some(saved) = win::saved_frame_colour().filter(|&saved| saved != BLACK) {
+		win::set_frame_colour(saved);
 	}
 }
 

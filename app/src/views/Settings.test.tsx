@@ -23,6 +23,12 @@ vi.mock('@tauri-apps/api/core', () => ({
 	}),
 }))
 
+// The edge line's row is drawn on Windows only.
+vi.mock('../lib/platform', async (original) => ({
+	...(await original<typeof import('../lib/platform')>()),
+	IS_WINDOWS: true,
+}))
+
 function loaded(): Settings {
 	return {
 		$schema: null,
@@ -222,6 +228,14 @@ describe('finding a setting', () => {
 	test('a link naming a section scrolls to it', () => {
 		openNotifications()
 		expect(scrolledTo).toEqual(['settings-notifications'])
+	})
+
+	/** Where the offer after a slow switch to the lobby leads. */
+	test('a link naming a setting focuses it and lights its row', () => {
+		const { container } = openAt('/?setting=edgeLine')
+		const row = container.querySelector('[data-setting="edgeLine"]')
+		expect(row?.classList.contains('lit')).toBe(true)
+		expect(document.activeElement).toBe(row?.querySelector('input'))
 	})
 
 	test('the overview jumps to the section it names, and marks it', () => {

@@ -104,6 +104,9 @@ const anchor = (id: SectionId) => `settings-${id}`
  */
 const READ_LINE = 48
 
+/** How long a setting a link names stays lit: the `set-lit` blinks, in ms. */
+const LIT_FOR = 2400
+
 /**
  * A number field's value, or `null` while it is not one yet.
  *
@@ -185,6 +188,25 @@ export function SettingsView() {
 			: params.section
 		if (wanted && wanted in SECTIONS)
 			overview.jump(wanted as SectionId, 'instant')
+	})
+
+	/**
+	 * A link can name one setting too, by its row's `setting`: the page goes
+	 * to it, gives it the focus and lights it for a moment.
+	 */
+	createEffect(() => {
+		const wanted = Array.isArray(params.setting)
+			? params.setting[0]
+			: params.setting
+		if (!wanted || !/^\w+$/.test(wanted)) return
+		const row = page?.querySelector<HTMLElement>(`[data-setting='${wanted}']`)
+		if (!row) return
+		row.scrollIntoView({ block: 'center' })
+		row
+			.querySelector<HTMLElement>('input, select, button')
+			?.focus({ preventScroll: true })
+		row.classList.add('lit')
+		setTimeout(() => row.classList.remove('lit'), LIT_FOR)
 	})
 
 	/**
@@ -711,7 +733,7 @@ export function SettingsView() {
 							</p>
 						</Row>
 						<Show when={IS_WINDOWS}>
-							<Row>
+							<Row setting='edgeLine'>
 								<label class='row'>
 									<input
 										type='checkbox'

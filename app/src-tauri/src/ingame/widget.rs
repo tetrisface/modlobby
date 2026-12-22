@@ -29,8 +29,8 @@ pub fn file(write_dir: &Path) -> PathBuf {
 /// The widget, with this run's secrets in it.
 ///
 /// `socket` is the port and token of the control socket, or `None` for a
-/// copy that must not carry them: the one written into the mods sandbox,
-/// where any mod can read the file and no connection could be made anyway.
+/// copy that must not carry them: the one a game in the sandbox reads, where
+/// any mod can read the file and no connection could be made anyway.
 /// `file_token` guards the file channel.
 ///
 /// Written rather than shipped as a static file because the tokens change
@@ -48,8 +48,8 @@ pub fn source(socket: Option<(u16, &str)>, file_token: &str) -> String {
 -- the first of three ways this game offers:
 --
 --   1. the loopback port modlobby listens on, guarded by a token for this run.
---      BAR gives user widgets no socket any more (#9547), and a copy written
---      into the mods sandbox is given no port at all;
+--      BAR gives user widgets no socket any more (#9547), and a copy for a
+--      game in modlobby's sandbox is given no port at all;
 --   2. modlobby's own LuaMenu, which keeps its socket and already turns BAR's
 --      Lobby button into the same request. It tells us back when nobody
 --      answered;

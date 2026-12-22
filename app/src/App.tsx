@@ -33,7 +33,12 @@ import { spectators } from './lib/battles'
 import { localStore } from './lib/resize'
 import { headCount, rememberSeen } from './lib/seen'
 import { serverId } from './lib/servers'
-import { clickAway, roomOnScreen, unclaimedEscape } from './lib/overlay'
+import {
+	clickAway,
+	fieldToLeave,
+	roomOnScreen,
+	unclaimedEscape,
+} from './lib/overlay'
 import { api, describeError, errorCode } from './ipc/client'
 import { raise } from './ipc/alerts'
 import { LAN, lanRoom } from './lan/lan'
@@ -69,7 +74,7 @@ import {
 	watchWidgetUpdates,
 } from './store/widgets'
 import { watchLaunch } from './store/launch'
-import { over, setOver } from './store/overlay'
+import { declineEdgeLine, offersEdgeLine, over, setOver } from './store/overlay'
 import { autoLogin, loginHold, noticeLoginFailure } from './store/session'
 import {
 	applySettings,
@@ -77,6 +82,7 @@ import {
 	resetScale,
 	serverLabel,
 	settings,
+	turnOnEdgeLine,
 } from './store/settings'
 import {
 	available,
@@ -342,6 +348,29 @@ function Layout(props: ParentProps) {
 
 	/** Which page is up: a room page carries the game buttons itself. */
 	const route = useLocation()
+	const navigate = useNavigate()
+
+	/**
+	 * Some displays go black on every switch away from a game that covers them
+	 * exactly, which shows here as a slow switch to the lobby. The offer takes
+	 * you to the setting and turns it on.
+	 */
+	function switched(ms: number) {
+		if (!offersEdgeLine(ms)) return
+		pushNotice(
+			'info',
+			`Switching to the lobby took ${(ms / 1000).toFixed(1)} s. If your screen goes black when you switch, the edge line can stop that from your next game.`,
+			null,
+			{
+				label: 'Turn on the edge line',
+				run: async () => {
+					navigate('/settings?setting=edgeLine')
+					await turnOnEdgeLine()
+				},
+				later: declineEdgeLine,
+			},
+		)
+	}
 
 	/**
 	 * Over a game the page dresses as a modal: a centred card on a see-through
@@ -362,15 +391,21 @@ function Layout(props: ParentProps) {
 		 * seen. Two animation frames after being told is when the overlay dress
 		 * has actually been painted, and the window is told it can be seen.
 		 */
-		const veiled = listen('overlay-veiled', () =>
+		const veiled = listen('overlay-veiled', () => {
+			const asked = performance.now()
 			requestAnimationFrame(() =>
-				requestAnimationFrame(() => void api.overlayPainted().catch(() => {})),
-			),
-		)
+				requestAnimationFrame(() => {
+					void api.overlayPainted().catch(() => {})
+					switched(performance.now() - asked)
+				}),
+			)
+		})
 		onCleanup(() => void veiled.then((unlisten) => unlisten()))
 
 		const keys = (event: KeyboardEvent) => {
-			if (over() && unclaimedEscape(event)) void api.overlayToggle()
+			const field = fieldToLeave(event)
+			if (field) field.blur()
+			else if (over() && unclaimedEscape(event)) void api.overlayToggle()
 		}
 		const away = clickAway(() => {
 			if (over()) void api.overlayToggle()
@@ -733,7 +768,10 @@ function Notices() {
 										<button
 											type='button'
 											class='link'
-											onClick={() => dropNotice(notice.seq)}
+											onClick={() => {
+												dropNotice(notice.seq)
+												action().later?.()
+											}}
 										>
 											Not now
 										</button>

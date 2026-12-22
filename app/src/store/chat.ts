@@ -20,11 +20,13 @@ export type Notice = {
 /**
  * A button on a notice. One that has it stays until it is pressed or put
  * away: a way out that leaves on a timer is gone before some can reach it.
- * Pressed, the notice goes, and `run` is what it was for.
+ * Pressed, the notice goes, and `run` is what it was for. `later` is what
+ * "Not now" does besides putting it away.
  */
 export type NoticeAction = {
 	label: string
 	run: () => void
+	later?: () => void
 }
 
 /**

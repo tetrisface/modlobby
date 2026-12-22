@@ -226,7 +226,7 @@ pub struct Display {
 	pub height: i32,
 }
 
-/// `copy` with a borderless window that would cover its display fitted one
+/// `copy` with a borderless window that would cover a display fitted one
 /// column short of it, at its corner; anything else, or anything at all with
 /// no `displays`, as it was.
 ///
@@ -247,22 +247,41 @@ pub fn edge_line(copy: &str, displays: &[Display]) -> String {
 		number("XResolutionWindowed").unwrap_or(0),
 		number("YResolutionWindowed").unwrap_or(0),
 	);
-	let Some(display) = displays
-		.iter()
-		.find(|display| display.x == x && display.y == y)
-	else {
-		return copy.to_owned();
-	};
-	// A size of 0 is the display's own (`GetCfgWinRes`).
-	let covers = width <= 0 || height <= 0 || (width >= display.width && height >= display.height);
-	if !borderless || !covers {
+	if !borderless {
 		return copy.to_owned();
 	}
+	// The saved place goes stale (another main display, a window put back a
+	// pixel off), so a window of a display's size, or a column narrower, is
+	// that display's, the one under the saved place first.
+	let holds = |display: &&Display| {
+		(display.x..display.x + display.width).contains(&x)
+			&& (display.y..display.y + display.height).contains(&y)
+	};
+	let sized = displays
+		.iter()
+		.filter(|display| {
+			(width == display.width || width + 1 == display.width) && height == display.height
+		})
+		.min_by_key(|display| !holds(display));
+	// A size of 0 is the display's own (`GetCfgWinRes`).
+	let covers = |display: &&Display| {
+		width <= 0 || height <= 0 || (width >= display.width && height >= display.height)
+	};
+	let Some(display) = sized.or_else(|| {
+		displays
+			.iter()
+			.find(|display| display.x == x && display.y == y && covers(display))
+	}) else {
+		return copy.to_owned();
+	};
+	let (x, y) = (display.x.to_string(), display.y.to_string());
 	let width = (display.width - 1).to_string();
 	let height = display.height.to_string();
 	set_keys(
 		copy,
 		&[
+			("WindowPosX", &x),
+			("WindowPosY", &y),
 			("XResolutionWindowed", &width),
 			("YResolutionWindowed", &height),
 		],
@@ -613,6 +632,39 @@ mod tests {
 			XResolutionWindowed = 2560\nYResolutionWindowed = 1440\n";
 		let fitted = edge_line(mine, &[PRIMARY, FOUR_K_RIGHT]);
 		assert!(fitted.contains("XResolutionWindowed = 2559"), "{fitted}");
+	}
+
+	/// The engine saves its window's place on the desktop, which goes stale:
+	/// making another display the main one moves every display's corner, and a
+	/// window put back by hand can land a pixel off. A window of a display's
+	/// size goes back to that display's corner, or the lobby never stretches it
+	/// and the taskbar stays up.
+	#[test]
+	fn the_edge_line_puts_a_window_of_a_displays_size_in_its_corner() {
+		let saved = |x: i32| {
+			format!(
+				"Fullscreen = 0\nWindowBorderless = 1\nWindowPosX = {x}\nWindowPosY = 0\n\
+				XResolutionWindowed = 3839\nYResolutionWindowed = 2160\n"
+			)
+		};
+		let four_k_main = Display {
+			x: 0,
+			..FOUR_K_RIGHT
+		};
+		let left = Display {
+			x: -2560,
+			..PRIMARY
+		};
+		for x in [1, 2560] {
+			let fitted = edge_line(&saved(x), &[four_k_main, left]);
+			assert!(fitted.contains("WindowPosX = 0\n"), "{fitted}");
+			assert!(fitted.contains("XResolutionWindowed = 3839"), "{fitted}");
+		}
+		for x in [0, 1] {
+			let fitted = edge_line(&saved(x), &[PRIMARY, FOUR_K_RIGHT]);
+			assert!(fitted.contains("WindowPosX = 2560\n"), "{fitted}");
+			assert!(fitted.contains("XResolutionWindowed = 3839"), "{fitted}");
+		}
 	}
 
 	/// Only a borderless window that covers its display is touched: a window

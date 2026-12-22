@@ -221,6 +221,52 @@ pub fn set_frame_colour(colour: u32) {
 	unsafe { SetSysColors(1, &index, &colour) };
 }
 
+/// The [`frame_colour`] Windows keeps for the next sign-in, which
+/// [`set_frame_colour`] does not touch. `None` where it keeps none.
+pub fn saved_frame_colour() -> Option<u32> {
+	use windows_sys::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_SZ, RegGetValueW};
+
+	let wide = |text: &str| text.encode_utf16().chain(Some(0)).collect::<Vec<u16>>();
+	let (key, name) = (wide(r"Control Panel\Colors"), wide("WindowFrame"));
+	let mut text = [0_u16; 32];
+	let mut size = size_of_val(&text) as u32;
+	// SAFETY: both names are NUL-terminated and outlive the call, and `text`
+	// holds the `size` bytes the call may write, NUL included.
+	let read = unsafe {
+		RegGetValueW(
+			HKEY_CURRENT_USER,
+			key.as_ptr(),
+			name.as_ptr(),
+			RRF_RT_REG_SZ,
+			std::ptr::null_mut(),
+			text.as_mut_ptr().cast(),
+			&mut size,
+		)
+	};
+	if read != 0 {
+		return None;
+	}
+	let end = text
+		.iter()
+		.position(|&unit| unit == 0)
+		.unwrap_or(text.len());
+	colour_of(&String::from_utf16_lossy(&text[..end]))
+}
+
+/// A colour as the registry writes it, `"R G B"`, as [`frame_colour`] gives
+/// it: `0x00BBGGRR`.
+fn colour_of(text: &str) -> Option<u32> {
+	let parts: Vec<u8> = text
+		.split_whitespace()
+		.map(str::parse)
+		.collect::<Result<_, _>>()
+		.ok()?;
+	let &[red, green, blue] = parts.as_slice() else {
+		return None;
+	};
+	Some(u32::from(red) | (u32::from(green) << 8) | (u32::from(blue) << 16))
+}
+
 /// A modal error box with nothing behind it.
 pub fn alert(title: &str, message: &str) {
 	use windows_sys::Win32::UI::WindowsAndMessaging::{MB_ICONERROR, MB_OK, MessageBoxW};
@@ -357,6 +403,16 @@ mod tests {
 		};
 		assert!(answered >= 0, "the compositor answers: {answered:#x}");
 		how & DWM_CLOAKED_APP != 0
+	}
+
+	/// The registry writes red first; Windows takes the bytes the other way
+	/// round, which a grey never shows.
+	#[test]
+	fn a_saved_colour_is_read_in_the_order_windows_takes_it() {
+		assert_eq!(colour_of("100 100 100"), Some(0x64_64_64));
+		assert_eq!(colour_of("255 0 0"), Some(0x00_00_ff));
+		assert_eq!(colour_of("1 2"), None);
+		assert_eq!(colour_of("grey"), None);
 	}
 
 	#[test]

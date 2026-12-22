@@ -245,7 +245,8 @@ pub struct LaunchFiles {
 	/// Into the write directory too, for a confined game to read through its
 	/// view of it. Nothing a game in the sandbox must not learn goes in here.
 	pub confined: Vec<(PathBuf, String)>,
-	/// Into the mods write directory, after its reset.
+	/// Into a confined game's own write directory: the mods one after its
+	/// reset, or the data directory for BAR in the sandbox.
 	pub mods: Vec<(PathBuf, String)>,
 }
 
@@ -625,6 +626,8 @@ async fn spawn_home(
 		.ok()
 		.flatten();
 	write_for_launch(&dirs.write, &files.confined);
+	// The data directory is this game's own write directory too.
+	write_for_launch(&dirs.write, &files.mods);
 	for made in HOME_DIRS {
 		std::fs::create_dir_all(dirs.write.join(made))
 			.map_err(|err| failed("preparing the data directory", err))?;
@@ -1307,6 +1310,13 @@ mod confined {
 			std::fs::read_to_string(dirs.write.join(MENU_MAIN)).unwrap(),
 			"-- no socket",
 			"the sandbox's copy of the launch files"
+		);
+		// Without it the menu is all that hears Escape, and it cannot see a
+		// selection: two quick presses, each one the game's too.
+		assert_eq!(
+			std::fs::read_to_string(dirs.write.join("LuaUI/Widgets/modlobby_escape.lua")).unwrap(),
+			"-- escape",
+			"the Escape widget a game in the sandbox gets, in its own write directory"
 		);
 	}
 

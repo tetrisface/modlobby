@@ -286,8 +286,10 @@ const FILE_POLL: std::time::Duration = std::time::Duration::from_millis(50);
 /// How often to look for a game starting. A game takes far longer than this to
 /// load before it can ask for anything.
 const FILE_IDLE: std::time::Duration = std::time::Duration::from_secs(1);
-/// How often the file may ask for anything.
-const FILE_PACE: std::time::Duration = std::time::Duration::from_secs(1);
+/// How often the file may ask for anything: quicker than a person can raise
+/// the lobby, hand the game back and raise it again, so a mod looping on the
+/// file is a few asks a second rather than hundreds.
+const FILE_PACE: std::time::Duration = std::time::Duration::from_millis(200);
 /// The most of the file that is read: a line is a few dozen bytes, and the
 /// game may write the file.
 const FILE_MOST: u64 = 4 * 1024;

@@ -18,8 +18,8 @@ const CLAIMS_ESCAPE =
  *
  * Escape only, pressed afresh, and only when nothing nearer has claimed it: a
  * dialog or menu that called `preventDefault`, or a field someone is typing
- * in — Escape in a composer clears the draft, and losing the whole lobby
- * instead would be a nasty surprise.
+ * in, which that press leaves instead (`fieldToLeave`): losing the whole lobby
+ * mid-sentence would be a nasty surprise.
  *
  * Not a repeat: the in-game Escape raises the lobby and focuses it mid-press,
  * so a key held past the keyboard's repeat delay sends its repeats here, and
@@ -37,6 +37,22 @@ export function unclaimedEscape(event: {
 	const target = event.target
 	if (target instanceof Element && target.closest(CLAIMS_ESCAPE)) return false
 	return true
+}
+
+/**
+ * The field an Escape only takes the focus out of: one being typed in, where
+ * nothing claimed the press. A field that does something with Escape claims
+ * it; any other would keep the focus, and every later Escape with it.
+ */
+export function fieldToLeave(
+	event: Parameters<typeof unclaimedEscape>[0],
+): HTMLElement | null {
+	if (event.key !== 'Escape' || event.defaultPrevented || event.repeat) {
+		return null
+	}
+	const target = event.target
+	if (!(target instanceof Element)) return null
+	return target.closest<HTMLElement>(CLAIMS_ESCAPE)
 }
 
 /**
