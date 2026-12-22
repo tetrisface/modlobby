@@ -432,11 +432,12 @@ fn setting_changes(before: &Path, after: &Path) -> (Vec<lobby_ui::SettingChange>
 		};
 		let was = read_lua(before, &rel).unwrap_or(lua::Lua::Table(Vec::new()));
 		out.extend(widgets::changed(&was, &now).into_iter().map(|setting| {
+			let (before, after) = widgets::words(&setting);
 			lobby_ui::SettingChange {
 				widget: setting.widget,
 				key: widgets::path_text(&setting.path),
-				before: setting.was.as_ref().map(lua::text),
-				after: lua::text(&setting.now),
+				before,
+				after,
 			}
 		}));
 	}
@@ -1332,7 +1333,7 @@ LuaSocketEnabled = 0
 		assert_eq!(
 			view.settings,
 			[
-				change("at.1", None, "3"),
+				change("at", None, "{ 3 }"),
 				change("hide", None, "true"),
 				change("scale", Some("1"), "2"),
 			],

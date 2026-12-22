@@ -8,7 +8,9 @@
 //! keeps the player's own words from mod code, and out of it in a fold-in,
 //! where it keeps a mod's words out of the player's files.
 
-use super::lua::{Key, Lua, field, fields_of, key_text, set_field, table_of};
+use std::collections::HashMap;
+
+use super::lua::{self, Key, Lua, field, fields_of, key_text, set_field, table_of};
 
 /// Widgets whose data is what they saw and heard: chat lines and input
 /// history, the players of the last game, who is ignored, teammates' stats.
@@ -17,8 +19,11 @@ pub const KEPT_BACK: &[&str] = &["Chat", "Playernames API", "Ignore List API", "
 /// The longest a single word may be. BAR's unit names run past thirty.
 pub const MOST_WORD: usize = 64;
 
+/// The longest a list is written out in full on a line of the changes.
+const MOST_LISTED: usize = 60;
+
 /// One setting a game set to something its launch did not: where it is in
-/// the widget's data, and what it is now.
+/// the widget's data, and what it is now. A list is one setting, whole.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Setting {
 	pub widget: String,
@@ -114,8 +119,8 @@ pub fn changed(was: &Lua, now: &Lua) -> Vec<Setting> {
 	out
 }
 
-/// Every scalar under `now` that `was` does not hold the same at the same
-/// place, as a setting at `path`.
+/// Every scalar and every list under `now` that `was` does not hold the same
+/// at the same place, as a setting at `path`.
 fn walk(widget: &str, path: &mut Vec<Key>, was: Option<&Lua>, now: &Lua, out: &mut Vec<Setting>) {
 	let Lua::Table(fields) = now else {
 		if was != Some(now) {
@@ -128,6 +133,17 @@ fn walk(widget: &str, path: &mut Vec<Key>, was: Option<&Lua>, now: &Lua, out: &m
 		}
 		return;
 	};
+	if entries(now).is_some() {
+		if was.map(canon) != Some(canon(now)) {
+			out.push(Setting {
+				widget: widget.to_owned(),
+				path: path.clone(),
+				was: was.cloned(),
+				now: now.clone(),
+			});
+		}
+		return;
+	}
 	for (key, value) in fields {
 		let held = match was {
 			Some(Lua::Table(theirs)) => field(theirs, &key_text(key)),
@@ -139,6 +155,123 @@ fn walk(widget: &str, path: &mut Vec<Key>, was: Option<&Lua>, now: &Lua, out: &m
 	}
 }
 
+/// The entries of `value` in their order when it is a list: a table numbered
+/// from 1 with none missing, and not an empty one, which could be either.
+fn entries(value: &Lua) -> Option<Vec<&Lua>> {
+	let Lua::Table(fields) = value else {
+		return None;
+	};
+	let mut numbered = fields
+		.iter()
+		.map(|(key, value)| match key {
+			Key::Number(at) => Some((*at, value)),
+			_ => None,
+		})
+		.collect::<Option<Vec<_>>>()?;
+	numbered.sort_by(|(a, _), (b, _)| a.total_cmp(b));
+	let whole = (1..=numbered.len()).map(|at| at as f64);
+	(!numbered.is_empty() && numbered.iter().map(|(at, _)| *at).eq(whole))
+		.then(|| numbered.into_iter().map(|(_, value)| value).collect())
+}
+
+/// Whether the order of a list's `entries` means nothing: they are tables.
+/// Widgets collect those with `pairs`, which hands them over in no order --
+/// Auto Group's hundreds of units come out shuffled after every game --
+/// while a list of plain values is a colour, a place or a row of keys.
+fn unordered(entries: &[&Lua]) -> bool {
+	entries.iter().all(|entry| matches!(entry, Lua::Table(_)))
+}
+
+/// `value` as text that two values share when they say the same: fields in
+/// any order, and so the entries of an [`unordered`] list.
+fn canon(value: &Lua) -> String {
+	let Lua::Table(fields) = value else {
+		return lua::text(value);
+	};
+	let mut parts: Vec<String> = match entries(value).filter(|held| unordered(held)) {
+		Some(entries) => entries.into_iter().map(canon).collect(),
+		None => fields
+			.iter()
+			.map(|(key, value)| {
+				let key = lua::text(&Lua::Str(key_text(key)));
+				format!("{key}={}", canon(value))
+			})
+			.collect(),
+	};
+	parts.sort();
+	format!("{{{}}}", parts.join(","))
+}
+
+/// The entries of `these` that `those` does not hold, each as many times as
+/// it occurs.
+fn less<'a>(these: &[&'a Lua], those: &[&Lua]) -> Vec<&'a Lua> {
+	let mut held: HashMap<String, usize> = HashMap::new();
+	for entry in those {
+		*held.entry(canon(entry)).or_default() += 1;
+	}
+	these
+		.iter()
+		.filter(|entry| match held.get_mut(&canon(entry)) {
+			Some(count) if *count > 0 => {
+				*count -= 1;
+				false
+			}
+			_ => true,
+		})
+		.copied()
+		.collect()
+}
+
+/// What `setting` was and is, as a line of the changes says it: a plain value
+/// or a short list in full, a longer list by its length and by how much of it
+/// differs.
+pub fn words(setting: &Setting) -> (Option<String>, String) {
+	let was = setting.was.as_ref();
+	let mut now = brief(&setting.now);
+	if let (Some(held), Some(listed)) = (was.and_then(entries), entries(&setting.now))
+		&& in_full(&listed).is_none()
+	{
+		let added = less(&listed, &held).len();
+		let removed = less(&held, &listed).len();
+		let changed = added.min(removed);
+		let parts = [
+			(changed, "changed"),
+			(added - changed, "added"),
+			(removed - changed, "removed"),
+		];
+		let mut said: Vec<String> = parts
+			.iter()
+			.filter(|(count, _)| *count > 0)
+			.map(|(count, what)| format!("{count} {what}"))
+			.collect();
+		if said.is_empty() {
+			said.push("in another order".into());
+		}
+		now = format!("{now}, {}", said.join(", "));
+	}
+	(was.map(brief), now)
+}
+
+fn brief(value: &Lua) -> String {
+	match (value, entries(value)) {
+		(_, Some(entries)) => in_full(&entries).unwrap_or_else(|| match entries.len() {
+			1 => "1 entry".into(),
+			count => format!("{count} entries"),
+		}),
+		(Lua::Table(_), None) => "a table".into(),
+		_ => lua::text(value),
+	}
+}
+
+/// A list of plain values on one line, when it is short enough for one.
+fn in_full(entries: &[&Lua]) -> Option<String> {
+	if entries.iter().any(|entry| matches!(entry, Lua::Table(_))) {
+		return None;
+	}
+	let texts: Vec<String> = entries.iter().map(|entry| lua::text(entry)).collect();
+	Some(format!("{{ {} }}", texts.join(", "))).filter(|text| text.len() <= MOST_LISTED)
+}
+
 /// `own` with each of `settings` at its place in `data`, tables made on the
 /// way, and the rest as it was.
 pub fn with_settings(own: Lua, settings: &[Setting]) -> Lua {
@@ -148,32 +281,57 @@ pub fn with_settings(own: Lua, settings: &[Setting]) -> Lua {
 	};
 	let mut data = table_of(&fields, "data");
 	for setting in settings {
-		let mut widget = table_of(&data, &setting.widget);
-		put(&mut widget, &setting.path, &setting.now);
-		set_field(&mut data, &setting.widget, Lua::Table(widget));
+		let mut path = vec![Key::Name(setting.widget.clone())];
+		path.extend(setting.path.iter().cloned());
+		put(&mut data, &path, setting);
 	}
 	set_field(&mut fields, "data", Lua::Table(data));
 	Lua::Table(fields)
 }
 
-/// Sets `value` at `path` among `fields`, tables made on the way, each key
-/// kept as it is: a list's entry stays a number, never the text of one.
-fn put(fields: &mut Vec<(Key, Lua)>, path: &[Key], value: &Lua) {
+/// Folds `setting` in at `path` among `fields`, tables made on the way, each
+/// key kept as it is: a number stays one, never the text of one.
+fn put(fields: &mut Vec<(Key, Lua)>, path: &[Key], setting: &Setting) {
 	let [key, rest @ ..] = path else {
 		return;
 	};
 	let name = key_text(key);
 	let held = if rest.is_empty() {
-		value.clone()
+		folded(field(fields, &name), setting)
 	} else {
 		let mut inner = table_of(fields, &name);
-		put(&mut inner, rest, value);
+		put(&mut inner, rest, setting);
 		Lua::Table(inner)
 	};
 	match fields.iter_mut().find(|(there, _)| key_text(there) == name) {
 		Some((_, slot)) => *slot = held,
 		None => fields.push((key.clone(), held)),
 	}
+}
+
+/// What `own`, the player's value where `setting` is, becomes: what the game
+/// left. An [`unordered`] list the player has changed since the game began
+/// keeps those changes: it loses the entries the game took out and gains the
+/// ones it put in.
+fn folded(own: Option<&Lua>, setting: &Setting) -> Lua {
+	let now = &setting.now;
+	let (Some(own), Some(left)) = (own.and_then(entries), entries(now)) else {
+		return now.clone();
+	};
+	let given = setting.was.as_ref().and_then(entries).unwrap_or_default();
+	let theirs_moved = !less(&own, &given).is_empty() || own.len() != given.len();
+	if !unordered(&own) || !unordered(&left) || !theirs_moved {
+		return now.clone();
+	}
+	let mut kept = less(&own, &less(&given, &left));
+	let added = less(&less(&left, &given), &kept);
+	kept.extend(added);
+	Lua::Table(
+		kept.into_iter()
+			.enumerate()
+			.map(|(at, entry)| (Key::Number((at + 1) as f64), entry.clone()))
+			.collect(),
+	)
 }
 
 /// `path` as text: its keys joined by `.`.
@@ -309,15 +467,10 @@ mod tests {
 					None,
 					Lua::Str("x".into())
 				),
-				setting(
-					"Top Bar",
-					&[name("list"), Key::Number(1.0)],
-					None,
-					Lua::Number(5.0)
-				),
+				setting("Top Bar", &[name("list")], None, table("{ 5 }")),
 				setting("New", &[name("on")], None, Lua::Bool(true)),
 			],
-			"Chat is kept back, Named holds a name, Gone is no change, a.b is the same"
+			"Chat is kept back, Named holds a name, Gone is no change, a.b is the same, a list is one"
 		);
 		assert!(changed(&now, &now).is_empty());
 		assert!(changed(&Lua::Table(Vec::new()), &Lua::Table(Vec::new())).is_empty());
@@ -358,6 +511,93 @@ mod tests {
 			with_settings(Lua::Table(Vec::new()), &settings[2..]),
 			table("{ data = { New = { on = true } } }"),
 			"a config with no data yet gets one"
+		);
+	}
+
+	/// Auto Group keeps a unit and its group an entry, and saves them in
+	/// whatever order Lua hands them over.
+	fn groups(units: &[(&str, u32)]) -> Lua {
+		let entries: String = units
+			.iter()
+			.map(|(unit, group)| format!("{{ \"{unit}\", {group} }}, "))
+			.collect();
+		table(&format!(
+			"{{ data = {{ [\"Auto Group\"] = {{ presets = {{ [0] = {{}}, [1] = {{ {entries} }} }} }} }} }}"
+		))
+	}
+
+	#[test]
+	fn a_list_of_tables_in_another_order_is_no_change() {
+		let was = groups(&[("armcom", 1), ("armkam", 2), ("corcom", 3)]);
+		assert_eq!(
+			changed(
+				&was,
+				&groups(&[("corcom", 3), ("armcom", 1), ("armkam", 2)])
+			),
+			[]
+		);
+		let one = changed(
+			&was,
+			&groups(&[("corcom", 3), ("armcom", 1), ("armkam", 5)]),
+		);
+		assert_eq!(one.len(), 1, "one list, whatever differs in it: {one:?}");
+		assert_eq!(path_text(&one[0].path), "presets.1");
+		assert_eq!(
+			words(&one[0]),
+			(Some("3 entries".into()), "3 entries, 1 changed".into())
+		);
+		let keyed = |text: &str| table(&format!("{{ data = {{ W = {{ at = {{ {text} }} }} }} }}"));
+		assert_eq!(
+			changed(
+				&keyed("{ x = 1, z = 2 }, { x = 3, z = 4 }"),
+				&keyed("{ z = 4, x = 3 }, { z = 2, x = 1 }")
+			),
+			[],
+			"nor do an entry's own fields have an order"
+		);
+	}
+
+	#[test]
+	fn a_list_of_plain_values_keeps_its_order() {
+		let tint = |text: &str| table(&format!("{{ data = {{ W = {{ tint = {text} }} }} }}"));
+		let moved = changed(&tint("{ 1, 0, 0.5 }"), &tint("{ 0, 1, 0.5 }"));
+		assert_eq!(moved.len(), 1, "red is not green: {moved:?}");
+		assert_eq!(
+			words(&moved[0]),
+			(Some("{ 1, 0, 0.5 }".into()), "{ 0, 1, 0.5 }".into())
+		);
+	}
+
+	/// The player's list is in an order of its own by the time it is folded
+	/// into, and may hold what they changed since: neither may be lost.
+	#[test]
+	fn a_changed_list_folds_in_by_entry_and_never_by_place() {
+		let was = groups(&[("armcom", 1), ("armkam", 2), ("corcom", 3)]);
+		let now = groups(&[("corcom", 3), ("armkam", 5), ("armcom", 1)]);
+		let settings = changed(&was, &now);
+		let list = |config: Lua| {
+			let presets = fields_of(
+				&Lua::Table(table_of(&fields_of(&config, "data"), "Auto Group")),
+				"presets",
+			);
+			field(&presets, "1").map(canon)
+		};
+		let same_as = |units: &[(&str, u32)]| list(groups(units));
+		assert_eq!(
+			list(with_settings(
+				groups(&[("armkam", 2), ("corcom", 3), ("armcom", 1)]),
+				&settings
+			)),
+			same_as(&[("armcom", 1), ("armkam", 5), ("corcom", 3)]),
+			"the same list in another order takes the one change"
+		);
+		assert_eq!(
+			list(with_settings(
+				groups(&[("armkam", 2), ("legcom", 4), ("corcom", 9), ("armcom", 1)]),
+				&settings
+			)),
+			same_as(&[("armcom", 1), ("armkam", 5), ("corcom", 9), ("legcom", 4)]),
+			"what the player changed since stays"
 		);
 	}
 

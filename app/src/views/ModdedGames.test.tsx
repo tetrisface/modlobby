@@ -129,7 +129,7 @@ describe('the modded games section', () => {
 			expect(section(container).textContent).toContain('MechCommander'),
 		)
 		const [mcl, bar] = [...section(container).querySelectorAll('.mod-set')]
-		expect(mcl?.querySelector('.mod-set-head')?.textContent?.trim()).toMatch(
+		expect(mcl?.querySelector('summary')?.textContent?.trim()).toMatch(
 			/^MechCommander: Legacy/,
 		)
 		expect(
@@ -160,6 +160,54 @@ describe('the modded games section', () => {
 		])
 	})
 
+	test('a set is one line, its changes counted, and stays open over a fold-in', async () => {
+		sets = [
+			sphereAndTiny(),
+			{
+				...sphereAndTiny(),
+				id: 'fedcba9876543210',
+				repos: ['name:Tiny Mod'],
+				engine: [],
+				widgets: [],
+				settings: [],
+				settingsMore: 0,
+				keybinds: null,
+			},
+		]
+		const { container } = open()
+		await vi.waitFor(() =>
+			expect(section(container).textContent).toContain('dev/sphere'),
+		)
+		const rows = () => [
+			...section(container).querySelectorAll<HTMLDetailsElement>('.mod-set'),
+		]
+		const line = (row: HTMLDetailsElement) =>
+			[...row.querySelectorAll('summary > span')].map(
+				(part) => part.textContent,
+			)
+		expect(rows().map((row) => row.open)).toEqual([false, false])
+		expect(rows().map(line)).toEqual([
+			[
+				'dev/spheredev/tiny',
+				'2 engine settings, 1 widget, 5 widget settings, keybinds',
+				'2h ago',
+			],
+			['Tiny Mod', 'nothing changed', '2h ago'],
+		])
+		rows()[0]!.open = true
+		await vi.waitFor(() => expect(calls('mod_settings')).toHaveLength(1))
+		asked.mockImplementation(async (command: string) =>
+			command === 'fold_in_mod_settings'
+				? [{ ...sphereAndTiny(), engine: [] }]
+				: null,
+		)
+		await new Promise((resolve) => setTimeout(resolve))
+		fireEvent.click(button(rows()[0]!, 'Fold in'))
+		await vi.waitFor(() => expect(rows()).toHaveLength(1))
+		expect(line(rows()[0]!)[1]).toBe('1 widget, 5 widget settings, keybinds')
+		expect(rows()[0]!.open).toBe(true)
+	})
+
 	test('a set lists its changes, greys a text key, and folds the chosen kinds in', async () => {
 		sets = [sphereAndTiny()]
 		const { container } = open()
@@ -168,7 +216,6 @@ describe('the modded games section', () => {
 		)
 		const text = section(container).textContent ?? ''
 		expect(text).toContain('loaded as dev/tiny, dev/sphere')
-		expect(text).toContain('played 2h')
 		expect(text).toContain('Fullscreen: 1 → 0')
 		expect(text).toContain('Chat: off → on')
 		expect(text).toContain('Top Bar · autoHideButtons: false → true')

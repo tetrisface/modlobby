@@ -1,6 +1,7 @@
 import { For, Show, createResource, createSignal } from 'solid-js'
 import { createStore } from 'solid-js/store'
 import { openExternal } from '../components/Linkify'
+import { Glyph } from '../components/icons'
 import { Row } from '../components/SettingRow'
 import type { FoldKinds } from '../ipc/bindings/FoldKinds'
 import type { KeyChange } from '../ipc/bindings/KeyChange'
@@ -20,6 +21,8 @@ import { pushNotice } from '../store/chat'
  * through modlobby's own readers and writers; a text-valued engine key --
  * a path, an address -- is shown but never folded, and a widget setting
  * that is text -- chat history, players' names -- is neither.
+ *
+ * A set is one line, its changes counted, until it is opened.
  */
 export function ModdedGamesRows() {
 	const [sets, { mutate }] = createResource(async () => {
@@ -30,6 +33,14 @@ export function ModdedGamesRows() {
 			return []
 		}
 	})
+	/** The sets opened, by id: a fold-in hands back new sets, and those stay open. */
+	const [opened, setOpened] = createSignal<ReadonlySet<string>>(new Set())
+	function toggle(id: string, open: boolean) {
+		const next = new Set(opened())
+		if (open) next.add(id)
+		else next.delete(id)
+		setOpened(next)
+	}
 	return (
 		<Show when={!sets.loading}>
 			<Row>
@@ -40,6 +51,12 @@ export function ModdedGamesRows() {
 				>
 					Open folder
 				</button>
+				<Show when={(sets() ?? []).length > 0}>
+					<p class='muted'>
+						What each game changed of your settings. It stays with that game or
+						its mods until you fold it into your own.
+					</p>
+				</Show>
 			</Row>
 			<For
 				each={sets() ?? []}
@@ -53,7 +70,14 @@ export function ModdedGamesRows() {
 					</Row>
 				}
 			>
-				{(set) => <ModSet set={set} onChanged={mutate} />}
+				{(set) => (
+					<ModSet
+						set={set}
+						open={opened().has(set.id)}
+						onToggle={(open) => toggle(set.id, open)}
+						onChanged={mutate}
+					/>
+				)}
 			</For>
 		</Show>
 	)
@@ -89,9 +113,29 @@ const KINDS: readonly [keyof FoldKinds, string][] = [
 	['blueprints', 'Blueprints'],
 ]
 
+/** How many of each kind changed, for the one line a closed set is. */
+function counted(set: ModSetView): string {
+	const some = (count: number, one: string) =>
+		count > 0 ? [`${count} ${one}${count === 1 ? '' : 's'}`] : []
+	const parts = [
+		...some(set.engine.length, 'engine setting'),
+		...some(set.widgets.length, 'widget'),
+		...some(set.settings.length + set.settingsMore, 'widget setting'),
+		...(set.keybinds ? ['keybinds'] : []),
+		...(set.hotkeys ? ['hotkeys'] : []),
+		...(set.blueprints ? ['blueprints'] : []),
+	]
+	return parts.length > 0 ? parts.join(', ') : 'nothing changed'
+}
+
+/** A repository, or a mod loaded by name alone, as text. */
+const nameOf = (repo: string) => repo.replace(/^name:/, '')
+
 /** One set of mods: its changes since the last fold-in, and the two ways out. */
 function ModSet(props: {
 	set: ModSetView
+	open: boolean
+	onToggle: (open: boolean) => void
 	onChanged: (sets: ModSetView[]) => void
 }) {
 	const has = () => changed(props.set)
@@ -119,126 +163,147 @@ function ModSet(props: {
 	}
 
 	return (
-		<Row class='mod-set'>
-			<div class='mod-set-head'>
-				<Show when={props.set.game}>
-					{(game) => <span class='mod-set-game'>{game()}</span>}
-				</Show>
-				<For each={props.set.repos}>{(repo) => <Repo repo={repo} />}</For>
-				<Show when={props.set.order.length > 0}>
-					<span class='muted'>loaded as {props.set.order.join(', ')}</span>
-				</Show>
-				<span class='muted'>played {age(props.set.at)}</span>
-				<button
-					type='button'
-					title='after/ is what the next game of this set starts from; before/ is what its first game was given. A file modlobby cannot read is left out, never run.'
-					onClick={() => void openFolder(props.set.id)}
+		<Row class='mod-set-row'>
+			<details
+				class='mod-set'
+				open={props.open}
+				onToggle={(event) => props.onToggle(event.currentTarget.open)}
+			>
+				<summary>
+					<Glyph id='act-expand' />
+					<span class='mod-set-name'>
+						<Show when={props.set.game}>
+							{(game) => <span class='mod-set-game'>{game()}</span>}
+						</Show>
+						<For each={props.set.repos}>
+							{(repo) => <span class='mod-set-repo'>{nameOf(repo)}</span>}
+						</For>
+					</span>
+					<span class='mod-set-count muted'>{counted(props.set)}</span>
+					<span class='mod-set-age muted'>{age(props.set.at)}</span>
+				</summary>
+				<div class='mod-set-head'>
+					<For
+						each={props.set.repos.filter((repo) => !repo.startsWith('name:'))}
+					>
+						{(repo) => <Repo repo={repo} />}
+					</For>
+					<Show when={props.set.order.length > 1}>
+						<span class='muted'>loaded as {props.set.order.join(', ')}</span>
+					</Show>
+					<button
+						type='button'
+						title='after/ is what the next game of this set starts from; before/ is what its first game was given. A file modlobby cannot read is left out, never run.'
+						onClick={() => void openFolder(props.set.id)}
+					>
+						Open folder
+					</button>
+					<Show when={props.set.game}>
+						{(game) => (
+							<button
+								type='button'
+								title='From its next game on, with the same access as modlobby: for a game the sandbox refuses or breaks. Settings › Mods lists it, with Revoke.'
+								onClick={() => void runOutside(game())}
+							>
+								Run outside the sandbox
+							</button>
+						)}
+					</Show>
+				</div>
+				<Show
+					when={anything()}
+					fallback={<p class='muted'>Nothing changed in the last game.</p>}
 				>
-					Open folder
-				</button>
-				<Show when={props.set.game}>
-					{(game) => (
+					<ul class='mod-set-changes'>
+						<Show when={has().engine}>
+							<li>
+								Engine
+								<ul>
+									<For each={props.set.engine}>
+										{(change) => <Change change={change} />}
+									</For>
+								</ul>
+							</li>
+						</Show>
+						<Show when={has().widgets}>
+							<li>
+								Widgets
+								<ul>
+									<For each={props.set.widgets}>
+										{(widget) => (
+											<li>
+												{widget.widget}: {widget.on ? 'off → on' : 'on → off'}
+											</li>
+										)}
+									</For>
+								</ul>
+							</li>
+						</Show>
+						<Show when={has().settings}>
+							<li>
+								Widget settings
+								<ul>
+									<For each={props.set.settings}>
+										{(setting) => (
+											<li>
+												{setting.widget} · {setting.key}:{' '}
+												{setting.before ?? '—'} → {setting.after}
+											</li>
+										)}
+									</For>
+									<Show when={props.set.settingsMore > 0}>
+										<li class='muted'>and {props.set.settingsMore} more</li>
+									</Show>
+								</ul>
+							</li>
+						</Show>
+						<Lines label='Keybinds' change={props.set.keybinds} />
+						<Lines label='Hotkeys' change={props.set.hotkeys} />
+						<Lines label='Blueprints' change={props.set.blueprints} />
+					</ul>
+					<Show when={has().widgets || has().settings}>
+						<p class='muted'>
+							Chat history, players' names and any widget setting that is text
+							stay with this set of mods.
+						</p>
+					</Show>
+					<div class='mod-set-fold'>
+						<For each={KINDS.filter(([kind]) => has()[kind])}>
+							{([kind, label]) => (
+								<label class='row'>
+									<input
+										type='checkbox'
+										checked={wanted[kind]}
+										onChange={(e) => setWanted(kind, e.currentTarget.checked)}
+									/>
+									{label}
+								</label>
+							)}
+						</For>
 						<button
 							type='button'
-							title='From its next game on, with the same access as modlobby: for a game the sandbox refuses or breaks. Settings › Mods lists it, with Revoke.'
-							onClick={() => void runOutside(game())}
+							class='primary'
+							disabled={busy() || !Object.values(asked()).some(Boolean)}
+							title='Write the chosen kinds into your own settings'
+							onClick={() =>
+								void run(() => api.foldInModSettings(props.set.id, asked()))
+							}
 						>
-							Run outside the sandbox
+							Fold in
 						</button>
-					)}
+						<button
+							type='button'
+							disabled={busy()}
+							title="Forget what this set's games changed; its next game starts from your own settings"
+							onClick={() =>
+								void run(() => api.discardModSettings(props.set.id))
+							}
+						>
+							Discard
+						</button>
+					</div>
 				</Show>
-			</div>
-			<Show
-				when={anything()}
-				fallback={<p class='muted'>Nothing changed in the last game.</p>}
-			>
-				<ul class='mod-set-changes'>
-					<Show when={has().engine}>
-						<li>
-							Engine
-							<ul>
-								<For each={props.set.engine}>
-									{(change) => <Change change={change} />}
-								</For>
-							</ul>
-						</li>
-					</Show>
-					<Show when={has().widgets}>
-						<li>
-							Widgets
-							<ul>
-								<For each={props.set.widgets}>
-									{(widget) => (
-										<li>
-											{widget.widget}: {widget.on ? 'off → on' : 'on → off'}
-										</li>
-									)}
-								</For>
-							</ul>
-						</li>
-					</Show>
-					<Show when={has().settings}>
-						<li>
-							Widget settings
-							<ul>
-								<For each={props.set.settings}>
-									{(setting) => (
-										<li>
-											{setting.widget} · {setting.key}: {setting.before ?? '—'}{' '}
-											→ {setting.after}
-										</li>
-									)}
-								</For>
-								<Show when={props.set.settingsMore > 0}>
-									<li class='muted'>and {props.set.settingsMore} more</li>
-								</Show>
-							</ul>
-						</li>
-					</Show>
-					<Lines label='Keybinds' change={props.set.keybinds} />
-					<Lines label='Hotkeys' change={props.set.hotkeys} />
-					<Lines label='Blueprints' change={props.set.blueprints} />
-				</ul>
-				<Show when={has().widgets || has().settings}>
-					<p class='muted'>
-						Chat history, players' names and any widget setting that is text
-						stay with this set of mods.
-					</p>
-				</Show>
-				<div class='mod-set-fold'>
-					<For each={KINDS.filter(([kind]) => has()[kind])}>
-						{([kind, label]) => (
-							<label class='row'>
-								<input
-									type='checkbox'
-									checked={wanted[kind]}
-									onChange={(e) => setWanted(kind, e.currentTarget.checked)}
-								/>
-								{label}
-							</label>
-						)}
-					</For>
-					<button
-						type='button'
-						class='primary'
-						disabled={busy() || !Object.values(asked()).some(Boolean)}
-						title='Write the chosen kinds into your own settings'
-						onClick={() =>
-							void run(() => api.foldInModSettings(props.set.id, asked()))
-						}
-					>
-						Fold in
-					</button>
-					<button
-						type='button'
-						disabled={busy()}
-						title="Forget what this set's games changed; its next game starts from your own settings"
-						onClick={() => void run(() => api.discardModSettings(props.set.id))}
-					>
-						Discard
-					</button>
-				</div>
-			</Show>
+			</details>
 		</Row>
 	)
 }
@@ -266,23 +331,18 @@ function Lines(props: { label: string; change: TextChange | null }) {
 	)
 }
 
-/** A repository on GitHub, or a mod loaded by name alone. */
+/** The way to a repository on GitHub. */
 function Repo(props: { repo: string }) {
-	const named = () => props.repo.startsWith('name:')
 	return (
-		<Show
-			when={!named()}
-			fallback={<span class='mod-set-repo'>{props.repo.slice(5)}</span>}
+		<button
+			type='button'
+			class='mod-link'
+			title={`${props.repo} on GitHub`}
+			onClick={() => void openExternal(`https://github.com/${props.repo}`)}
 		>
-			<button
-				type='button'
-				class='mod-link mod-set-repo'
-				title='On GitHub'
-				onClick={() => void openExternal(`https://github.com/${props.repo}`)}
-			>
-				{props.repo}
-			</button>
-		</Show>
+			{props.repo.split('/')[1] ?? props.repo}
+			<Glyph id='act-external' />
+		</button>
 	)
 }
 
