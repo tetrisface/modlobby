@@ -7661,6 +7661,17 @@ html.overlay .shell {
 	}
 }
 
+/* For `onceOnDisplay`, and gone before the window is seen. In a colour,
+   however little it shows: Chromium never reports transparent text. */
+.display-mark {
+	position: fixed;
+	top: 0;
+	left: 0;
+	font-size: 1px;
+	color: var(--bg);
+	pointer-events: none;
+}
+
 /* The card's edges, a little either side of its border as a window's resize
    border is, and its corners a little larger. Fixed to the viewport, from
    the card's own insets, so its clipping does not cut them off. */

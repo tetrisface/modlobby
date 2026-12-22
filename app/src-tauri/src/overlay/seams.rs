@@ -23,9 +23,7 @@ pub trait WindowSurface: Send + Sync {
 	/// Back to whatever it was before.
 	fn leave_overlay(&self);
 	fn show(&self);
-	/// Shown and focusable, but transparent until [`Self::reveal`]. A page
-	/// that never reports back is not left invisible: the surface reveals on
-	/// its own after a short wait.
+	/// Shown and focusable, but transparent until [`Self::reveal`].
 	fn show_veiled(&self);
 	fn reveal(&self);
 	/// Its ordinary shape back, unseen, and out of the way: directly behind

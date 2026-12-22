@@ -30,6 +30,7 @@ import { connectChannel } from './ipc/channel'
 import { milestone, reportStart } from './ipc/logging'
 import { ACTIVITY_EVENTS, activityReporter } from './lib/activity'
 import { spectators } from './lib/battles'
+import { type Size, onceOnDisplay, pageSize } from './lib/onDisplay'
 import { localStore } from './lib/resize'
 import { headCount, rememberSeen } from './lib/seen'
 import { serverId } from './lib/servers'
@@ -380,7 +381,19 @@ function Layout(props: ParentProps) {
 	 * the event.
 	 */
 	onMount(() => {
-		void api.overlayActive().then(setOver)
+		let stopWaiting = () => {}
+		const answerOnceSeen = (size: Size) => {
+			stopWaiting()
+			stopWaiting = onceOnDisplay(
+				size,
+				() => void api.overlayPainted().catch(() => {}),
+			)
+		}
+		void api.overlayActive().then((active) => {
+			setOver(active)
+			// The page before this one may have been asked and never answered.
+			if (active) answerOnceSeen(pageSize())
+		})
 		const pending = listen<boolean>('overlay', (event) =>
 			setOver(event.payload),
 		)
@@ -388,19 +401,20 @@ function Layout(props: ParentProps) {
 		/**
 		 * Raised over a game the window is shown transparent, so that its first
 		 * frames -- whatever the webview last had, at the old size -- are never
-		 * seen. Two animation frames after being told is when the overlay dress
-		 * has actually been painted, and the window is told it can be seen.
+		 * seen. Told the size it now has, the page answers once the display
+		 * shows it at that size, in the overlay dress.
 		 */
-		const veiled = listen('overlay-veiled', () => {
+		const veiled = listen<Size>('overlay-veiled', (event) => {
 			const asked = performance.now()
+			answerOnceSeen(event.payload)
 			requestAnimationFrame(() =>
-				requestAnimationFrame(() => {
-					void api.overlayPainted().catch(() => {})
-					switched(performance.now() - asked)
-				}),
+				requestAnimationFrame(() => switched(performance.now() - asked)),
 			)
 		})
-		onCleanup(() => void veiled.then((unlisten) => unlisten()))
+		onCleanup(() => {
+			stopWaiting()
+			void veiled.then((unlisten) => unlisten())
+		})
 
 		const keys = (event: KeyboardEvent) => {
 			const field = fieldToLeave(event)

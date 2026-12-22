@@ -76,8 +76,12 @@ pub enum Input {
 	/// The page has drawn itself in its overlay dress, so the window can be
 	/// seen. Until then it is shown but see-through: the first frames of a
 	/// window just reshaped are whatever WebView2 had last, at the old size,
-	/// and that is the "pop" between game and lobby.
+	/// and that is the "pop" between game and lobby. Waited for as long as it
+	/// takes: how long that is depends on the computer, and a press of the
+	/// hotkey gives the game back meanwhile.
 	Painted,
+	/// The page's process has ended, so there is nothing left to wait for.
+	PageLost,
 	/// The process is on its way out. The window gets its ordinary shape
 	/// back before anything remembers it, and is not shown for it.
 	Shutdown,
@@ -92,8 +96,7 @@ pub enum Effect {
 	/// Decorations and the previous geometry back.
 	LeaveOverlay,
 	Show,
-	/// On screen, focusable, but fully transparent until [`Effect::Reveal`]
-	/// or the surface's own patience runs out.
+	/// On screen, focusable, but transparent until [`Effect::Reveal`].
 	ShowVeiled,
 	/// Make the veiled window opaque.
 	Reveal,
@@ -133,6 +136,9 @@ pub struct Overlay {
 	/// and an unchanged one does nothing.
 	registered: Option<String>,
 	window: Standing,
+	/// Whether the window over the game still waits, veiled, for the page.
+	veiled: bool,
+	page_lost: bool,
 	/// The game known to be past loading. By id, so it needs no clearing: the
 	/// next game is simply not this one.
 	loaded: Option<u32>,
@@ -145,6 +151,8 @@ impl Default for Overlay {
 			engine: None,
 			registered: None,
 			window: Standing::Ordinary,
+			veiled: false,
+			page_lost: false,
 			loaded: None,
 		}
 	}
@@ -232,11 +240,12 @@ impl Overlay {
 				return out;
 			}
 			Input::Painted => {
-				// A report from a page that is no longer over a game -- the
-				// hotkey was pressed twice inside two frames -- is stale.
-				if self.is_over() {
-					out.push(Effect::Reveal);
-				}
+				self.reveal(&mut out);
+				return out;
+			}
+			Input::PageLost => {
+				self.page_lost = true;
+				self.reveal(&mut out);
 				return out;
 			}
 			Input::Shutdown => {
@@ -279,16 +288,30 @@ impl Overlay {
 	/// Over the game the lobby is fitted to the game's monitor on every
 	/// showing, not only the first: dragged partly off it, it goes back over
 	/// the game. The surface keeps the first shape it was given to go back to.
-	/// A window not over it yet is shown through a veil, so the dress is on
-	/// before anyone sees it.
+	/// A window not seen over it yet is shown through a veil, so the dress is
+	/// on before anyone sees it. Again for one still waiting behind its veil:
+	/// the page is waiting for the size it was told then.
 	fn over(&mut self, out: &mut Vec<Effect>) {
-		let seen = self.is_over();
+		let seen = self.is_over() && !self.veiled;
 		self.window = Standing::Over;
 		out.push(Effect::EnterOverlay);
 		if !seen {
 			out.push(Effect::ShowVeiled);
+			self.veiled = true;
+		}
+		if self.page_lost {
+			self.reveal(out);
 		}
 		out.push(Effect::FocusSelf);
+	}
+
+	/// Lifts the veil. A report about a window no longer over a game -- the
+	/// hotkey was pressed twice before the page was drawn -- is stale.
+	fn reveal(&mut self, out: &mut Vec<Effect>) {
+		if self.is_over() {
+			self.veiled = false;
+			out.push(Effect::Reveal);
+		}
 	}
 
 	/// Back to the game, with the lobby waiting directly behind it. Getting
@@ -486,6 +509,7 @@ mod tests {
 			step(&mut overlay, Input::Raise(Placement::Over)),
 			vec![Effect::EnterOverlay, Effect::ShowVeiled, Effect::FocusSelf]
 		);
+		step(&mut overlay, Input::Painted);
 		// Up already, and dragged partly off the game by hand: back over it,
 		// with no veil over a window already on screen.
 		assert_eq!(
@@ -507,6 +531,27 @@ mod tests {
 		// report is about a window nobody can see, and revealing it would
 		// undo nothing but must not be mistaken for a show either.
 		assert_eq!(step(&mut overlay, Input::Painted), vec![]);
+	}
+
+	/// Fitted to another monitor before the page was drawn for the first: the
+	/// page waits for a size the window no longer has, and would for good.
+	#[test]
+	fn raised_again_behind_its_veil_the_page_is_told_the_size_again() {
+		let mut overlay = armed();
+		let raised = vec![Effect::EnterOverlay, Effect::ShowVeiled, Effect::FocusSelf];
+		assert_eq!(step(&mut overlay, Input::Raise(Placement::Over)), raised);
+		assert_eq!(step(&mut overlay, Input::Raise(Placement::Over)), raised);
+	}
+
+	#[test]
+	fn a_lost_page_is_not_waited_for() {
+		let mut waiting = armed();
+		step(&mut waiting, Input::Hotkey(Placement::Over));
+		assert_eq!(step(&mut waiting, Input::PageLost), vec![Effect::Reveal]);
+
+		let mut lost_before = armed();
+		assert_eq!(step(&mut lost_before, Input::PageLost), vec![]);
+		assert!(step(&mut lost_before, Input::Hotkey(Placement::Over)).contains(&Effect::Reveal));
 	}
 
 	#[test]

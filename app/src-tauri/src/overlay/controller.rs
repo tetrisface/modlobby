@@ -67,6 +67,11 @@ impl Controller {
 		self.drive(Input::Painted);
 	}
 
+	/// The page is gone, and will not say that it has painted.
+	pub fn page_lost(&self) {
+		self.drive(Input::PageLost);
+	}
+
 	pub fn settings_changed(&self, settings: OverlaySettings) {
 		self.drive(Input::Settings(settings));
 	}

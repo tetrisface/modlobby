@@ -66,6 +66,8 @@ tracing-subscriber = { workspace = true }
 ts-rs = { workspace = true }
 
 [target.'cfg(windows)'.dependencies]
+# To be told when the page's process has ended. The version the toolkit has.
+webview2-com = { workspace = true }
 # For the engine's window, which we do not own: flashing its taskbar entry,
 # putting it in front, and asking which monitor it is on. And for ours where
 # the toolkit has no call: going behind the engine's, and being reshaped unseen.

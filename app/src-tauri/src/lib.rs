@@ -401,6 +401,11 @@ pub fn run() {
 				)),
 			));
 			tauri_app.manage(controller.clone());
+			#[cfg(windows)]
+			if let Some(window) = overlay::surface::main_window(tauri_app.handle()) {
+				let controller = controller.clone();
+				overlay::surface::when_page_lost(&window, move || controller.page_lost());
+			}
 			tauri_app.manage(screen::Screen::default());
 
 			// Escape inside a game. The listener is bound before anything is

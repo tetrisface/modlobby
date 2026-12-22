@@ -169,6 +169,65 @@ pub fn window_rect(window: HWND) -> Option<Rect> {
 	})
 }
 
+/// The rectangle `window` has when it is neither maximized nor minimized,
+/// frame included. For [`set_normal_rect`]: Windows counts it from the work
+/// area, not the monitor.
+pub fn normal_rect(window: HWND) -> Option<Rect> {
+	let area = placement(window)?.rcNormalPosition;
+	Some(Rect {
+		left: area.left,
+		top: area.top,
+		width: (area.right - area.left).max(0) as u32,
+		height: (area.bottom - area.top).max(0) as u32,
+	})
+}
+
+/// Gives `window` its [`normal_rect`] and shows it in it, or maximized on the
+/// monitor it is on, in one step: it is never seen, or laid out, in a shape in
+/// between. Activates it. Whether it took.
+pub fn set_normal_rect(window: HWND, area: Rect, maximized: bool) -> bool {
+	use windows_sys::Win32::UI::WindowsAndMessaging::{
+		SW_SHOWMAXIMIZED, SW_SHOWNORMAL, SetWindowPlacement, ShowWindow,
+	};
+
+	if maximized {
+		// First by itself: a placement on a window not maximized yet moves it
+		// to its normal rectangle on the way.
+		// SAFETY: any handle is accepted; a dead one answers zero.
+		unsafe { ShowWindow(window, SW_SHOWMAXIMIZED) };
+	}
+	let Some(mut placement) = placement(window) else {
+		return false;
+	};
+	placement.flags = 0;
+	placement.showCmd = if maximized {
+		SW_SHOWMAXIMIZED
+	} else {
+		SW_SHOWNORMAL
+	} as u32;
+	placement.rcNormalPosition = windows_sys::Win32::Foundation::RECT {
+		left: area.left,
+		top: area.top,
+		right: area.left + area.width as i32,
+		bottom: area.top + area.height as i32,
+	};
+	// SAFETY: `placement` carries its size and outlives the call; a dead
+	// handle answers zero.
+	unsafe { SetWindowPlacement(window, &placement) != 0 }
+}
+
+fn placement(window: HWND) -> Option<windows_sys::Win32::UI::WindowsAndMessaging::WINDOWPLACEMENT> {
+	use windows_sys::Win32::UI::WindowsAndMessaging::{GetWindowPlacement, WINDOWPLACEMENT};
+
+	let mut placement = WINDOWPLACEMENT {
+		length: size_of::<WINDOWPLACEMENT>() as u32,
+		..Default::default()
+	};
+	// SAFETY: `placement` is sized as the call requires and outlives it; a
+	// dead handle answers zero.
+	(unsafe { GetWindowPlacement(window, &mut placement) } != 0).then_some(placement)
+}
+
 /// Whether `window`, another process's, has a thin frame (`WS_BORDER`).
 pub fn has_thin_frame(window: HWND) -> bool {
 	use windows_sys::Win32::UI::WindowsAndMessaging::{GWL_STYLE, GetWindowLongPtrW, WS_BORDER};
@@ -287,10 +346,11 @@ pub fn alert(title: &str, message: &str) {
 
 #[cfg(test)]
 mod tests {
+	use std::cell::RefCell;
 	use std::os::windows::io::AsRawHandle;
 	use std::ptr::{null, null_mut};
 
-	use windows_sys::Win32::Foundation::{GENERIC_ALL, WAIT_OBJECT_0};
+	use windows_sys::Win32::Foundation::{GENERIC_ALL, LRESULT, WAIT_OBJECT_0, WPARAM};
 	use windows_sys::Win32::Graphics::Dwm::{
 		DWM_CLOAKED_APP, DWMWA_CLOAKED, DwmGetWindowAttribute,
 	};
@@ -299,8 +359,9 @@ mod tests {
 	use windows_sys::Win32::UI::Input::Ime::{ImmDisableIME, ImmGetDefaultIMEWnd};
 	use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetActiveWindow, SetActiveWindow};
 	use windows_sys::Win32::UI::WindowsAndMessaging::{
-		CreateWindowExW, GW_HWNDNEXT, GWL_EXSTYLE, GetWindow, GetWindowLongPtrW, IsZoomed,
-		SW_MAXIMIZE, SW_RESTORE, SW_SHOWNORMAL, SetWindowLongPtrW, ShowWindow, WS_OVERLAPPEDWINDOW,
+		CreateWindowExW, DefWindowProcW, GW_HWNDNEXT, GWL_EXSTYLE, GWLP_WNDPROC, GetWindow,
+		GetWindowLongPtrW, IsZoomed, SW_MAXIMIZE, SW_RESTORE, SW_SHOWNORMAL, SetWindowLongPtrW,
+		ShowWindow, WM_SIZE, WS_OVERLAPPEDWINDOW,
 	};
 
 	use super::*;
@@ -475,6 +536,62 @@ mod tests {
 
 			assert!(cloak(window, false));
 			assert!(!cloaked(window));
+		});
+	}
+
+	thread_local! {
+		/// The insides given to a window whose procedure is [`note_sizes`].
+		static SIZES: RefCell<Vec<(isize, isize)>> = const { RefCell::new(Vec::new()) };
+	}
+
+	unsafe extern "system" fn note_sizes(
+		window: HWND,
+		message: u32,
+		wparam: WPARAM,
+		lparam: LPARAM,
+	) -> LRESULT {
+		if message == WM_SIZE {
+			let size = (lparam & 0xffff, (lparam >> 16) & 0xffff);
+			SIZES.with_borrow_mut(|sizes| sizes.push(size));
+		}
+		// SAFETY: the message as it came.
+		unsafe { DefWindowProcW(window, message, wparam, lparam) }
+	}
+
+	/// Each size is one more the whole page is laid out and drawn for.
+	#[test]
+	fn a_window_leaves_and_reenters_maximized_in_one_size_each() {
+		on_a_private_desktop("one-size", || {
+			let window = a_window();
+			// SAFETY: a live window of this thread, and a procedure that hands
+			// on every message.
+			unsafe {
+				SetWindowLongPtrW(window, GWLP_WNDPROC, note_sizes as *const () as isize);
+				ShowWindow(window, SW_SHOWNORMAL);
+				ShowWindow(window, SW_MAXIMIZE);
+			}
+			let normal = normal_rect(window).expect("a normal rectangle");
+			assert_eq!((normal.width, normal.height), (400, 300));
+			let whole = monitor_of(window)
+				.and_then(monitor_rect)
+				.expect("a monitor");
+
+			SIZES.take();
+			assert!(set_normal_rect(window, whole, false));
+			// SAFETY: as above, and below.
+			assert_eq!(unsafe { IsZoomed(window) }, 0, "out of maximized");
+			let now = window_rect(window).expect("a rectangle");
+			assert_eq!((now.width, now.height), (whole.width, whole.height));
+			assert_eq!(SIZES.take().len(), 1, "straight to the whole monitor");
+
+			assert!(set_normal_rect(window, normal, true));
+			assert_ne!(unsafe { IsZoomed(window) }, 0, "maximized again");
+			assert_eq!(
+				normal_rect(window),
+				Some(normal),
+				"and back to where it was"
+			);
+			assert_eq!(SIZES.take().len(), 1, "straight to maximized");
 		});
 	}
 }

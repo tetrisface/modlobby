@@ -19,9 +19,7 @@
 //! extended style an alpha veil depends on. The compositor's cloak is out of
 //! reach of all of that.
 
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::sync::Mutex;
 
 use tauri::{Emitter, Manager, PhysicalPosition, PhysicalSize, WebviewWindow};
 
@@ -31,6 +29,8 @@ use super::seams::{ScreenId, WindowId, WindowSurface};
 #[derive(Debug, Clone, Copy)]
 struct Restore {
 	position: PhysicalPosition<i32>,
+	/// For [`TauriSurface::leave`] to give back. A maximized window's is what
+	/// [`out_of_maximized`] answered.
 	size: PhysicalSize<u32>,
 	decorated: bool,
 	maximized: bool,
@@ -51,22 +51,18 @@ pub struct TauriSurface {
 	/// mid-overlay cannot leave a decorationless always-on-top window behind
 	/// on the next start.
 	restore: Mutex<Option<Restore>>,
-	/// Which veiled show is current. The fallback reveal for an earlier one
-	/// must not lift a veil that a later show has just drawn.
-	veiled: Arc<AtomicU64>,
 }
 
-/// How long a veiled window waits for the page before showing itself
-/// anyway. Two frames is what the page needs; a page that has hung -- the
-/// case the overlay exists for -- never answers, and must not stay invisible.
-const VEIL_PATIENCE: Duration = Duration::from_millis(250);
+/// The alpha of a veiled window: nothing to the eye, and not 0, which leaves
+/// Windows free not to draw the window. The veil waits for the page to be
+/// drawn, so that would be for good.
+const VEILED: u8 = 1;
 
 impl TauriSurface {
 	pub fn new(window: WebviewWindow) -> Self {
 		Self {
 			window,
 			restore: Mutex::new(None),
-			veiled: Arc::new(AtomicU64::new(0)),
 		}
 	}
 
@@ -78,20 +74,24 @@ impl TauriSurface {
 		// maximized window, which the toolkit holds to the work area — the
 		// overlay stops at the taskbar's edge with raw game under it.
 		let _ = self.window.unminimize();
-		// Unmaximized next, as `screen.rs` does. A maximized window's rectangle
-		// hangs past every edge of the monitor, and given back as an ordinary
-		// window it stays there: the page clipped on the right, and saved that
-		// way by the window-state plugin for every start after. The flag puts it
-		// back to maximized instead.
+		// A maximized window's rectangle hangs past every edge of the monitor,
+		// and given back as an ordinary window it stays there: the page clipped
+		// on the right, and saved that way by the window-state plugin for every
+		// start after. What it goes back to is remembered instead, and the flag.
 		let maximized = self.window.is_maximized().unwrap_or(false);
-		if maximized {
-			let _ = self.window.unmaximize();
-		}
-		let remembered = Restore {
-			position: self.window.outer_position().unwrap_or_default(),
+		let (position, size) = if maximized {
+			out_of_maximized(&self.window)
+		} else {
 			// Inner, because that is what `set_size` takes: an outer size given
 			// back grows the window by its invisible frame on every round trip.
-			size: self.window.inner_size().unwrap_or_default(),
+			(
+				self.window.outer_position().unwrap_or_default(),
+				self.window.inner_size().unwrap_or_default(),
+			)
+		};
+		let remembered = Restore {
+			position,
+			size,
 			decorated: self.window.is_decorated().unwrap_or(true),
 			maximized,
 			before: self.own_monitor().map(|(origin, _)| origin),
@@ -130,6 +130,10 @@ impl TauriSurface {
 		let Some((origin, size)) = monitor_area(on).or_else(|| self.own_monitor()) else {
 			return;
 		};
+		// The styles are all on by now, so the page is laid out once, for this.
+		if maximized {
+			place(&self.window, origin, size, false);
+		}
 		let _ = self.window.set_position(origin);
 		let _ = self.window.set_size(size);
 		if let Some(restore) = self.restore.lock().expect("overlay geometry").as_mut() {
@@ -145,6 +149,13 @@ impl TauriSurface {
 		let _ = self.window.set_always_on_top(false);
 		let _ = self.window.set_maximizable(true);
 		resizable(&self.window, true);
+		let maximized = remembered.filter(|remembered| remembered.maximized);
+		// Before the shadow, whose frame would have the page laid out once more
+		// on the way.
+		if let Some(remembered) = maximized {
+			let back = self.place_back(&remembered);
+			place(&self.window, back, remembered.size, true);
+		}
 		// Back on, unconditionally: a decorated window ignores it, and every
 		// ordinary window wants its shadow.
 		let _ = self.window.set_shadow(true);
@@ -155,10 +166,9 @@ impl TauriSurface {
 			return;
 		};
 		let _ = self.window.set_decorations(remembered.decorated);
-		let _ = self.window.set_position(self.place_back(&remembered));
-		let _ = self.window.set_size(remembered.size);
-		if remembered.maximized {
-			let _ = self.window.maximize();
+		if !remembered.maximized {
+			let _ = self.window.set_position(self.place_back(&remembered));
+			let _ = self.window.set_size(remembered.size);
 		}
 	}
 
@@ -306,6 +316,72 @@ fn resizable(window: &WebviewWindow, on: bool) {
 #[cfg(not(windows))]
 fn resizable(_window: &WebviewWindow, _on: bool) {}
 
+/// Where a maximized window goes when it is no longer, for [`place`] to give
+/// back. It stays maximized until [`place`] takes it out.
+#[cfg(windows)]
+fn out_of_maximized(window: &WebviewWindow) -> (PhysicalPosition<i32>, PhysicalSize<u32>) {
+	let normal = window
+		.hwnd()
+		.ok()
+		.and_then(|hwnd| crate::win::normal_rect(hwnd.0 as _));
+	let Some(area) = normal else {
+		return Default::default();
+	};
+	(
+		PhysicalPosition::new(area.left, area.top),
+		PhysicalSize::new(area.width, area.height),
+	)
+}
+
+/// Elsewhere only a window no longer maximized says where it is.
+#[cfg(not(windows))]
+fn out_of_maximized(window: &WebviewWindow) -> (PhysicalPosition<i32>, PhysicalSize<u32>) {
+	let _ = window.unmaximize();
+	(
+		window.outer_position().unwrap_or_default(),
+		window.inner_size().unwrap_or_default(),
+	)
+}
+
+/// In or out of maximized, straight to or from the rectangle named. One step
+/// where the platform has one: each shape in between is one more for the page
+/// to be laid out and drawn in, with the whole lobby in it.
+#[cfg(windows)]
+fn place(
+	window: &WebviewWindow,
+	origin: PhysicalPosition<i32>,
+	size: PhysicalSize<u32>,
+	maximized: bool,
+) {
+	let area = crate::win::Rect {
+		left: origin.x,
+		top: origin.y,
+		width: size.width,
+		height: size.height,
+	};
+	// Queued behind the toolkit's own messages, as in `enter_overlay`.
+	let target = window.clone();
+	let _ = window.run_on_main_thread(move || {
+		if let Ok(hwnd) = target.hwnd() {
+			crate::win::set_normal_rect(hwnd.0 as _, area, maximized);
+		}
+	});
+}
+
+#[cfg(not(windows))]
+fn place(
+	window: &WebviewWindow,
+	origin: PhysicalPosition<i32>,
+	size: PhysicalSize<u32>,
+	maximized: bool,
+) {
+	let _ = window.set_position(origin);
+	let _ = window.set_size(size);
+	if maximized {
+		let _ = window.maximize();
+	}
+}
+
 /// Whether the compositor draws the window. See the module doc.
 #[cfg(windows)]
 fn cloak(window: &WebviewWindow, cloaked: bool) {
@@ -386,7 +462,7 @@ impl WindowSurface for TauriSurface {
 			// messages: a raise arrives from threads other than the window's.
 			let window = self.window.clone();
 			let _ = self.window.run_on_main_thread(move || {
-				set_alpha(&window, 0);
+				set_alpha(&window, VEILED);
 				cloak(&window, false);
 			});
 		}
@@ -404,28 +480,16 @@ impl WindowSurface for TauriSurface {
 	}
 
 	fn show_veiled(&self) {
-		let generation = self.veiled.fetch_add(1, Ordering::SeqCst) + 1;
 		let _ = self.window.show();
 		let _ = self.window.unminimize();
-		set_alpha(&self.window, 0);
-		// The page answers with `overlay_painted` after two frames.
-		let _ = self.window.emit("overlay-veiled", ());
-
-		let window = self.window.clone();
-		let veiled = Arc::clone(&self.veiled);
-		std::thread::spawn(move || {
-			std::thread::sleep(VEIL_PATIENCE);
-			if veiled.load(Ordering::SeqCst) == generation {
-				tracing::info!("overlay: page did not report painting; revealing anyway");
-				set_alpha(&window, u8::MAX);
-			}
-		});
+		set_alpha(&self.window, VEILED);
+		// The page answers with `overlay_painted` once the display shows it at
+		// this size.
+		let size = self.window.inner_size().unwrap_or_default();
+		let _ = self.window.emit("overlay-veiled", size);
 	}
 
 	fn reveal(&self) {
-		// Counts as a new generation so the pending fallback finds nothing
-		// left to do, rather than revealing twice and saying the page was late.
-		self.veiled.fetch_add(1, Ordering::SeqCst);
 		set_alpha(&self.window, u8::MAX);
 	}
 
@@ -451,6 +515,46 @@ impl WindowSurface for TauriSurface {
 	fn is_focused(&self) -> bool {
 		self.window.is_focused().unwrap_or(false)
 	}
+}
+
+/// Calls `then` when the page's process has ended, and the page with it. One
+/// that only hangs is never reported, however long it does.
+#[cfg(windows)]
+pub fn when_page_lost(window: &WebviewWindow, then: impl Fn() + Send + 'static) {
+	use webview2_com::Microsoft::Web::WebView2::Win32::{
+		COREWEBVIEW2_PROCESS_FAILED_KIND, COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED,
+		COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED,
+	};
+	use webview2_com::ProcessFailedEventHandler;
+
+	let _ = window.with_webview(move |webview| {
+		let handler = ProcessFailedEventHandler::create(Box::new(move |_, args| {
+			let mut kind = COREWEBVIEW2_PROCESS_FAILED_KIND::default();
+			if let Some(args) = args {
+				// SAFETY: `kind` outlives the call.
+				unsafe { args.ProcessFailedKind(&mut kind)? };
+			}
+			if [
+				COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED,
+				COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED,
+			]
+			.contains(&kind)
+			{
+				then();
+			}
+			Ok(())
+		}));
+		// SAFETY: the webview's own thread, which `with_webview` runs this on.
+		let told = unsafe {
+			webview
+				.controller()
+				.CoreWebView2()
+				.and_then(|page| page.add_ProcessFailed(&handler, &mut 0))
+		};
+		if let Err(err) = told {
+			tracing::warn!(error = %err, "overlay: a lost page will not be noticed");
+		}
+	});
 }
 
 /// The main window, or nothing if it has gone.

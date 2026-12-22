@@ -178,6 +178,7 @@ windows-sys = "=0.61.2"
 # window station. `windows-sys` has no safe wrappers for the handle-returning
 # calls these need.
 windows = "=0.62.2"
+webview2-com = "=0.39.1"
 # The content views a confined engine reads: one junction per content subdirectory.
 junction = "=2.1.0"
 # The Linux sandbox: the helper inside bwrap restricts itself with Landlock
