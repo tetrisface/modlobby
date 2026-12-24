@@ -65,6 +65,12 @@ export type Score = {
 	 */
 	bestEffort: boolean
 	/**
+	 * The service had not read the room's tweak files when it answered, so
+	 * every figure leaves them out. Asked again some seconds later, it answers
+	 * with figures that count them. `false` from a service that predates it.
+	 */
+	tweaksPending: boolean
+	/**
 	 * When the newest game behind these numbers was played, as the service's
 	 * ISO timestamp: how fresh its data is, which the widget shows as "Data".
 	 */

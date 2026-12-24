@@ -23,6 +23,7 @@ import {
 	TABS,
 	TICKS,
 	TOP,
+	TWEAKS_PENDING_HELP,
 	type Tab,
 	bars,
 	bestEffortText,
@@ -605,6 +606,9 @@ export function PveStats(props: {
 									</Show>
 									<Show when={matchLine(score())}>
 										{(line) => <p class='pve-line muted'>{line()}</p>}
+									</Show>
+									<Show when={score().tweaksPending}>
+										<p class='pve-line warn'>{TWEAKS_PENDING_HELP}</p>
 									</Show>
 									<Show when={bestEffortText(score())}>
 										{(text) => <p class='pve-line warn'>{text()}</p>}

@@ -14,7 +14,13 @@ import { STAGGER_CAP, STAGGER_STEP } from '../lib/stagger'
 import { emptyLobby, emptyServer, setLobby } from '../store/lobby'
 import { TEST_SERVER, onlySession } from '../store/testing'
 import { setSettingsSignal } from '../store/settings'
-import { AT_MOST_EVERY, DOTS_AFTER, PveScore, QUIET_FOR } from './PveScore'
+import {
+	AT_MOST_EVERY,
+	DOTS_AFTER,
+	PveScore,
+	QUIET_FOR,
+	TWEAKS_AGAIN,
+} from './PveScore'
 import { RoomProvider } from './room/model'
 import { onlineRoom } from './room/online'
 
@@ -195,6 +201,7 @@ const scored: Score = {
 		reasons: [{ kind: 'rare_option', detail: 'critters=2.00', games: 36 }],
 	},
 	bestEffort: false,
+	tweaksPending: false,
 	dataUntil: '2026-06-20T22:46:17Z',
 	dataSince: '2025-01-02T03:04:05Z',
 	aiType: 'Raptors',
@@ -800,6 +807,114 @@ describe('PveScore', () => {
 			(held) => held.textContent === 'uncertain projection',
 		)
 		expect(chip?.getAttribute('title')).toContain('20 players')
+	})
+
+	/** Lets `wait` pass, the ask it leads to go out, and its answer arrive. */
+	async function later(wait: number) {
+		vi.advanceTimersByTime(wait)
+		// A timer set while the clock moves runs a millisecond later at the soonest.
+		vi.advanceTimersByTime(1)
+		await settle()
+	}
+	const NOT_COUNTED = 'tweaks not counted yet'
+
+	test('figures without the room’s tweaks say so, and are asked for again until they count them', async () => {
+		asked.mockResolvedValueOnce({
+			...scored,
+			winChance: 0.22,
+			tweaksPending: true,
+		})
+		asked.mockResolvedValue({ ...scored, winChance: 0.28 })
+		enter([bot('RaptorsAI')])
+		const { container } = render(panel)
+		await later(0)
+		expect(container.textContent).toContain('22%')
+		expect(container.textContent).toContain(NOT_COUNTED)
+
+		await later(TWEAKS_AGAIN[0]! - 10)
+		expect(asked).toHaveBeenCalledTimes(1)
+		await later(10)
+		expect(asked).toHaveBeenCalledTimes(2)
+		expect(container.textContent).toContain('28%')
+		expect(container.textContent).not.toContain(NOT_COUNTED)
+
+		// Nothing is missing from them any more, so nothing more is asked.
+		await later(10 * 60_000)
+		expect(asked).toHaveBeenCalledTimes(2)
+	})
+
+	test('tweaks the service never reads are asked about a few times, not forever', async () => {
+		asked.mockResolvedValue({ ...scored, tweaksPending: true })
+		enter([bot('RaptorsAI')])
+		const { container } = render(panel)
+		await later(0)
+		for (const wait of TWEAKS_AGAIN) await later(wait)
+		expect(asked).toHaveBeenCalledTimes(1 + TWEAKS_AGAIN.length)
+		await later(10 * 60_000)
+		expect(asked).toHaveBeenCalledTimes(1 + TWEAKS_AGAIN.length)
+		expect(container.textContent).toContain(NOT_COUNTED)
+	})
+
+	test('asking about the tweaks in vain keeps the figures already there', async () => {
+		const quiet = vi.spyOn(console, 'warn').mockImplementation(() => {})
+		asked.mockResolvedValueOnce({
+			...scored,
+			winChance: 0.22,
+			tweaksPending: true,
+		})
+		asked.mockRejectedValueOnce({ code: 'pve', message: 'pve stats is busy' })
+		asked.mockResolvedValue({ ...scored, winChance: 0.28 })
+		enter([bot('RaptorsAI')])
+		const { container } = render(panel)
+		await later(0)
+		await later(TWEAKS_AGAIN[0]!)
+		expect(asked).toHaveBeenCalledTimes(2)
+		expect(container.textContent).toContain('22%')
+		expect(container.textContent).not.toContain('unavailable')
+
+		await later(TWEAKS_AGAIN[1]!)
+		expect(container.textContent).toContain('28%')
+		quiet.mockRestore()
+	})
+
+	test('bonus changes meanwhile use up none of the asks about the tweaks', async () => {
+		let bonus = 0
+		asked.mockImplementation(async () => ({
+			...scored,
+			handicap: bonus,
+			tweaksPending: true,
+		}))
+		enter([bot('RaptorsAI')])
+		render(panel)
+		await later(0)
+		for (const _ of TWEAKS_AGAIN) {
+			await later(QUIET_FOR)
+			bonus += 5
+			setLobby(
+				'servers',
+				TEST_SERVER,
+				'users',
+				'me',
+				'battleStatus',
+				(status) => ({ ...status!, handicap: bonus }),
+			)
+			await later(0)
+		}
+		const before = 1 + TWEAKS_AGAIN.length
+		expect(asked).toHaveBeenCalledTimes(before)
+
+		for (const wait of TWEAKS_AGAIN) await later(wait)
+		expect(asked).toHaveBeenCalledTimes(before + TWEAKS_AGAIN.length)
+	})
+
+	test('a panel taken down asks nothing more about the tweaks', async () => {
+		asked.mockResolvedValue({ ...scored, tweaksPending: true })
+		enter([bot('RaptorsAI')])
+		const { unmount } = render(panel)
+		await later(0)
+		unmount()
+		await later(10 * 60_000)
+		expect(asked).toHaveBeenCalledTimes(1)
 	})
 
 	test('the numbers land in their slots', async () => {
