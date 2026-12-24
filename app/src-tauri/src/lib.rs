@@ -481,6 +481,10 @@ pub fn run() {
 						taking_over.taken_over(pid)
 					}))
 					.await;
+				#[cfg(windows)]
+				let _ = client
+					.set_ask_to_end(std::sync::Arc::new(win::ask_to_close))
+					.await;
 				// Whoever reads another server's rapid and fetches its games;
 				// without one the runtime fetches from BAR's only.
 				let _ = client

@@ -5,7 +5,7 @@
 
 use std::path::{Path, PathBuf};
 
-use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
+use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, Signal, System, UpdateKind};
 
 /// A running process, as far as taking one over cares.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -101,6 +101,15 @@ pub fn processes() -> Vec<Process> {
 /// Whether process `pid` is running.
 pub fn alive(pid: u32) -> bool {
 	one(pid).process(Pid::from_u32(pid)).is_some()
+}
+
+/// Asks process `pid` to end, by the signal the engine quits on. `false` on
+/// Windows, which has no such signal.
+pub fn ask_to_end(pid: u32) -> bool {
+	one(pid)
+		.process(Pid::from_u32(pid))
+		.and_then(|process| process.kill_with(Signal::Term))
+		.unwrap_or(false)
 }
 
 /// Ends process `pid`; whether there was one to end.

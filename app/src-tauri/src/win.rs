@@ -13,7 +13,8 @@ use std::ffi::c_void;
 
 use windows_sys::Win32::Foundation::{HWND, LPARAM, TRUE};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-	EnumWindows, GetForegroundWindow, GetWindowThreadProcessId, IsWindowVisible,
+	EnumWindows, GetForegroundWindow, GetWindowThreadProcessId, IsWindowVisible, PostMessageW,
+	WM_CLOSE,
 };
 use windows_sys::core::BOOL;
 
@@ -54,6 +55,19 @@ pub fn visible_windows_of(pid: u32) -> Vec<HWND> {
 		EnumWindows(Some(visit), &raw mut hunt as *mut c_void as LPARAM);
 	}
 	hunt.found
+}
+
+/// Asks `pid` to close its windows, as their close buttons do. `false` when
+/// it has none to ask.
+pub fn ask_to_close(pid: u32) -> bool {
+	visible_windows_of(pid)
+		.into_iter()
+		// Every window is asked, so no short-circuit.
+		.fold(false, |asked, window| {
+			// SAFETY: any handle is accepted; a dead one is refused.
+			let posted = unsafe { PostMessageW(window, WM_CLOSE, 0, 0) } != 0;
+			asked | posted
+		})
 }
 
 /// The monitor `window` is on, as a handle two windows on the same one share.
@@ -360,8 +374,8 @@ mod tests {
 	use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetActiveWindow, SetActiveWindow};
 	use windows_sys::Win32::UI::WindowsAndMessaging::{
 		CreateWindowExW, DefWindowProcW, GW_HWNDNEXT, GWL_EXSTYLE, GWLP_WNDPROC, GetWindow,
-		GetWindowLongPtrW, IsZoomed, SW_MAXIMIZE, SW_RESTORE, SW_SHOWNORMAL, SetWindowLongPtrW,
-		ShowWindow, WM_SIZE, WS_OVERLAPPEDWINDOW,
+		GetWindowLongPtrW, IsZoomed, MSG, PM_REMOVE, PeekMessageW, SW_MAXIMIZE, SW_RESTORE,
+		SW_SHOWNORMAL, SetWindowLongPtrW, ShowWindow, WM_SIZE, WS_OVERLAPPEDWINDOW,
 	};
 
 	use super::*;
@@ -474,6 +488,23 @@ mod tests {
 		assert_eq!(colour_of("255 0 0"), Some(0x00_00_ff));
 		assert_eq!(colour_of("1 2"), None);
 		assert_eq!(colour_of("grey"), None);
+	}
+
+	#[test]
+	fn a_process_is_asked_to_close_once_it_has_a_window_to_see() {
+		on_a_private_desktop("close", || {
+			let window = a_window();
+			assert!(!ask_to_close(std::process::id()), "still loading");
+
+			// SAFETY: a live window of this thread, and a message of ours.
+			unsafe {
+				ShowWindow(window, SW_SHOWNORMAL);
+				assert!(ask_to_close(std::process::id()));
+				let mut message: MSG = std::mem::zeroed();
+				let heard = PeekMessageW(&raw mut message, window, WM_CLOSE, WM_CLOSE, PM_REMOVE);
+				assert_ne!(heard, 0, "the close reached the window");
+			}
+		});
 	}
 
 	#[test]

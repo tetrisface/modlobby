@@ -156,6 +156,9 @@ pub type FromHost = Arc<
 /// than launched, which nothing else in the stream of engine news says.
 pub type OnAdopt = Arc<dyn Fn(u32) + Send + Sync>;
 
+/// Asks a game, by process id, to end by itself. Whether it could be asked.
+pub type AskToEnd = Arc<dyn Fn(u32) -> bool + Send + Sync>;
+
 /// What the room's host is asked for, and what proves the asking.
 ///
 /// The credentials come from here rather than being looked up by whoever
@@ -795,6 +798,7 @@ enum Command {
 	SetDataDir(Option<PathBuf>),
 	AdoptEngine,
 	SetOnAdopt(OnAdopt),
+	SetAskToEnd(AskToEnd),
 	/// Each server's rapid master index, by server id; one without is BAR's.
 	SetRapidMasters(BTreeMap<String, String>),
 	/// Each server's own map search (`find`), by server id.
@@ -1320,9 +1324,9 @@ impl Client {
 
 	/// Stops the running game, if there is one. Answers whether there was.
 	///
-	/// Asking the process to stop rather than telling the engine to quit: we
-	/// have no channel into a running game, and a game being ended on purpose
-	/// has nothing to save.
+	/// The game is asked to end and has [`END_GRACE`] to do it in: one ended
+	/// by force leaves an empty replay and never tells its server it left,
+	/// which then refuses the player until it misses them.
 	pub async fn stop_engine(&self) -> Result<bool, ClientError> {
 		self.ask(|reply| Command::StopEngine { reply }).await
 	}
@@ -1524,6 +1528,11 @@ impl Client {
 		self.send(Command::SetOnAdopt(on_adopt)).await
 	}
 
+	/// How a game is asked to end, where a signal is not the way to.
+	pub async fn set_ask_to_end(&self, ask_to_end: AskToEnd) -> Result<(), ClientError> {
+		self.send(Command::SetAskToEnd(ask_to_end)).await
+	}
+
 	/// Checks the room's content again after something was installed outside
 	/// the runtime's own downloads, and fetches what is still missing.
 	pub async fn recheck_content(&self) -> Result<(), ClientError> {
@@ -1668,6 +1677,8 @@ enum Next {
 	Reached(String, Reach),
 	Reconnect,
 	Idle,
+	/// The game asked to end has had its time.
+	EndOverdue,
 	/// A paste's answers have dried up.
 	PasteQuiet,
 }
@@ -1780,6 +1791,11 @@ struct Runtime {
 	map_search: MapSearch,
 	from_host: FromHost,
 	on_adopt: Option<OnAdopt>,
+	ask_to_end: AskToEnd,
+	/// The game asked to end, by process id, and when it is ended by force.
+	ending: Option<(u32, Instant)>,
+	/// When the last online game ended; see [`HOST_LETS_GO`].
+	left_host: Option<Instant>,
 	game_sources: GameSources,
 	bar_check: crate::games::BarCheck,
 	/// Where to put a config that gets the game borderless, when the user's
@@ -2402,6 +2418,9 @@ impl Runtime {
 			map_search: no_map_search(),
 			from_host: no_host(),
 			on_adopt: None,
+			ask_to_end: Arc::new(orphan::ask_to_end),
+			ending: None,
+			left_host: None,
 			game_sources: rapid_only(),
 			bar_check: crate::games::no_bar_check(),
 			engine_run: None,
@@ -3552,6 +3571,7 @@ impl Runtime {
 				.values()
 				.filter_map(|server| server.reconnect.until_due(now))
 				.min();
+			let end_overdue = self.ending.map(|(_, at)| at.saturating_duration_since(now));
 			let next = tokio::select! {
 				command = self.rx.recv() => match command {
 					Some(command) => Next::Command(command),
@@ -3566,6 +3586,7 @@ impl Runtime {
 				Some((key, reach)) = self.reach_rx.recv() => Next::Reached(key, reach),
 				() = sleep_until_due(retry) => Next::Reconnect,
 				() = sleep_until_idle(&self.idle, connected) => Next::Idle,
+				() = sleep_until_due(end_overdue) => Next::EndOverdue,
 				() = sleep_until_paste_quiet(&self.paste) => Next::PasteQuiet,
 			};
 			match next {
@@ -3584,6 +3605,7 @@ impl Runtime {
 				Next::Reached(key, reach) => self.on_reached(key, reach).await,
 				Next::Reconnect => self.try_reconnect().await,
 				Next::Idle => self.on_idle().await,
+				Next::EndOverdue => self.end_overdue(),
 				Next::PasteQuiet => self.paste_quiet(),
 				Next::Inbound(server, inbound) => {
 					self.handle_inbound(&server, inbound).await;
@@ -3895,7 +3917,7 @@ impl Runtime {
 				// The child is left in place: the exit is noticed by the same
 				// `wait_engine` arm that handles a game closing itself, so
 				// there is one path to "the game ended" rather than two.
-				let running = self.engine.as_mut().is_some_and(Engine::start_kill);
+				let running = self.stop_engine();
 				let _ = reply.send(Ok(running));
 			}
 			Command::SetAutoLaunch { always, reply } => {
@@ -4106,6 +4128,7 @@ impl Runtime {
 			}
 			Command::AdoptEngine => self.adopt_engine(),
 			Command::SetOnAdopt(on_adopt) => self.on_adopt = Some(on_adopt),
+			Command::SetAskToEnd(ask_to_end) => self.ask_to_end = ask_to_end,
 			Command::RecheckContent => self.look_again().await,
 			Command::ReleaseSeat => {
 				let Some(server) = self.room() else {
@@ -4856,6 +4879,7 @@ impl Runtime {
 		let tried = how.clone();
 		self.make_way_for_game();
 		let mode = self.launch_mode(how, &mods, set).await;
+		tokio::time::sleep(self.host_lets_go_in()).await;
 		let launched = launch::spawn(
 			&dirs,
 			&engine_version,
@@ -5051,8 +5075,46 @@ impl Runtime {
 		Ok((capture, dirs))
 	}
 
+	/// Asks the game to end; one asked already, or with no window to ask yet,
+	/// is ended by force. Whether there was one.
+	fn stop_engine(&mut self) -> bool {
+		let Some(engine) = self.engine.as_mut() else {
+			return false;
+		};
+		let asked = self.ending.take().map(|(pid, _)| pid);
+		if let Some(pid) = engine.id().filter(|pid| asked != Some(*pid))
+			&& (self.ask_to_end)(pid)
+		{
+			tracing::info!(pid, "asked the game to end");
+			self.ending = Some((pid, Instant::now() + END_GRACE));
+			return true;
+		}
+		engine.start_kill()
+	}
+
+	/// Ends by force the game that was asked to end and has not. A replay
+	/// asked to may have made way for a game since, which is left alone.
+	fn end_overdue(&mut self) {
+		let Some((pid, _)) = self.ending.take() else {
+			return;
+		};
+		if let Some(engine) = self.engine.as_mut().filter(|e| e.id() == Some(pid)) {
+			tracing::warn!(pid, "the game did not end when asked; ending it by force");
+			engine.start_kill();
+		}
+	}
+
+	/// What is left of [`HOST_LETS_GO`].
+	fn host_lets_go_in(&self) -> Duration {
+		self.left_host.map_or(Duration::ZERO, |left| {
+			HOST_LETS_GO.saturating_sub(left.elapsed())
+		})
+	}
+
 	async fn engine_exited(&mut self, code: Option<i32>) {
 		self.engine = None;
+		self.ending = None;
+		self.left_host = self.in_game_on.is_some().then(Instant::now);
 		tracing::info!(?code, "engine exited");
 		self.set_engine(EngineStatus::Exited { code });
 		if let Some(run) = self.engine_run.clone().filter(|run| run.set.is_some()) {
@@ -5615,6 +5677,15 @@ enum Engine {
 // ponytail: polled; a process handle to wait on if a second ever matters.
 const ADOPTED_LOOK: Duration = Duration::from_secs(1);
 
+/// How long a game asked to end may take. A loaded one takes two seconds at
+/// most on a fast machine.
+pub const END_GRACE: Duration = Duration::from_secs(10);
+
+/// How soon after an online game ended the next may start. The host takes up
+/// to three seconds to let a player go and answers one back before that with
+/// silence; the engine spends the rest of them reaching it.
+const HOST_LETS_GO: Duration = Duration::from_millis(2500);
+
 impl Engine {
 	/// A confined engine with its waiter started.
 	fn confined(confined: Arc<sandbox::Confined>) -> Self {
@@ -5634,7 +5705,7 @@ impl Engine {
 		}
 	}
 
-	/// Asks it to end; the end itself arrives through [`wait_engine`].
+	/// Ends it by force; the end itself arrives through [`wait_engine`].
 	fn start_kill(&mut self) -> bool {
 		match self {
 			Self::Started(child) => child.start_kill().is_ok(),
@@ -8193,6 +8264,86 @@ mod tests {
 		assert_eq!(engine.id(), Some(4242));
 		assert!(engine.start_kill());
 		assert!(killed.load(std::sync::atomic::Ordering::SeqCst));
+	}
+
+	/// A runtime with a game that can be asked to end or not, whether it was
+	/// ended by force, and what keeps it running.
+	fn stoppable(
+		can_be_asked: bool,
+	) -> (
+		Runtime,
+		Arc<std::sync::atomic::AtomicBool>,
+		oneshot::Sender<Option<i32>>,
+	) {
+		let forced = Arc::new(std::sync::atomic::AtomicBool::new(false));
+		let (runs, exited) = oneshot::channel();
+		let confined = sandbox::Confined::new(4242, Box::new(Remembering(forced.clone())));
+		let mut runtime = holding(Engine::Confined(Arc::new(confined), exited), false);
+		runtime.ask_to_end = Arc::new(move |pid| {
+			assert_eq!(pid, 4242);
+			can_be_asked
+		});
+		(runtime, forced, runs)
+	}
+
+	/// A game ended by force never tells its server it left, which refuses
+	/// the player's next start for as long as it takes to miss them.
+	#[tokio::test]
+	async fn a_game_is_asked_to_end_and_forced_only_when_it_stays() {
+		let (mut runtime, forced, _runs) = stoppable(true);
+		let forced = || forced.load(std::sync::atomic::Ordering::SeqCst);
+		assert!(runtime.stop_engine());
+		assert!(!forced(), "it was asked");
+
+		let (pid, _) = runtime.ending.expect("a limit to how long it may take");
+		runtime.ending = Some((pid, Instant::now()));
+		let (_commands, rx) = mpsc::channel(1);
+		runtime.rx = rx;
+		tokio::spawn(runtime.run());
+		tokio::time::timeout(Duration::from_secs(5), async {
+			while !forced() {
+				tokio::time::sleep(Duration::from_millis(5)).await;
+			}
+		})
+		.await
+		.expect("it stayed past the limit");
+	}
+
+	#[tokio::test]
+	async fn a_game_is_forced_when_asked_twice_or_not_askable() {
+		let (mut runtime, forced, _runs) = stoppable(true);
+		runtime.stop_engine();
+		assert!(runtime.stop_engine());
+		assert!(forced.load(std::sync::atomic::Ordering::SeqCst), "twice");
+
+		let (mut runtime, forced, _runs) = stoppable(false);
+		assert!(runtime.stop_engine());
+		assert!(
+			forced.load(std::sync::atomic::Ordering::SeqCst),
+			"no window yet"
+		);
+	}
+
+	#[tokio::test]
+	async fn only_a_host_just_left_is_given_time_to_let_go() {
+		let mut runtime = in_game();
+		runtime.engine_exited(Some(0)).await;
+		assert_eq!(runtime.host_lets_go_in(), Duration::ZERO, "a skirmish");
+
+		let mut runtime = in_game();
+		runtime.in_game_on = Some("a server".into());
+		runtime.engine_exited(Some(0)).await;
+		assert!(!runtime.host_lets_go_in().is_zero(), "just left");
+		runtime.left_host = Instant::now().checked_sub(HOST_LETS_GO);
+		assert_eq!(runtime.host_lets_go_in(), Duration::ZERO, "time enough");
+	}
+
+	#[tokio::test]
+	async fn the_limit_of_one_game_never_ends_the_next() {
+		let (mut runtime, forced, _runs) = stoppable(true);
+		runtime.ending = Some((4240, Instant::now()));
+		runtime.end_overdue();
+		assert!(!forced.load(std::sync::atomic::Ordering::SeqCst));
 	}
 
 	/// A guard that counts how many waits are in flight at once; `kill`

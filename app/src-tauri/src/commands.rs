@@ -1197,16 +1197,21 @@ pub async fn stop_game(app: State<'_, App>) -> Result<bool> {
 
 /// Ends the game and closes modlobby, which is what a game's own Quit does.
 ///
-/// The engine is stopped first and its exit is not waited for: the process is
-/// already going away, and waiting would only risk hanging on a game that is
-/// slow to die.
+/// The game's end is waited for, so one that will not end by itself is still
+/// ended by the runtime.
 #[tauri::command]
 pub async fn quit_all(app: State<'_, App>, handle: tauri::AppHandle) -> Result<()> {
 	let _ = app.client.stop_engine().await;
-	// The game is being killed, not sent back to its menu, so nothing will ask
-	// for the widget or the menu archive again. Taken out here, because the
-	// exit handler would still see a process that has not finished dying and
-	// leave them for it.
+	let ended = async {
+		while let Ok(Some(_)) = app.client.engine_pid().await {
+			tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+		}
+	};
+	let limit = lobby_runtime::END_GRACE + std::time::Duration::from_secs(1);
+	let _ = tokio::time::timeout(limit, ended).await;
+	// The game was ended, not sent back to its menu, so nothing will ask for
+	// the widget or the menu archive again. Taken out here, because the exit
+	// handler would leave them for any engine it still sees.
 	if let Some(held) = handle.try_state::<crate::InGameHandle>() {
 		drop(held.lock().expect("in-game").take());
 	}
