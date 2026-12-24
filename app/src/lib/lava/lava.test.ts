@@ -108,8 +108,8 @@ describe('the split', () => {
 			t.players.map((p) => p.name).sort(),
 		)
 		expect(sides.sort()).toEqual(theirs.sort())
-		expect(Math.abs(split.winChance - 0.5)).toBeLessThan(0.02)
-		expect(split.current).toBeGreaterThan(0.9)
+		expect(Math.abs(split.los.split - 0.5)).toBeLessThan(0.02)
+		expect(split.los.now).toBeGreaterThan(0.9)
 		const stay = split.teams[0].filter(
 			(n) => seated.find((s) => s.name === n)!.allyTeam === 0,
 		)
@@ -177,7 +177,7 @@ describe('the split', () => {
 			room(members),
 			members.map((m, i) => ({ name: m.name, allyTeam: i })),
 		)
-		expect(split.kind === 'split' && split.current).toBeNull()
+		expect(split.kind === 'split' && split.los.now).toBeNull()
 	})
 })
 

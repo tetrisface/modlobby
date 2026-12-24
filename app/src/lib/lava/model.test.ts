@@ -63,12 +63,11 @@ describe('the split by the published model', () => {
 		(_, lobby) => {
 			const split = splitOf(lobby.players)
 			const [withP0, chance] = split.teams[0].includes('p0')
-				? [split.teams[0], split.winChance]
-				: [split.teams[1], 1 - split.winChance]
+				? [split.teams[0], split.model!.split]
+				: [split.teams[1], 1 - split.model!.split]
 			expect([...withP0].sort()).toEqual([...lobby.withP0].sort())
 			expect(chance).toBeCloseTo(lobby.chance, 6)
-			expect(split.current).toBeCloseTo(lobby.seatedChance, 6)
-			expect(split.by).toBe('model')
+			expect(split.model!.now).toBeCloseTo(lobby.seatedChance, 6)
 		},
 	)
 
@@ -84,8 +83,9 @@ describe('the split by the published model', () => {
 				players.slice(0, 8).map((p) => p.name),
 			),
 		).toBe(4)
-		// Even by LOS as seated: all sixteen are rated the same.
-		expect(split.current).toBeGreaterThan(0.9)
+		// All sixteen are rated the same, so LOS calls the seats even.
+		expect(split.los.now).toBeCloseTo(0.5, 6)
+		expect(split.model!.now).toBeGreaterThan(0.9)
 	})
 
 	it('does not answer three stars on one side with depth on the other', () => {
@@ -112,11 +112,11 @@ describe('the split by the published model', () => {
 
 describe('without the model', () => {
 	it('is lavabalance’s split where the mirror publishes none', () => {
-		expect(splitOf(reference.lobbies[0]!.players, null).by).toBe('los')
+		expect(splitOf(reference.lobbies[0]!.players, null).model).toBeNull()
 	})
 
 	it('is lavabalance’s split for anything but 8 against 8, the only games studied', () => {
-		expect(splitOf(reference.lobbies[0]!.players.slice(0, 14)).by).toBe('los')
+		expect(splitOf(reference.lobbies[0]!.players.slice(0, 14)).model).toBeNull()
 	})
 
 	it('states no chance as seated unless both sides hold eight', () => {
@@ -129,6 +129,6 @@ describe('without the model', () => {
 				os: p.os,
 			})),
 		)
-		expect(split.kind === 'split' && split.current).toBeNull()
+		expect(split.kind === 'split' && split.model?.now).toBeNull()
 	})
 })

@@ -166,18 +166,20 @@ describe('the panel', () => {
 	}
 	afterEach(cleanup)
 
-	test('evens out the OpenSkill the room shows, and says what it evened', () => {
-		const odds = opened('plugin', model)
-		expect(odds).toContain('(now 98.2%)')
-		expect(odds).toContain('evens LOS, top 3, recent games and OS')
+	test('states the chance by LOS and by the model, told apart by name', () => {
+		expect(opened('plugin', model)).toBe(
+			'Team 1 wins: LOS 50.0% (now 50.0%) · LOS+OS 50.0% (now 98.2%) · 8 change side',
+		)
 	})
 
 	test('takes no OpenSkill from a figure guessed from rank', () => {
-		expect(opened('rank', model)).toContain('(now 50.0%)')
+		expect(opened('rank', model)).toContain('LOS+OS 50.0% (now 50.0%)')
 	})
 
-	test('says nothing more than before without a model', () => {
-		expect(opened('plugin', null)).not.toContain('evens')
+	test('states LOS alone without a model', () => {
+		expect(opened('plugin', null)).toMatch(
+			/^Team 1 wins: LOS 50\.0% \(now 50\.0%\) · \d+ change side$/,
+		)
 	})
 })
 

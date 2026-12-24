@@ -5,7 +5,7 @@ import { describeError } from '../../ipc/client'
 import { forceLine } from '../../lib/lava/command'
 import { losText, teamLos } from '../../lib/lava/display'
 import { memberOf } from '../../lib/lava/room'
-import { lavaSplit, type Seated } from '../../lib/lava/split'
+import { lavaSplit, type Odds, type Seated } from '../../lib/lava/split'
 import { isBoss } from '../../lib/roster'
 import { meanSkill, type Skill } from '../../lib/skill'
 import { pushNotice } from '../../store/chat'
@@ -108,6 +108,12 @@ function statedOs(skill: Skill | null): number | null {
 		? skill.value
 		: null
 }
+
+const percent = (chance: number) => `${(chance * 100).toFixed(1)}%`
+
+/** `50.0% (now 92.4%)`, or the split's chance alone. */
+const oddsText = ({ split, now }: Odds) =>
+	now === null ? percent(split) : `${percent(split)} (now ${percent(now)})`
 
 /** Who is seated, on the ally team the room shows them on. */
 function seatedIn(room: RoomModel, skillOf: SkillOf): Seated[] {
@@ -224,18 +230,22 @@ export function LavaPanel(props: {
 											</For>
 										</div>
 										<div class='lava-odds'>
-											Team 1 wins {(s().winChance * 100).toFixed(1)}%
-											<Show when={s().current !== null}>
-												{' '}
-												(now {((s().current ?? 0) * 100).toFixed(1)}%)
+											Team 1 wins:{' '}
+											<span title='By lava skill (LOS) alone, as lavabalance counts it'>
+												LOS {oddsText(s().los)}
+											</span>
+											<Show when={s().model}>
+												{(odds) => (
+													<>
+														{' · '}
+														<span title='By lava skill (LOS), the three best of each side, lava games in the past 7 days and OpenSkill (OS). The split evens out each of them.'>
+															LOS+OS {oddsText(odds())}
+														</span>
+													</>
+												)}
 											</Show>
 											{' · '}
 											{s().moved.length} change side
-											<Show when={s().by === 'model'}>
-												<span title='Each evened on its own: lava skill (LOS), the three best of each side, lava games in the past 7 days with OpenSkill, and the total'>
-													{' · evens LOS, top 3, recent games and OS'}
-												</span>
-											</Show>
 										</div>
 									</>
 								)}

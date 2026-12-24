@@ -10,6 +10,7 @@ import type { SizeScore } from '../ipc/bindings/SizeScore'
 import type { UserView } from '../ipc/bindings/UserView'
 import type { Settings } from '../ipc/bindings/Settings'
 import { age } from '../lib/age'
+import { TWEAKS_PENDING_HELP } from '../lib/pve'
 import { STAGGER_CAP, STAGGER_STEP } from '../lib/stagger'
 import { emptyLobby, emptyServer, setLobby } from '../store/lobby'
 import { TEST_SERVER, onlySession } from '../store/testing'
@@ -816,7 +817,9 @@ describe('PveScore', () => {
 		vi.advanceTimersByTime(1)
 		await settle()
 	}
-	const NOT_COUNTED = 'tweaks not counted yet'
+	/** The dots that say the figures leave the room's tweaks out. */
+	const notCounted = (container: HTMLElement) =>
+		container.querySelector(`.thinking[title="${TWEAKS_PENDING_HELP}"]`)
 
 	test('figures without the room’s tweaks say so, and are asked for again until they count them', async () => {
 		asked.mockResolvedValueOnce({
@@ -829,14 +832,14 @@ describe('PveScore', () => {
 		const { container } = render(panel)
 		await later(0)
 		expect(container.textContent).toContain('22%')
-		expect(container.textContent).toContain(NOT_COUNTED)
+		expect(notCounted(container)).not.toBeNull()
 
 		await later(TWEAKS_AGAIN[0]! - 10)
 		expect(asked).toHaveBeenCalledTimes(1)
 		await later(10)
 		expect(asked).toHaveBeenCalledTimes(2)
 		expect(container.textContent).toContain('28%')
-		expect(container.textContent).not.toContain(NOT_COUNTED)
+		expect(notCounted(container)).toBeNull()
 
 		// Nothing is missing from them any more, so nothing more is asked.
 		await later(10 * 60_000)
@@ -852,7 +855,7 @@ describe('PveScore', () => {
 		expect(asked).toHaveBeenCalledTimes(1 + TWEAKS_AGAIN.length)
 		await later(10 * 60_000)
 		expect(asked).toHaveBeenCalledTimes(1 + TWEAKS_AGAIN.length)
-		expect(container.textContent).toContain(NOT_COUNTED)
+		expect(notCounted(container)).not.toBeNull()
 	})
 
 	test('asking about the tweaks in vain keeps the figures already there', async () => {

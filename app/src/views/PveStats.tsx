@@ -330,6 +330,10 @@ export function PveStats(props: {
 				<header class='ed-head'>
 					<h2>
 						PvE stats <span class='muted'>{opponent()}</span>
+						<Show when={!props.waiting && props.score?.tweaksPending}>
+							{' '}
+							<Thinking still title={TWEAKS_PENDING_HELP} />
+						</Show>
 					</h2>
 					<span class='spacer' />
 					<button
@@ -606,9 +610,6 @@ export function PveStats(props: {
 									</Show>
 									<Show when={matchLine(score())}>
 										{(line) => <p class='pve-line muted'>{line()}</p>}
-									</Show>
-									<Show when={score().tweaksPending}>
-										<p class='pve-line warn'>{TWEAKS_PENDING_HELP}</p>
 									</Show>
 									<Show when={bestEffortText(score())}>
 										{(text) => <p class='pve-line warn'>{text()}</p>}

@@ -7661,6 +7661,13 @@ input[type='checkbox'].v-edit {
 	opacity: 0.45;
 }
 
+/* Dots with nothing beside them to hover but themselves: they explain why the
+   PvE figures are not final, so they take the pointer around them too. */
+.pve-score > .thinking,
+.pve-stats h2 > .thinking {
+	padding: 0.375rem 0.25rem;
+}
+
 /* ---- the window while it sits over a running game ----
 
    The window covers the game's monitor, but the page dresses as a modal: the

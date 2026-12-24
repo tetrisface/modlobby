@@ -634,12 +634,6 @@ export function PveScore() {
 						</span>
 					</Show>
 
-					<Show when={!waiting() && shown()?.tweaksPending}>
-						<span class='chip warn' title={TWEAKS_PENDING_HELP}>
-							tweaks not counted yet
-						</span>
-					</Show>
-
 					<Show when={!waiting() && shown()?.bestEffort}>
 						<span
 							class='chip warn'
@@ -647,6 +641,11 @@ export function PveScore() {
 						>
 							best effort
 						</span>
+					</Show>
+
+					{/* Last, so nothing in the row moves when they go. */}
+					<Show when={!waiting() && shown()?.tweaksPending}>
+						<Thinking still title={TWEAKS_PENDING_HELP} />
 					</Show>
 				</Show>
 			</div>

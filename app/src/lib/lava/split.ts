@@ -28,17 +28,22 @@ import {
  */
 export type Seated = { name: string; allyTeam: number; os?: number | null }
 
+/** P(ally team 0 wins), by one way of counting. */
+export type Odds = {
+	/** After the split. */
+	split: number
+	/** As seated now, or `null` where the seats are not two teams it can count. */
+	now: number | null
+}
+
 export type LavaSplit =
 	| {
 			kind: 'split'
-			/** What was evened out: LOS alone, or all the mirror's model counts. */
-			by: 'los' | 'model'
 			/** Names for ally team 0, then ally team 1. */
 			teams: [string[], string[]]
-			/** P(ally team 0 wins) after the split. */
-			winChance: number
-			/** P(ally team 0 wins) as seated now, where everyone is on 0 or 1. */
-			current: number | null
+			los: Odds
+			/** By the mirror's model, which then made the split. */
+			model: Odds | null
 			/** Who changes side. */
 			moved: string[]
 	  }
@@ -70,10 +75,11 @@ export function lavaSplit(room: LavaRoom, seated: Seated[]): LavaSplit {
 		}
 	}
 
-	const { by, teamA, teamB, winProbA, current } =
-		room.model && seated.length === 2 * SIDE
-			? byModel(seated, byName, room.model)
-			: byLos(seated, byName)
+	const ratingOf = (name: string) => stateOf(byName.get(name))
+	const model = seated.length === 2 * SIDE ? room.model : null
+	const [teamA, teamB] = model
+		? halvesByModel(seated, ratingOf, model)
+		: halvesByLos(seated, ratingOf)
 
 	const allyOf = new Map(seated.map((s) => [s.name, s.allyTeam]))
 	const movesIf = (zero: string[], one: string[]) => [
@@ -84,74 +90,72 @@ export function lavaSplit(room: LavaRoom, seated: Seated[]): LavaSplit {
 	const swap = movesIf(teamB, teamA)
 	const swapped = swap.length < keep.length
 	const teams: [string[], string[]] = swapped ? [teamB, teamA] : [teamA, teamB]
-	const winChance = swapped ? 1 - winProbA : winProbA
+	const now = seatedTeams(seated)
+	const full = now?.every((side) => side.length === SIDE) ? now : null
 
 	return {
 		kind: 'split',
-		by,
 		teams,
-		winChance,
-		current,
+		los: oddsOf(losJudge(ratingOf), teams, now),
+		model: model && oddsOf(modelJudge(seated, ratingOf, model), teams, full),
 		moved: swapped ? swap : keep,
 	}
 }
 
-type Halves = {
-	by: 'los' | 'model'
-	teamA: string[]
-	teamB: string[]
-	winProbA: number
-	current: number | null
-}
+type Teams = [string[], string[]]
+type RatingOf = (name: string) => LavaMember['rating']
+/** P(the first side wins), from the names on both. */
+type Judge = (zero: string[], one: string[]) => number
 
-function byModel(
+const oddsOf = (judge: Judge, split: Teams, now: Teams | null): Odds => ({
+	split: judge(...split),
+	now: now && judge(...now),
+})
+
+const losJudge =
+	(ratingOf: RatingOf): Judge =>
+	(zero, one) =>
+		teamsWinProb(zero.map(ratingOf), one.map(ratingOf))
+
+function modelJudge(
 	seated: Seated[],
-	byName: Map<string, LavaMember>,
+	ratingOf: RatingOf,
 	model: LavaModel,
-): Halves {
-	const people = seated.map((s) => ({
-		...s,
-		...strengthOf(stateOf(byName.get(s.name)), s.os ?? null, model),
-	}))
-	const { a, b, chance } = evenSplit(people, model)
-	const side = (ally: number) => people.filter((p) => p.allyTeam === ally)
-	const full = side(0).length === SIDE && side(1).length === SIDE
-	return {
-		by: 'model',
-		teamA: a.map((p) => p.name),
-		teamB: b.map((p) => p.name),
-		winProbA: chance,
-		current: full ? modelChance(side(0), side(1), model) : null,
-	}
+): Judge {
+	const people = strengthsOf(seated, ratingOf, model)
+	const side = (names: string[]) => people.filter((p) => names.includes(p.name))
+	return (zero, one) => modelChance(side(zero), side(one), model)
 }
 
-function byLos(seated: Seated[], byName: Map<string, LavaMember>): Halves {
-	const players: BalancePlayer[] = seated.map((s) => ({
-		name: s.name,
-		rating: stateOf(byName.get(s.name)),
+const strengthsOf = (seated: Seated[], ratingOf: RatingOf, model: LavaModel) =>
+	seated.map(({ name, os }) => ({
+		name,
+		...strengthOf(ratingOf(name), os ?? null, model),
 	}))
-	const { teamA, teamB, winProbA } = balanceTeams(players)
-	return {
-		by: 'los',
-		teamA: teamA.players.map((p) => p.name),
-		teamB: teamB.players.map((p) => p.name),
-		winProbA,
-		current: currentChance(seated, byName),
-	}
-}
 
-/** The win chance as seated, where the room is two teams, ally 0 and ally 1. */
-function currentChance(
+function halvesByModel(
 	seated: Seated[],
-	byName: Map<string, LavaMember>,
-): number | null {
-	if (seated.some((s) => s.allyTeam !== 0 && s.allyTeam !== 1)) return null
-	const side = (ally: number) =>
-		seated
-			.filter((s) => s.allyTeam === ally)
-			.map((s) => stateOf(byName.get(s.name)))
-	const zero = side(0)
-	const one = side(1)
-	if (zero.length === 0 || one.length === 0) return null
-	return teamsWinProb(zero, one)
+	ratingOf: RatingOf,
+	model: LavaModel,
+): Teams {
+	const { a, b } = evenSplit(strengthsOf(seated, ratingOf, model), model)
+	return [a.map((p) => p.name), b.map((p) => p.name)]
+}
+
+function halvesByLos(seated: Seated[], ratingOf: RatingOf): Teams {
+	const players: BalancePlayer[] = seated.map(({ name }) => ({
+		name,
+		rating: ratingOf(name),
+	}))
+	const { teamA, teamB } = balanceTeams(players)
+	return [teamA.players.map((p) => p.name), teamB.players.map((p) => p.name)]
+}
+
+/** The teams as seated, where the room is two teams, ally 0 and ally 1. */
+function seatedTeams(seated: Seated[]): Teams | null {
+	const on = (ally: number) =>
+		seated.filter((s) => s.allyTeam === ally).map((s) => s.name)
+	const [zero, one] = [on(0), on(1)]
+	const two = zero.length > 0 && one.length > 0
+	return two && zero.length + one.length === seated.length ? [zero, one] : null
 }
