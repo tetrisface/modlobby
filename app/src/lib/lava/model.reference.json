@@ -1,0 +1,649 @@
+{
+	"model": {
+		"wTop": 0.041,
+		"wRest": 0.023,
+		"kAct": 0.1,
+		"kOs": 0.0125,
+		"osUnknown": 18.3
+	},
+	"lobbies": [
+		{
+			"players": [
+				{
+					"name": "p0",
+					"rating": {
+						"mu": 38.578,
+						"sigma": 5.534,
+						"games": 68,
+						"recent": 5
+					},
+					"os": 28.33
+				},
+				{
+					"name": "p1",
+					"rating": {
+						"mu": 40.67,
+						"sigma": 5.469,
+						"games": 1,
+						"recent": 1
+					},
+					"os": 11.05
+				},
+				{
+					"name": "p2",
+					"rating": {
+						"mu": 30.946,
+						"sigma": 4.397,
+						"games": 1,
+						"recent": 1
+					},
+					"os": 24.04
+				},
+				{
+					"name": "p3",
+					"rating": {
+						"mu": 23.152,
+						"sigma": 5.148,
+						"games": 10,
+						"recent": 5
+					},
+					"os": 4.2
+				},
+				{
+					"name": "p4",
+					"rating": {
+						"mu": 20.601,
+						"sigma": 7.396,
+						"games": 23,
+						"recent": 5
+					},
+					"os": 13.77
+				},
+				{
+					"name": "p5",
+					"rating": {
+						"mu": 20.338,
+						"sigma": 4.162,
+						"games": 37,
+						"recent": 25
+					},
+					"os": null
+				},
+				{
+					"name": "p6",
+					"rating": {
+						"mu": 34.802,
+						"sigma": 5.383,
+						"games": 97,
+						"recent": 4
+					},
+					"os": 12.86
+				},
+				{
+					"name": "p7",
+					"rating": {
+						"mu": 26.791,
+						"sigma": 4.536,
+						"games": 478,
+						"recent": 0
+					},
+					"os": 9.12
+				},
+				{
+					"name": "p8",
+					"rating": {
+						"mu": 23.458,
+						"sigma": 6.822,
+						"games": 636,
+						"recent": 5
+					},
+					"os": 25.65
+				},
+				{
+					"name": "p9",
+					"rating": {
+						"mu": 31.006,
+						"sigma": 3.505,
+						"games": 11,
+						"recent": 3
+					},
+					"os": 17.8
+				},
+				{
+					"name": "p10",
+					"rating": {
+						"mu": 18.06,
+						"sigma": 6.747,
+						"games": 463,
+						"recent": 22
+					},
+					"os": 20.23
+				},
+				{
+					"name": "p11",
+					"rating": {
+						"mu": 25.701,
+						"sigma": 5.46,
+						"games": 19,
+						"recent": 2
+					},
+					"os": 11.32
+				},
+				{
+					"name": "p12",
+					"rating": {
+						"mu": 38.195,
+						"sigma": 3.921,
+						"games": 637,
+						"recent": 0
+					},
+					"os": 17.29
+				},
+				{
+					"name": "p13",
+					"rating": {
+						"mu": 24.076,
+						"sigma": 6.759,
+						"games": 272,
+						"recent": 3
+					},
+					"os": 14.8
+				},
+				{
+					"name": "p14",
+					"rating": {
+						"mu": 28.274,
+						"sigma": 5.526,
+						"games": 486,
+						"recent": 25
+					},
+					"os": 24.19
+				},
+				{
+					"name": "p15",
+					"rating": {
+						"mu": 42.783,
+						"sigma": 4.043,
+						"games": 5,
+						"recent": 5
+					},
+					"os": 15.99
+				}
+			],
+			"withP0": ["p0", "p1", "p3", "p6", "p8", "p10", "p11", "p13"],
+			"chance": 0.497624761,
+			"seatedChance": 0.330426122
+		},
+		{
+			"players": [
+				{
+					"name": "p0",
+					"rating": null,
+					"os": 12.13
+				},
+				{
+					"name": "p1",
+					"rating": {
+						"mu": 28.1,
+						"sigma": 6.932,
+						"games": 56,
+						"recent": 6
+					},
+					"os": 13.42
+				},
+				{
+					"name": "p2",
+					"rating": {
+						"mu": 23.429,
+						"sigma": 7.67,
+						"games": 14,
+						"recent": 0
+					},
+					"os": -0.73
+				},
+				{
+					"name": "p3",
+					"rating": {
+						"mu": 33.028,
+						"sigma": 4.357,
+						"games": 3,
+						"recent": 3
+					},
+					"os": 21.59
+				},
+				{
+					"name": "p4",
+					"rating": {
+						"mu": 29.5,
+						"sigma": 3.641,
+						"games": 19,
+						"recent": 7
+					},
+					"os": 18.94
+				},
+				{
+					"name": "p5",
+					"rating": {
+						"mu": 25.833,
+						"sigma": 6.348,
+						"games": 23,
+						"recent": 23
+					},
+					"os": null
+				},
+				{
+					"name": "p6",
+					"rating": {
+						"mu": 32.396,
+						"sigma": 7.938,
+						"games": 2,
+						"recent": 2
+					},
+					"os": 10.74
+				},
+				{
+					"name": "p7",
+					"rating": {
+						"mu": 38.947,
+						"sigma": 5.703,
+						"games": 216,
+						"recent": 23
+					},
+					"os": 22.14
+				},
+				{
+					"name": "p8",
+					"rating": {
+						"mu": 40.056,
+						"sigma": 3.839,
+						"games": 96,
+						"recent": 3
+					},
+					"os": 12.25
+				},
+				{
+					"name": "p9",
+					"rating": {
+						"mu": 30.801,
+						"sigma": 5.135,
+						"games": 80,
+						"recent": 16
+					},
+					"os": 11.55
+				},
+				{
+					"name": "p10",
+					"rating": {
+						"mu": 25.519,
+						"sigma": 5.663,
+						"games": 3,
+						"recent": 3
+					},
+					"os": 35.79
+				},
+				{
+					"name": "p11",
+					"rating": {
+						"mu": 26.558,
+						"sigma": 4.732,
+						"games": 7,
+						"recent": 1
+					},
+					"os": 17.39
+				},
+				{
+					"name": "p12",
+					"rating": {
+						"mu": 17.221,
+						"sigma": 6.942,
+						"games": 4,
+						"recent": 4
+					},
+					"os": 23.16
+				},
+				{
+					"name": "p13",
+					"rating": {
+						"mu": 20.63,
+						"sigma": 6.715,
+						"games": 9,
+						"recent": 9
+					},
+					"os": 35.0
+				},
+				{
+					"name": "p14",
+					"rating": {
+						"mu": 25.417,
+						"sigma": 5.967,
+						"games": 105,
+						"recent": 10
+					},
+					"os": 21.49
+				},
+				{
+					"name": "p15",
+					"rating": {
+						"mu": 18.066,
+						"sigma": 6.217,
+						"games": 129,
+						"recent": 3
+					},
+					"os": 24.5
+				}
+			],
+			"withP0": ["p0", "p1", "p3", "p4", "p7", "p11", "p12", "p14"],
+			"chance": 0.510429696,
+			"seatedChance": 0.353172798
+		},
+		{
+			"players": [
+				{
+					"name": "p0",
+					"rating": null,
+					"os": 36.94
+				},
+				{
+					"name": "p1",
+					"rating": null,
+					"os": 14.44
+				},
+				{
+					"name": "p2",
+					"rating": {
+						"mu": 27.367,
+						"sigma": 4.276,
+						"games": 145,
+						"recent": 20
+					},
+					"os": 14.17
+				},
+				{
+					"name": "p3",
+					"rating": {
+						"mu": 25.241,
+						"sigma": 7.402,
+						"games": 8,
+						"recent": 7
+					},
+					"os": 14.59
+				},
+				{
+					"name": "p4",
+					"rating": {
+						"mu": 11.15,
+						"sigma": 4.246,
+						"games": 501,
+						"recent": 24
+					},
+					"os": 30.45
+				},
+				{
+					"name": "p5",
+					"rating": {
+						"mu": 21.939,
+						"sigma": 6.056,
+						"games": 21,
+						"recent": 21
+					},
+					"os": null
+				},
+				{
+					"name": "p6",
+					"rating": {
+						"mu": 39.272,
+						"sigma": 5.331,
+						"games": 9,
+						"recent": 1
+					},
+					"os": -1.68
+				},
+				{
+					"name": "p7",
+					"rating": {
+						"mu": 27.587,
+						"sigma": 5.021,
+						"games": 9,
+						"recent": 3
+					},
+					"os": 21.78
+				},
+				{
+					"name": "p8",
+					"rating": {
+						"mu": 15.207,
+						"sigma": 4.693,
+						"games": 1,
+						"recent": 1
+					},
+					"os": 6.77
+				},
+				{
+					"name": "p9",
+					"rating": {
+						"mu": 31.116,
+						"sigma": 7.508,
+						"games": 16,
+						"recent": 7
+					},
+					"os": 13.1
+				},
+				{
+					"name": "p10",
+					"rating": {
+						"mu": 23.124,
+						"sigma": 7.402,
+						"games": 1,
+						"recent": 1
+					},
+					"os": 12.6
+				},
+				{
+					"name": "p11",
+					"rating": {
+						"mu": 15.216,
+						"sigma": 6.887,
+						"games": 556,
+						"recent": 2
+					},
+					"os": 2.41
+				},
+				{
+					"name": "p12",
+					"rating": {
+						"mu": 34.474,
+						"sigma": 3.523,
+						"games": 384,
+						"recent": 14
+					},
+					"os": 38.63
+				},
+				{
+					"name": "p13",
+					"rating": {
+						"mu": 21.428,
+						"sigma": 4.192,
+						"games": 30,
+						"recent": 28
+					},
+					"os": 21.73
+				},
+				{
+					"name": "p14",
+					"rating": {
+						"mu": 22.393,
+						"sigma": 5.853,
+						"games": 81,
+						"recent": 33
+					},
+					"os": 1.43
+				},
+				{
+					"name": "p15",
+					"rating": {
+						"mu": 29.999,
+						"sigma": 7.271,
+						"games": 514,
+						"recent": 4
+					},
+					"os": 17.36
+				}
+			],
+			"withP0": ["p0", "p3", "p4", "p5", "p6", "p9", "p10", "p15"],
+			"chance": 0.50649214,
+			"seatedChance": 0.416965995
+		},
+		{
+			"players": [
+				{
+					"name": "p0",
+					"rating": null,
+					"os": 14.72
+				},
+				{
+					"name": "p1",
+					"rating": null,
+					"os": 17.31
+				},
+				{
+					"name": "p2",
+					"rating": null,
+					"os": 14.23
+				},
+				{
+					"name": "p3",
+					"rating": {
+						"mu": 32.748,
+						"sigma": 5.204,
+						"games": 4,
+						"recent": 0
+					},
+					"os": 23.48
+				},
+				{
+					"name": "p4",
+					"rating": {
+						"mu": 11.991,
+						"sigma": 4.329,
+						"games": 132,
+						"recent": 2
+					},
+					"os": 9.87
+				},
+				{
+					"name": "p5",
+					"rating": {
+						"mu": 15.118,
+						"sigma": 7.076,
+						"games": 78,
+						"recent": 4
+					},
+					"os": null
+				},
+				{
+					"name": "p6",
+					"rating": {
+						"mu": 33.83,
+						"sigma": 4.583,
+						"games": 72,
+						"recent": 22
+					},
+					"os": 11.21
+				},
+				{
+					"name": "p7",
+					"rating": {
+						"mu": 18.024,
+						"sigma": 5.621,
+						"games": 154,
+						"recent": 24
+					},
+					"os": 21.67
+				},
+				{
+					"name": "p8",
+					"rating": {
+						"mu": 28.255,
+						"sigma": 6.045,
+						"games": 137,
+						"recent": 3
+					},
+					"os": 15.68
+				},
+				{
+					"name": "p9",
+					"rating": {
+						"mu": 28.01,
+						"sigma": 5.49,
+						"games": 8,
+						"recent": 2
+					},
+					"os": 22.33
+				},
+				{
+					"name": "p10",
+					"rating": {
+						"mu": 40.137,
+						"sigma": 7.429,
+						"games": 2,
+						"recent": 1
+					},
+					"os": 17.49
+				},
+				{
+					"name": "p11",
+					"rating": {
+						"mu": 37.942,
+						"sigma": 4.448,
+						"games": 14,
+						"recent": 1
+					},
+					"os": 22.31
+				},
+				{
+					"name": "p12",
+					"rating": {
+						"mu": 15.089,
+						"sigma": 6.797,
+						"games": 26,
+						"recent": 16
+					},
+					"os": 16.48
+				},
+				{
+					"name": "p13",
+					"rating": {
+						"mu": 30.24,
+						"sigma": 5.425,
+						"games": 6,
+						"recent": 6
+					},
+					"os": 33.62
+				},
+				{
+					"name": "p14",
+					"rating": {
+						"mu": 25.518,
+						"sigma": 7.313,
+						"games": 131,
+						"recent": 31
+					},
+					"os": 13.73
+				},
+				{
+					"name": "p15",
+					"rating": {
+						"mu": 32.019,
+						"sigma": 4.549,
+						"games": 14,
+						"recent": 14
+					},
+					"os": 25.02
+				}
+			],
+			"withP0": ["p0", "p4", "p9", "p10", "p11", "p12", "p14", "p15"],
+			"chance": 0.497111656,
+			"seatedChance": 0.08293513
+		}
+	]
+}

@@ -15,7 +15,7 @@ const rated = (
 ): LavaMember => ({
 	name,
 	standing: 'rated',
-	rating: { mu, sigma, games },
+	rating: { mu, sigma, games, recent: 0 },
 })
 const fresh = (name: string): LavaMember => ({
 	name,
@@ -31,6 +31,7 @@ const hidden = (name: string): LavaMember => ({
 const room = (members: LavaMember[], stale = false): LavaRoom => ({
 	checkedAt: '2026-12-20T21:00:00Z',
 	stale,
+	model: null,
 	members,
 })
 

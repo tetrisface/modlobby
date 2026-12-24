@@ -100,25 +100,39 @@ export function TeamMeans(props: {
 	)
 }
 
+type SkillOf = (name: string) => Skill | null
+
+/** OpenSkill as BAR states it. A figure guessed from rank is not one. */
+function statedOs(skill: Skill | null): number | null {
+	return skill?.origin === 'plugin' || skill?.origin === 'exact'
+		? skill.value
+		: null
+}
+
 /** Who is seated, on the ally team the room shows them on. */
-function seatedIn(room: RoomModel): Seated[] {
+function seatedIn(room: RoomModel, skillOf: SkillOf): Seated[] {
 	const users = room.users()
 	return (room.battle()?.members ?? []).flatMap((name) => {
 		const status = users[name]?.battleStatus
-		return status?.player ? [{ name, allyTeam: status.allyTeam }] : []
+		return status?.player
+			? [{ name, allyTeam: status.allyTeam, os: statedOs(skillOf(name)) }]
+			: []
 	})
 }
 
 /**
- * A lava room's strip: where the ratings come from, and lavabalance's split
+ * A lava room's strip: where the ratings come from, and the most even split
  * for the people seated, ready to apply where the room lets us.
  */
-export function LavaPanel(props: { lava: LavaRoom | null }): JSX.Element {
+export function LavaPanel(props: {
+	lava: LavaRoom | null
+	skillOf: SkillOf
+}): JSX.Element {
 	const room = useRoom()
 	const [open, setOpen] = createSignal(false)
 	const [sending, setSending] = createSignal(false)
 	const split = createMemo(() =>
-		props.lava ? lavaSplit(props.lava, seatedIn(room)) : null,
+		props.lava ? lavaSplit(props.lava, seatedIn(room, props.skillOf)) : null,
 	)
 	const action = createMemo(() => {
 		const s = split()
@@ -217,6 +231,11 @@ export function LavaPanel(props: { lava: LavaRoom | null }): JSX.Element {
 											</Show>
 											{' · '}
 											{s().moved.length} change side
+											<Show when={s().by === 'model'}>
+												<span title='Each evened on its own: lava skill (LOS), the three best of each side, lava games in the past 7 days with OpenSkill, and the total'>
+													{' · evens LOS, top 3, recent games and OS'}
+												</span>
+											</Show>
 										</div>
 									</>
 								)}

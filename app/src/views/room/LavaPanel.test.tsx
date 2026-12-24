@@ -1,4 +1,4 @@
-import { cleanup, render } from '@solidjs/testing-library'
+import { cleanup, fireEvent, render } from '@solidjs/testing-library'
 import { createRoot, createSignal } from 'solid-js'
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import type { LavaMember } from '../../ipc/bindings/LavaMember'
@@ -8,20 +8,22 @@ import { markOf } from '../../lib/lava/display'
 import { createLavaRoom, LAVA_REFRESH_MS } from '../../lib/lava/room'
 import { type LavaSplit, lavaSplit } from '../../lib/lava/split'
 import { PlayerRow, WatcherRow } from '../../components/PlayerRow'
-import { LAVABALANCE_BOT, lavaAction } from './LavaPanel'
-import type { RoomModel } from './model'
+import type { Skill } from '../../lib/skill'
+import { LAVABALANCE_BOT, lavaAction, LavaPanel } from './LavaPanel'
+import { type RoomModel, RoomProvider } from './model'
 import { WatcherCard } from './Watchers'
 
 const member = (name: string, mu: number): LavaMember => ({
 	name,
 	standing: 'rated',
-	rating: { mu, sigma: 4, games: 100 },
+	rating: { mu, sigma: 4, games: 100, recent: 0 },
 })
 
 /** Four players, the two strong ones together on ally team 0. */
 const lava: LavaRoom = {
 	checkedAt: '2026-12-20T21:00:00Z',
 	stale: false,
+	model: null,
 	members: [member('a', 45), member('b', 44), member('c', 20), member('d', 19)],
 }
 const stacked = [
@@ -119,6 +121,63 @@ describe('what the balance button does', () => {
 
 	test('a room that hears nobody gets no button', () => {
 		expect(lavaAction(fakeRoom({ spads: false }), split()).kind).toBe('none')
+	})
+})
+
+describe('the panel', () => {
+	const names = Array.from({ length: 16 }, (_, i) => `p${i}`)
+	const model = {
+		wTop: 0.041,
+		wRest: 0.023,
+		kAct: 0.1,
+		kOs: 0.0125,
+		osUnknown: 18.3,
+	}
+	/** Sixteen equals to LOS; the first eight, all on team 1, hold OS 40. */
+	function opened(origin: Skill['origin'], published: LavaRoom['model']) {
+		const room = {
+			...fakeRoom({ members: names }),
+			users: () =>
+				Object.fromEntries(
+					names.map((name, i) => [
+						name,
+						{ battleStatus: { player: true, allyTeam: i < 8 ? 0 : 1 } },
+					]),
+				),
+		} as unknown as RoomModel
+		const { container } = render(() => (
+			<RoomProvider value={room}>
+				<LavaPanel
+					lava={{
+						...lava,
+						model: published,
+						members: names.map((name) => member(name, 30)),
+					}}
+					skillOf={(name) => ({
+						value: names.indexOf(name) < 8 ? 40 : 0,
+						origin,
+						sigma: 2,
+					})}
+				/>
+			</RoomProvider>
+		))
+		fireEvent.click(container.querySelector('.lava-open')!)
+		return container.querySelector('.lava-odds')!.textContent
+	}
+	afterEach(cleanup)
+
+	test('evens out the OpenSkill the room shows, and says what it evened', () => {
+		const odds = opened('plugin', model)
+		expect(odds).toContain('(now 98.2%)')
+		expect(odds).toContain('evens LOS, top 3, recent games and OS')
+	})
+
+	test('takes no OpenSkill from a figure guessed from rank', () => {
+		expect(opened('rank', model)).toContain('(now 50.0%)')
+	})
+
+	test('says nothing more than before without a model', () => {
+		expect(opened('plugin', null)).not.toContain('evens')
 	})
 })
 

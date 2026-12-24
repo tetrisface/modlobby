@@ -11,4 +11,9 @@ export type LavaRating = {
 	 * shrinks with it.
 	 */
 	games: number
+	/**
+	 * Of those, the ones in the 7 days before the mirror's last check. 0 where
+	 * the mirror does not say, and then the room has no `model` either.
+	 */
+	recent: number
 }

@@ -21,6 +21,12 @@
 //! **Refused rather than misread.** A document of another shape or another
 //! contract (`los-4`: the handicap and win chance the app's balancer assumes)
 //! is treated as no document at all.
+//!
+//! **A better balance than LOS alone, where the mirror publishes one.** The
+//! document may carry a model ([`LavaModel`]) and how much each player played
+//! in the past week. The app then evens those out too. Without them, or with a
+//! model of a form it does not know, it balances exactly as lavabalance does,
+//! so the mirror can withdraw a model that stops predicting results.
 
 use std::collections::{HashMap, HashSet};
 use std::io::{Read, Write};
@@ -45,6 +51,9 @@ pub const DOCUMENT_VERSION: u32 = 1;
 /// mirror stops publishing when lavabalance's served numbers stop matching
 /// them; a document naming another contract is not read.
 pub const CONTRACT: &str = "los-4";
+
+/// The function the app's balancer applies a model's weights in.
+pub const MODEL_FORM: &str = "mstar-1";
 
 /// How long a copy in memory is used before the server is asked again.
 pub const FRESH_FOR: Duration = Duration::from_secs(2 * 60);
@@ -73,6 +82,42 @@ pub struct LavaRating {
 	/// Rated lava games behind this mu and sigma; the new-player handicap
 	/// shrinks with it.
 	pub games: u32,
+	/// Of those, the ones in the 7 days before the mirror's last check. 0 where
+	/// the mirror does not say, and then the room has no `model` either.
+	pub recent: u32,
+}
+
+/// What else tells who wins a lava game, as weights in log-odds. Fitted on
+/// lavabalance's own 8v8 games (pve-stats), never here.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct LavaModel {
+	/// Per mu, for each of a side's three best.
+	pub w_top: f64,
+	/// Per mu, for everybody else.
+	pub w_rest: f64,
+	/// Per ln(1 + rated lava games in the past 7 days).
+	pub k_act: f64,
+	/// Per point of the OpenSkill the room shows.
+	pub k_os: f64,
+	/// The OpenSkill counted for somebody the room shows none for.
+	pub os_unknown: f64,
+}
+
+impl LavaModel {
+	/// The published model, or `None` for a form this app does not apply or
+	/// weights no fit would give.
+	fn read(published: serde_json::Value) -> Option<Self> {
+		if published.get("form")?.as_str()? != MODEL_FORM {
+			return None;
+		}
+		let model: Self = serde_json::from_value(published).ok()?;
+		let weights = [model.w_top, model.w_rest, model.k_act, model.k_os];
+		(weights.iter().all(|weight| (0.0..=1.0).contains(weight))
+			&& (0.0..=60.0).contains(&model.os_unknown))
+		.then_some(model)
+	}
 }
 
 /// What the room knows about one person in it.
@@ -107,6 +152,8 @@ pub struct LavaRoom {
 	pub checked_at: String,
 	/// Past [`STALE_AFTER`]: shown as old, not balanced with.
 	pub stale: bool,
+	/// What to balance with beyond LOS, where the mirror publishes it.
+	pub model: Option<LavaModel>,
 	/// Everyone in the room the server gave an account id for.
 	pub members: Vec<LavaMember>,
 }
@@ -123,6 +170,11 @@ struct Document {
 	sigma: Vec<f64>,
 	games: Vec<u32>,
 	private: Vec<u64>,
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	games7d: Option<Vec<u32>>,
+	/// Kept as sent: a form this app does not know has a shape of its own.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	model: Option<serde_json::Value>,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -144,6 +196,7 @@ pub struct Ratings {
 	checked_secs: u64,
 	rated: HashMap<u64, LavaRating>,
 	private: HashSet<u64>,
+	model: Option<LavaModel>,
 }
 
 impl Ratings {
@@ -159,6 +212,10 @@ impl Ratings {
 		if document.mu.len() != count
 			|| document.sigma.len() != count
 			|| document.games.len() != count
+			|| document
+				.games7d
+				.as_ref()
+				.is_some_and(|recent| recent.len() != count)
 		{
 			return bad("columns of different lengths");
 		}
@@ -171,6 +228,7 @@ impl Ratings {
 				mu: document.mu[index],
 				sigma: document.sigma[index],
 				games: document.games[index],
+				recent: document.games7d.as_ref().map_or(0, |recent| recent[index]),
 			};
 			let sane = rating.mu.is_finite()
 				&& (-200.0..=300.0).contains(&rating.mu)
@@ -185,11 +243,17 @@ impl Ratings {
 		if private.iter().any(|id| rated.contains_key(id)) {
 			return bad("a player both rated and private");
 		}
+		// The weights count recent games, so without the column they say nothing.
+		let model = document
+			.games7d
+			.and(document.model)
+			.and_then(LavaModel::read);
 		Ok(Self {
 			checked_at: document.checked_at,
 			checked_secs,
 			rated,
 			private,
+			model,
 		})
 	}
 
@@ -219,6 +283,7 @@ impl Ratings {
 		LavaRoom {
 			checked_at: self.checked_at.clone(),
 			stale: seconds(now).saturating_sub(self.checked_secs) > STALE_AFTER.as_secs(),
+			model: self.model,
 			members,
 		}
 	}
@@ -310,24 +375,26 @@ impl Service {
 					*at = Instant::now();
 				}
 			}
-			Ok(Fetched::New { etag, document }) => match Ratings::from_document(document.clone()) {
-				Ok(ratings) => {
-					write(
-						&self.cache,
-						&Cached {
-							etag: etag.clone(),
-							document,
-						},
-					);
-					held.ratings = Some((Arc::new(ratings), Instant::now()));
-					held.etag = etag;
-					held.failed_at = None;
+			Ok(Fetched::New { etag, document }) => {
+				match Ratings::from_document(Document::clone(&document)) {
+					Ok(ratings) => {
+						write(
+							&self.cache,
+							&Cached {
+								etag: etag.clone(),
+								document: *document,
+							},
+						);
+						held.ratings = Some((Arc::new(ratings), Instant::now()));
+						held.etag = etag;
+						held.failed_at = None;
+					}
+					Err(error) => {
+						tracing::warn!(%error, "lava ratings: document refused");
+						held.failed_at = Some(Instant::now());
+					}
 				}
-				Err(error) => {
-					tracing::warn!(%error, "lava ratings: document refused");
-					held.failed_at = Some(Instant::now());
-				}
-			},
+			}
 			Err(error) => {
 				tracing::debug!(%error, stale = held.ratings.is_some(), "lava ratings: not refreshed");
 				held.failed_at = Some(Instant::now());
@@ -341,7 +408,7 @@ enum Fetched {
 	Unchanged,
 	New {
 		etag: Option<String>,
-		document: Document,
+		document: Box<Document>,
 	},
 }
 
@@ -508,7 +575,8 @@ mod tests {
 			Some(LavaRating {
 				mu: 31.5,
 				sigma: 4.1,
-				games: 300
+				games: 300,
+				recent: 0,
 			})
 		);
 		assert_eq!(room.members[2].rating, None);
@@ -535,6 +603,84 @@ mod tests {
 		let mut wild = document("2026-12-20T21:00:00Z");
 		wild["sigma"] = serde_json::json!([4.1, 50.0]);
 		assert!(ratings(wild).is_err());
+	}
+
+	/// The document with what the balancer model needs beside the ratings.
+	fn modelled() -> serde_json::Value {
+		let mut document = document("2026-12-20T21:00:00Z");
+		document["games7d"] = serde_json::json!([21, 0]);
+		document["model"] = serde_json::json!({
+			"form": "mstar-1",
+			"wTop": 0.041, "wRest": 0.023, "kAct": 0.1, "kOs": 0.0125, "osUnknown": 18.3,
+		});
+		document
+	}
+
+	fn room_of(value: serde_json::Value) -> LavaRoom {
+		ratings(value)
+			.unwrap()
+			.room([("Rook", Some(10))], at("2026-12-20T21:30:00Z"))
+	}
+
+	#[test]
+	fn a_room_carries_the_model_and_how_much_its_people_played_lately() {
+		let room = room_of(modelled());
+		assert_eq!(room.members[0].rating.unwrap().recent, 21);
+		assert_eq!(
+			room.model,
+			Some(LavaModel {
+				w_top: 0.041,
+				w_rest: 0.023,
+				k_act: 0.1,
+				k_os: 0.0125,
+				os_unknown: 18.3,
+			})
+		);
+	}
+
+	#[test]
+	fn ratings_still_read_where_the_model_cannot_be_used() {
+		let mut unknown_form = modelled();
+		unknown_form["model"] = serde_json::json!({ "form": "mstar-2", "matrix": [[1]] });
+		let mut wild = modelled();
+		wild["model"]["wTop"] = 40.into();
+		let mut incomplete = modelled();
+		incomplete["model"].as_object_mut().unwrap().remove("kOs");
+		let mut no_activity = modelled();
+		no_activity.as_object_mut().unwrap().remove("games7d");
+		for document in [
+			document("2026-12-20T21:00:00Z"),
+			unknown_form,
+			wild,
+			incomplete,
+			no_activity,
+		] {
+			let room = room_of(document);
+			assert_eq!(room.model, None);
+			assert_eq!(room.members[0].rating.unwrap().mu, 31.5);
+		}
+	}
+
+	#[test]
+	fn an_activity_column_that_does_not_line_up_is_refused() {
+		let mut ragged = modelled();
+		ragged["games7d"] = serde_json::json!([21]);
+		assert!(ratings(ragged).is_err());
+	}
+
+	#[test]
+	fn the_model_survives_the_disk_copy() {
+		let dir = tempfile::tempdir().unwrap();
+		let path = dir.path().join(CACHE_FILE);
+		let cached = Cached {
+			etag: None,
+			document: serde_json::from_value(modelled()).unwrap(),
+		};
+		write(&path, &cached);
+		let ratings = Ratings::from_document(read(&path).unwrap().document).unwrap();
+		let room = ratings.room([("Rook", Some(10))], at("2026-12-20T21:30:00Z"));
+		assert!(room.model.is_some());
+		assert_eq!(room.members[0].rating.unwrap().recent, 21);
 	}
 
 	#[tokio::test]

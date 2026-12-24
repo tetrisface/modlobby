@@ -1121,7 +1121,7 @@ export function Room() {
 					</header>
 
 					<PveScore />
-					<LavaPanel lava={lava()} />
+					<LavaPanel lava={lava()} skillOf={skillOf} />
 					{/* Votes and the host bar are SPADS: there is nothing behind them
               in a room that answers to nobody. */}
 					<Show when={room.caps.spads}>
