@@ -357,6 +357,7 @@ export const SCORE: Score = {
 	evidenceGames: 4200,
 	confidence: { level: 'high', plusMinusPoints: 1.8, reasons: [] },
 	bestEffort: false,
+	tweaksPending: false,
 	dataUntil: null,
 	dataSince: null,
 	aiType: 'Raptors',

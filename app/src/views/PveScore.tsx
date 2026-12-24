@@ -21,6 +21,7 @@ import {
 	CHALLENGE_HELP,
 	NOTHING_YET,
 	TOP,
+	TWEAKS_PENDING_HELP,
 	WIN_HELP,
 	declinedText,
 	headline,
@@ -65,6 +66,13 @@ export const AT_MOST_EVERY = 1000
  * figures are worth taking down.
  */
 export const DOTS_AFTER = 1000
+/**
+ * How long to wait before asking again about figures that leave the room's
+ * tweaks out, one wait per ask. The service reads tweaks it has not met in
+ * 8 to 122 seconds, half of them within 14 (103 bundles, 2026-12-24). Few and
+ * far apart, because everyone in the room asks and all share its allowance.
+ */
+export const TWEAKS_AGAIN = [15_000, 30_000, 60_000]
 
 /** The battle status of every member seated as a player, spectators left out. */
 function seatedStatuses(room: RoomModel) {
@@ -313,6 +321,11 @@ export function PveScore() {
 	const [failure, setFailure] = createSignal<string | null>(null)
 	/** Whether the full panel is open over the room. */
 	const [open, setOpen] = createSignal(false)
+	/** How often figures without the room's tweaks were asked about again. */
+	let tweakAsks = 0
+	/** It is time to ask about them once more. */
+	let tweaksDue = false
+	let tweakTimer: ReturnType<typeof setTimeout> | undefined
 
 	/**
 	 * The answer as it reads for the room right now: the answer itself while
@@ -345,6 +358,7 @@ export function PveScore() {
 		enabled() &&
 		(current() === null ||
 			failure() !== null ||
+			tweaksDue ||
 			(open() && !samePeople(askedPresent() ?? [], present(room))))
 
 	/**
@@ -360,6 +374,10 @@ export function PveScore() {
 		async () => {
 			const asked = room.my()?.id
 			const askedFor = setup(room)
+			// Figures are on screen and only the tweaks are missing from them.
+			const forTweaks = tweaksDue && current() !== null
+			forgetTweaks()
+			if (askedFor !== askedSetup()) tweakAsks = 0
 			const askedWho = present(room)
 			const due = setTimeout(() => setOverdue(true), DOTS_AFTER)
 			try {
@@ -370,9 +388,15 @@ export function PveScore() {
 				setAskedSetup(askedFor)
 				setAskedPresent(askedWho)
 				setFailure(null)
+				if (answer?.tweaksPending) askForTweaksLater()
 			} catch (err) {
 				console.warn('pve stats:', err)
 				if (room.my()?.id !== asked) return
+				// Figures without the tweaks beat no figures at all.
+				if (forTweaks) {
+					askForTweaksLater()
+					return
+				}
 				setFailure(describeError(err))
 			} finally {
 				clearTimeout(due)
@@ -387,6 +411,21 @@ export function PveScore() {
 		needed,
 	)
 
+	/** Nothing is asked about the tweaks unless `askForTweaksLater` says so again. */
+	function forgetTweaks() {
+		clearTimeout(tweakTimer)
+		tweaksDue = false
+	}
+	function askForTweaksLater() {
+		const wait = TWEAKS_AGAIN[tweakAsks]
+		if (wait === undefined) return
+		tweakAsks += 1
+		tweakTimer = setTimeout(() => {
+			tweaksDue = true
+			asks.ask()
+		}, wait)
+	}
+
 	/** Asked as soon as a room is in view, then as it changes; `asks` paces it. */
 	// A memo, so a change that leaves the string as it was — someone toggling
 	// ready, say — does not count as the room changing.
@@ -397,6 +436,7 @@ export function PveScore() {
 	createEffect(
 		on(watched, (now, before) => {
 			if (now === undefined) {
+				forgetTweaks()
 				asks.forget()
 				return
 			}
@@ -405,6 +445,8 @@ export function PveScore() {
 			// whatever changed in the last one is not its history. Before asking
 			// whether it is PvE, since a room's AIs arrive after the room.
 			if (!sameRoom) {
+				forgetTweaks()
+				tweakAsks = 0
 				setScore(undefined)
 				setFailure(null)
 				asks.forget()
@@ -424,7 +466,10 @@ export function PveScore() {
 			{ defer: true },
 		),
 	)
-	onCleanup(() => asks.stop())
+	onCleanup(() => {
+		forgetTweaks()
+		asks.stop()
+	})
 
 	/**
 	 * A figure as seated, then with every seat taken, the way the battle list
@@ -586,6 +631,12 @@ export function PveScore() {
 					<Show when={!waiting() && uncertain()}>
 						<span class='chip warn' title={uncertain()}>
 							uncertain projection
+						</span>
+					</Show>
+
+					<Show when={!waiting() && shown()?.tweaksPending}>
+						<span class='chip warn' title={TWEAKS_PENDING_HELP}>
+							tweaks not counted yet
 						</span>
 					</Show>
 

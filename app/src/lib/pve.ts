@@ -357,6 +357,10 @@ export const CHALLENGE_HELP =
 export const WIN_HELP =
 	'Estimated chance the average room that plays this map and setup wins it. The people in this room are not part of that estimate.'
 
+/** Beside figures the service gave before it had read the room's tweaks. */
+export const TWEAKS_PENDING_HELP =
+	"These figures leave this room's tweaks out: the service has not read them yet. That usually takes under a minute, and the lobby asks again by itself."
+
 /** Labels along the challenge axis: every five, and the top. */
 export const TICKS = [0, 5, 10, 15, 20, 25, 30, TOP]
 

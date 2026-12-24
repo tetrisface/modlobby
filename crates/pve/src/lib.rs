@@ -461,6 +461,10 @@ pub struct Score {
 	/// Set when the room uses settings the service has not catalogued, so the
 	/// numbers are best-effort rather than an exact match.
 	pub best_effort: bool,
+	/// The service had not read the room's tweak files when it answered, so
+	/// every figure leaves them out. Asked again some seconds later, it answers
+	/// with figures that count them. `false` from a service that predates it.
+	pub tweaks_pending: bool,
 	/// When the newest game behind these numbers was played, as the service's
 	/// ISO timestamp: how fresh its data is, which the widget shows as "Data".
 	pub data_until: Option<String>,
@@ -904,6 +908,10 @@ pub fn read(body: &serde_json::Value) -> Score {
 		best_effort: degradation
 			.as_ref()
 			.is_some_and(|held| held.reason == "unknown_modoptions"),
+		tweaks_pending: body
+			.get("tweak_content_pending")
+			.and_then(serde_json::Value::as_bool)
+			.unwrap_or(false),
 		data_until: text("source_window", "latest_replay_time"),
 		data_since: text("source_window", "earliest_replay_time"),
 		// Known to whoever asked, not to the answer: `Service` fills it in.
@@ -1071,6 +1079,9 @@ impl Service {
 	/// answer the setup the room last told it about. A setting toggled and
 	/// toggled back is asked again: answering it from memory would leave the
 	/// row showing the toggle.
+	///
+	/// And an answer that leaves the room's tweaks out is never remembered: it
+	/// is the one the service improves on, so the question has to reach it again.
 	pub async fn score_with(&self, ask: &Ask, patience: Patience) -> Result<Score, Error> {
 		let body = serde_json::to_vec(ask).map_err(|err| Error::Request(err.to_string()))?;
 		if body.len() > BODY_LIMIT {
@@ -1099,7 +1110,9 @@ impl Service {
 		score.ai_type = ask.ai_type.to_owned();
 		score.seated = Some(ask.encounter_context.human_team_size);
 		score.handicap = player_handicap(&ask.encounter_context.human_player_income_multipliers);
-		self.memo.lock().expect("pve memo").put(key, score.clone());
+		if !score.tweaks_pending {
+			self.memo.lock().expect("pve memo").put(key, score.clone());
+		}
 		if let Some(game) = &ask.game_id {
 			self.told.lock().expect("pve told").note(game, key);
 		}
@@ -2033,6 +2046,42 @@ mod tests {
 		let mut other = ask();
 		other.encounter_context.human_team_size = 3;
 		service.score(&other).await.unwrap();
+	}
+
+	#[tokio::test]
+	async fn an_answer_without_the_rooms_tweaks_is_asked_for_again() {
+		use wiremock::matchers::method;
+		use wiremock::{Mock, MockServer, ResponseTemplate};
+
+		let server = MockServer::start().await;
+		let answers = |win: f64, pending: Option<bool>| {
+			let mut body =
+				serde_json::json!({"difficulty_estimate": {"player_win_probability": win}});
+			if let Some(pending) = pending {
+				body["tweak_content_pending"] = pending.into();
+			}
+			ResponseTemplate::new(200).set_body_json(body)
+		};
+		Mock::given(method("POST"))
+			.respond_with(answers(0.22, Some(true)))
+			.up_to_n_times(1)
+			.expect(1)
+			.mount(&server)
+			.await;
+		Mock::given(method("POST"))
+			.respond_with(answers(0.28, None))
+			.expect(1)
+			.mount(&server)
+			.await;
+		let service = Service::new(content::http::client("test"), server.uri());
+
+		let first = service.score(&ask()).await.unwrap();
+		assert!(first.tweaks_pending);
+		let second = service.score(&ask()).await.unwrap();
+		assert!(!second.tweaks_pending);
+		assert_eq!(second.win_chance, Some(0.28));
+		// The whole answer is worth remembering, so a third ask stays here.
+		assert_eq!(service.score(&ask()).await.unwrap(), second);
 	}
 
 	/// A service whose every answer is the same score, counting what it hears.
