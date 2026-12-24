@@ -28,6 +28,7 @@ use spring_protocol::{
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, BufReader};
 use tokio::process::Child;
 use tokio::sync::{mpsc, oneshot};
+use tokio::task::JoinHandle;
 
 use crate::games::{Addr, GameIs};
 use crate::idle;
@@ -1750,6 +1751,9 @@ struct Runtime {
 	/// The boundary a modded game runs inside; a refusal where this
 	/// platform has none.
 	confinement: Arc<dyn sandbox::Confinement>,
+	/// The test of the sandbox last started ahead of a game, and what it was
+	/// for where the sandbox failed it.
+	proving: Option<JoinHandle<Option<(String, LaunchHow)>>>,
 	/// What a launch writes ahead of the engine; pushed by the app.
 	launch_files: launch::LaunchFiles,
 	/// Whose code runs, as settings say; pushed by the app.
@@ -2380,6 +2384,7 @@ impl Runtime {
 			data_dir: None,
 			confined_to,
 			confinement,
+			proving: None,
 			launch_files: launch::LaunchFiles::default(),
 			trust: Trust::default(),
 			allowed_once: BTreeMap::new(),
@@ -2477,6 +2482,7 @@ impl Runtime {
 		};
 		let mods = crate::mods::layout(&dirs.write);
 		self.make_way_for_game();
+		let mode = self.launch_mode(how, &mods, set).await;
 		let launched = launch::spawn(
 			&dirs,
 			engine_version,
@@ -2485,7 +2491,7 @@ impl Runtime {
 			&self.edge_on(),
 			self.menu_archive.clone(),
 			&self.launch_files,
-			self.launch_mode(how, &mods, set),
+			mode,
 		)
 		.await;
 		let launched = match launched {
@@ -2648,6 +2654,8 @@ impl Runtime {
 					.into(),
 			));
 		}
+		// A replay keeps no settings: it has no set to keep them under.
+		let mode = self.launch_mode(how, &mods, None).await;
 		let launched = launch::spawn(
 			&dirs,
 			&version,
@@ -2656,11 +2664,7 @@ impl Runtime {
 			&self.edge_on(),
 			self.menu_archive.clone(),
 			&self.launch_files,
-			self.launch_mode(
-				how, &mods,
-				// A replay keeps no settings: it has no set to keep them under.
-				None,
-			),
+			mode,
 		)
 		.await
 		.map_err(ClientError::Engine)?;
@@ -3314,6 +3318,7 @@ impl Runtime {
 		// an archive it cannot find. One that asks is a game that must not.
 		self.content_ready = available.complete() && mutators_here && all_trusted;
 		self.set_synced(self.content_ready).await;
+		self.prove_sandbox();
 
 		// Joining a room you have no map for is a request for the map: there is
 		// nothing else to do in it. Only what pr-downloader can fetch, only
@@ -3595,7 +3600,11 @@ impl Runtime {
 					self.refresh_content().await;
 					self.greet_mutator_host().await;
 				}
-				Next::EngineExited(code) => self.engine_exited(code).await,
+				Next::EngineExited(code) => {
+					self.engine_exited(code).await;
+					// A room entered or changed during the game had no test.
+					self.prove_sandbox();
+				}
 			}
 			self.flush();
 		}
@@ -4846,6 +4855,7 @@ impl Runtime {
 		let mods = crate::mods::layout(&dirs.write);
 		let tried = how.clone();
 		self.make_way_for_game();
+		let mode = self.launch_mode(how, &mods, set).await;
 		let launched = launch::spawn(
 			&dirs,
 			&engine_version,
@@ -4854,7 +4864,7 @@ impl Runtime {
 			&self.edge_on(),
 			self.menu_archive.clone(),
 			&self.launch_files,
-			self.launch_mode(how, &mods, set),
+			mode,
 		)
 		.await;
 		let launched = match launched {
@@ -4893,22 +4903,20 @@ impl Runtime {
 	/// How to start the engine: confined with `network` for a game that loads
 	/// mods, open otherwise. The probe's verdict and the grants record live in
 	/// the state directory, or the temp directory when there is none.
-	fn launch_mode<'a>(
-		&'a self,
+	fn mode_in<'a>(
+		confinement: &Arc<dyn sandbox::Confinement>,
+		state_dir: Option<PathBuf>,
 		how: LaunchHow,
 		mods: &'a crate::mods::ModsLayout,
 		set: Option<crate::modsettings::ModSet>,
 	) -> launch::Mode<'a> {
-		let state = self
-			.state_dir
-			.clone()
-			.unwrap_or_else(|| std::env::temp_dir().join("modlobby"));
+		let state = state_dir.unwrap_or_else(|| std::env::temp_dir().join("modlobby"));
 		let network = match how {
 			LaunchHow::Open => return launch::Mode::Open,
 			LaunchHow::Trusted(builds) => return launch::Mode::Trusted { mods, builds },
 			LaunchHow::Home(network) => {
 				return launch::Mode::Home(launch::Home {
-					confinement: Arc::clone(&self.confinement),
+					confinement: Arc::clone(confinement),
 					mods,
 					network,
 					self_exe: sandbox::probe_exe(),
@@ -4920,7 +4928,7 @@ impl Runtime {
 			LaunchHow::Confined(network) => network,
 		};
 		launch::Mode::Confined {
-			confinement: Arc::clone(&self.confinement),
+			confinement: Arc::clone(confinement),
 			mods,
 			network,
 			self_exe: sandbox::probe_exe(),
@@ -4928,6 +4936,89 @@ impl Runtime {
 			grants_file: state.join("sandbox-grants.json"),
 			set,
 		}
+	}
+
+	/// [`Self::mode_in`] for a launch about to start. One in the sandbox waits
+	/// for a test of it under way: both make the same directories afresh.
+	async fn launch_mode<'a>(
+		&mut self,
+		how: LaunchHow,
+		mods: &'a crate::mods::ModsLayout,
+		set: Option<crate::modsettings::ModSet>,
+	) -> launch::Mode<'a> {
+		if how != LaunchHow::Open
+			&& let Some(proving) = self.proving.take()
+		{
+			let _ = proving.await;
+		}
+		Self::mode_in(&self.confinement, self.state_dir.clone(), how, mods, set)
+	}
+
+	/// Tests the sandbox the room's game will run in, ahead of the launch that
+	/// would otherwise wait seconds for it. A verdict is for what the game may
+	/// touch, whichever mods it loads, so a host changing them costs one test.
+	fn prove_sandbox(&mut self) {
+		let game_on = self.engine.is_some();
+		if game_on || !self.content_ready || self.confinement.unavailable().is_some() {
+			return;
+		}
+		let Some((dirs, server)) = self.data_dirs().zip(self.room()) else {
+			return;
+		};
+		let Some(state) = self.link(&server).map(|conn| &conn.session.state) else {
+			return;
+		};
+		let Some(my) = state.my_battle.as_ref() else {
+			return;
+		};
+		let Some(room) = state.battles.get(&my.id) else {
+			return;
+		};
+		let standings: Vec<Standing> = my
+			.mutators()
+			.iter()
+			.map(|mutator| self.standing_of(&server, my.id, mutator))
+			.collect();
+		let engine = room.engine_version.clone();
+		let game_name = room.game_name.clone();
+		let addr = crate::games::addr_of(&room.ip);
+		let bar_check = Arc::clone(&self.bar_check);
+		let trust = self.trust.clone();
+		let confinement = Arc::clone(&self.confinement);
+		let state_dir = self.state_dir.clone();
+		let before = self.proving.take();
+		self.proving = Some(tokio::spawn(async move {
+			// One at a time, in the order the room changed.
+			let failed = match before {
+				Some(before) => before.await.ok().flatten(),
+				None => None,
+			};
+			let game = crate::games::game_is(&bar_check, &game_name, &dirs).await;
+			let how = how_to_launch(
+				&standings,
+				!standings.is_empty(),
+				Vec::new(),
+				&game,
+				outside(&trust, &game),
+				trust.sandbox_bar,
+				addr,
+			);
+			let this = (engine, how);
+			let open = matches!(this.1, LaunchHow::Open | LaunchHow::Trusted(_));
+			// Where it failed, the launch tries again and tells the player.
+			if open || failed.as_ref() == Some(&this) {
+				return failed;
+			}
+			let mods = crate::mods::layout(&dirs.write);
+			let mode = Self::mode_in(&confinement, state_dir, this.1.clone(), &mods, None);
+			match launch::prove(&dirs, &this.0, mode).await {
+				Ok(()) => None,
+				Err(err) => {
+					tracing::warn!(%err, "the sandbox failed its test ahead of a game");
+					Some(this)
+				}
+			}
+		}));
 	}
 
 	/// Every set of mods with a game's settings captured, with its changes.
@@ -5036,10 +5127,7 @@ impl Runtime {
 		let Some(dirs) = self.data_dirs() else {
 			return;
 		};
-		let roots: Vec<PathBuf> = std::iter::once(&dirs.write)
-			.chain(&dirs.read)
-			.map(|dir| dir.join("engine"))
-			.collect();
+		let roots = orphan::engine_roots(&dirs);
 		let Some(pid) = orphan::orphaned_engine(&orphan::processes(), &roots) else {
 			return;
 		};
@@ -7889,6 +7977,40 @@ mod tests {
 		)
 	}
 
+	/// A sandboxed launch remakes the directories the test of the sandbox is
+	/// using, so it waits for that test to end; an open one uses none of them.
+	#[tokio::test]
+	async fn only_a_sandboxed_launch_waits_for_the_test_under_way() {
+		use std::sync::atomic::{AtomicBool, Ordering};
+		let mut runtime = in_game();
+		let mods = crate::mods::layout(&scratch().write);
+		let (end, ended) = oneshot::channel::<()>();
+		runtime.proving = Some(tokio::spawn(async move {
+			let _ = ended.await;
+			None
+		}));
+
+		tokio::time::timeout(
+			Duration::from_secs(5),
+			runtime.launch_mode(LaunchHow::Open, &mods, None),
+		)
+		.await
+		.expect("an open launch goes ahead");
+
+		let over = Arc::new(AtomicBool::new(false));
+		tokio::spawn({
+			let over = Arc::clone(&over);
+			async move {
+				tokio::time::sleep(Duration::from_millis(50)).await;
+				over.store(true, Ordering::SeqCst);
+				let _ = end.send(());
+			}
+		});
+		let how = LaunchHow::Confined(sandbox::Network::Outbound);
+		runtime.launch_mode(how, &mods, None).await;
+		assert!(over.load(Ordering::SeqCst), "launched during the test");
+	}
+
 	/// A skirmish to start, which finds no engine on this machine.
 	fn skirmish() -> recoil::script::Skirmish {
 		recoil::script::Skirmish::free_for_all(
@@ -8404,6 +8526,174 @@ mod tests {
 		}
 		assert!(!greeting_within(&mut lines, 300).await);
 		client.shutdown().await;
+	}
+
+	/// Room 6, as room 5 but on the local network: another sandbox.
+	const LAN_ROOM: &[u8] =
+		b"ADDUSER lan DE 2 SPADS\nBATTLEOPENED 6 0 0 lan 192.168.1.5 8452 16 0 0 h R\tv\tm\tt\tg\n";
+
+	/// All that rooms 5 and 6 need, and the mod of [`mod_tags`] built.
+	fn content_of_the_rooms(dir: &std::path::Path) -> DataDirs {
+		let data = dir.join("data");
+		let builds = crate::mods::layout(&data).builds;
+		for (path, text) in [
+			(data.join("engine/v").join(recoil::ENGINE_BINARY), ""),
+			(data.join("maps/m.sd7"), ""),
+			(data.join("games/g.sdd/modinfo.lua"), "name = 'g'\n"),
+			(
+				builds.join("games/github-dev-sphere-9108a17078f7.sdd/modinfo.lua"),
+				"name = 'Sphere'\n",
+			),
+		] {
+			std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+			std::fs::write(path, text).unwrap();
+		}
+		DataDirs::only(data)
+	}
+
+	async fn enter(
+		client: &Client,
+		lines: &mut Lines,
+		write: &mut tokio::io::WriteHalf<DuplexStream>,
+		room: u32,
+	) {
+		let joining = tokio::spawn({
+			let client = client.clone();
+			async move { client.join_battle("a".into(), room, None).await }
+		});
+		line_starting_with(lines, &format!("JOINBATTLE {room}")).await;
+		write
+			.write_all(format!("JOINBATTLE {room} h\nJOINEDBATTLE {room} me\n").as_bytes())
+			.await
+			.unwrap();
+		joining.await.unwrap().unwrap();
+	}
+
+	type Tests = Arc<std::sync::Mutex<Vec<sandbox::Network>>>;
+
+	/// A client on server "a", which lists rooms 5 and 6, in neither yet,
+	/// with a sandbox that holds or does not and the tests made of it.
+	async fn in_the_rooms(
+		dir: &std::path::Path,
+		dirs: DataDirs,
+		holds: bool,
+	) -> (Client, Tests, Lines, tokio::io::WriteHalf<DuplexStream>) {
+		// On Linux the test runs a helper shipped beside modlobby, and nothing
+		// ships beside a test binary. It is copied but never run here.
+		let helper = sandbox::probe_exe();
+		if !helper.exists() {
+			std::fs::write(&helper, "").unwrap();
+		}
+		let tests = Tests::default();
+		let (connector, mut servers) = in_memory_hosts(&["a"]);
+		let client = Client::spawn_with(
+			ThrottlePolicy::default(),
+			Hardware::stub(),
+			connector,
+			Arc::new(latency::Unmeasured),
+			Some(dir.join("state")),
+			Some(dirs),
+			Arc::new(crate::launch::confined::Tested {
+				holds,
+				tests: Arc::clone(&tests),
+			}),
+		);
+		client
+			.set_track_check(Arc::new(|_, _| {
+				Box::pin(async { content::git::Reach::OnBranch("main".into()) })
+			}))
+			.await
+			.unwrap();
+		client.set_mod_trust(trust_sphere(true)).await.unwrap();
+		let a = log_in(&client, "a");
+		let rooms = [ROOM, LAN_ROOM].concat();
+		let (lines, write) = accept_login_with(servers.remove("a").unwrap(), &rooms).await;
+		a.await.unwrap().unwrap();
+		(client, tests, lines, write)
+	}
+
+	/// The tests made of the sandbox, once there are `count`.
+	async fn tested(tests: &Tests, count: usize) -> Vec<sandbox::Network> {
+		let seen = || tests.lock().unwrap().clone();
+		let all = tokio::time::timeout(Duration::from_secs(10), async {
+			while seen().len() < count {
+				tokio::time::sleep(Duration::from_millis(20)).await;
+			}
+		});
+		assert!(all.await.is_ok(), "{count} expected: {:?}", seen());
+		seen()
+	}
+
+	/// While a game runs nothing is tested, so its end is when a room entered
+	/// or changed meanwhile gets its test. The verdict taken away here stands
+	/// for one the running game kept from being made.
+	#[tokio::test]
+	async fn a_game_ending_tests_the_sandbox_of_its_room() {
+		let dir = tempfile::tempdir().unwrap();
+		let dirs = content_of_the_rooms(dir.path());
+		// The test binary stands in for the engine: it does not know the
+		// engine's options, so it ends at once.
+		crate::launch::confined::stand_in(
+			std::env::current_exe().unwrap(),
+			&dirs.write.join("engine/v").join(recoil::ENGINE_BINARY),
+		);
+		let (client, tests, mut lines, mut write) =
+			in_the_rooms(dir.path(), dirs.clone(), true).await;
+		enter(&client, &mut lines, &mut write, 5).await;
+		tested(&tests, 1).await;
+		let verdict = dir.path().join("state/sandbox-probe.json");
+		tokio::time::timeout(Duration::from_secs(5), async {
+			while !verdict.exists() {
+				tokio::time::sleep(Duration::from_millis(20)).await;
+			}
+		})
+		.await
+		.expect("the verdict is kept");
+		std::fs::remove_file(&verdict).unwrap();
+
+		client
+			.launch_hosted(dirs, "v".into(), "[game]\n{\n}\n".into())
+			.await
+			.unwrap();
+		tested(&tests, 2).await;
+		client.shutdown().await;
+	}
+
+	/// Entering a room tests the sandbox its game will run in, with nobody
+	/// asking for a launch. What is tested does not depend on which mods the
+	/// room loads, so a host changing them starts no other test -- nor another
+	/// try where the sandbox failed. A room on the local network takes another
+	/// sandbox, and its test comes last here: tests run one at a time, so any
+	/// the mods had started would be before it.
+	#[tokio::test]
+	async fn entering_a_room_tests_its_sandbox_once_however_its_mods_change() {
+		for holds in [true, false] {
+			let dir = tempfile::tempdir().unwrap();
+			let dirs = content_of_the_rooms(dir.path());
+			let (client, tests, mut lines, mut write) = in_the_rooms(dir.path(), dirs, holds).await;
+			let ui = Collector::default();
+			client.subscribe(ui.clone()).await.unwrap();
+
+			enter(&client, &mut lines, &mut write, 5).await;
+			assert_eq!(tested(&tests, 1).await, [sandbox::Network::Outbound]);
+
+			write.write_all(&mod_tags(Some(SPHERE_SHA))).await.unwrap();
+			standings_shown(&ui, |s| {
+				s[0] == lobby_ui::StandingView::Trusted { sandboxed: true }
+			})
+			.await;
+
+			client.leave_battle().await.unwrap();
+			line_starting_with(&mut lines, "LEAVEBATTLE").await;
+			write.write_all(b"LEFTBATTLE 5 me\n").await.unwrap();
+			enter(&client, &mut lines, &mut write, 6).await;
+			assert_eq!(
+				tested(&tests, 2).await,
+				[sandbox::Network::Outbound, sandbox::Network::Private],
+				"holds: {holds}"
+			);
+			client.shutdown().await;
+		}
 	}
 
 	/// A launch no sandbox can hold is refused with the platform's reason and

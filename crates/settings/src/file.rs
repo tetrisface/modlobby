@@ -52,8 +52,9 @@ pub struct Store {
 #[derive(Debug)]
 struct Held {
 	current: Settings,
-	/// Hash of what we wrote last, so the watcher can tell our writes from the user's.
-	last_written: Option<u64>,
+	/// Hash of the file as last read or written here, so the watcher can tell
+	/// the user's edit from our own write and from a touch that changed nothing.
+	last_seen: Option<u64>,
 }
 
 impl Store {
@@ -89,11 +90,12 @@ impl Store {
 			}
 			Err(unreadable) => return Err(unreadable),
 		};
+		let last_seen = std::fs::read_to_string(&path).ok().map(|text| hash(&text));
 		Ok(Self {
 			dir,
 			held: Arc::new(Mutex::new(Held {
 				current: settings,
-				last_written: None,
+				last_seen,
 			})),
 			recovered,
 		})
@@ -156,12 +158,13 @@ impl Store {
 		// A backup of the last user-visible version before we touch it.
 		let _ = std::fs::copy(&path, self.dir.join(format!("{FILE_NAME}.bak")));
 		write_atomic(&path, &edited)?;
-		held.last_written = Some(hash(&edited));
+		held.last_seen = Some(hash(&edited));
 		held.current = after.clone();
 		Ok(after)
 	}
 
-	/// Re-reads the file after an external change. `Ok(None)` means it was our own write.
+	/// Re-reads the file after an external change. `Ok(None)` means it holds
+	/// what was last read or written here.
 	pub(crate) fn reload(&self) -> Result<Option<Settings>, Error> {
 		let path = self.path();
 		let mut held = self.held.lock().expect("settings lock");
@@ -169,9 +172,11 @@ impl Store {
 			path: path.clone(),
 			source,
 		})?;
-		if held.last_written == Some(hash(&text)) {
+		let seen = Some(hash(&text));
+		if held.last_seen == seen {
 			return Ok(None);
 		}
+		held.last_seen = seen;
 		let settings = parse(&path, &text)?;
 		held.current = settings.clone();
 		Ok(Some(settings))
@@ -839,6 +844,20 @@ mod tests {
 		assert_eq!(load(&store.path()).unwrap().chat.max_lines, 7);
 		assert_eq!(store.get().chat.max_lines, 7);
 		assert_eq!(store.get().servers[0].username, "alice");
+	}
+
+	/// The watcher hears more than edits: a permission change on the folder
+	/// reaches every file in it.
+	#[test]
+	fn a_file_with_nothing_new_in_it_is_no_change() {
+		let dir = tempfile::tempdir().unwrap();
+		drop(Store::open(dir.path()).unwrap());
+		let store = Store::open(dir.path()).unwrap();
+		assert!(store.reload().unwrap().is_none(), "as it was opened");
+
+		std::fs::write(store.path(), "{ \"chat\": { \"maxLines\": 7 } }").unwrap();
+		assert!(store.reload().unwrap().is_some(), "an edit");
+		assert!(store.reload().unwrap().is_none(), "the edit, already read");
 	}
 
 	#[test]

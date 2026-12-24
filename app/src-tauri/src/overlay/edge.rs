@@ -85,15 +85,13 @@ fn give_colour_back() {
 	}
 }
 
-/// The shape a game launched for the edge line opens in: borderless, at its
-/// display's corner, one column narrower. Nothing else is stretched, so a
-/// window the player sized or placed is never touched.
+/// The shape a game launched for the edge line opens in: borderless, its
+/// display's height and one column narrower. Where on the display does not
+/// matter: a window that size belongs in the corner, and one opened with the
+/// edge line off may sit a pixel beside it. No other size is touched, so a
+/// window the player sized never is.
 fn waiting(window: Rect, display: Rect, thin_frame: bool) -> bool {
-	!thin_frame
-		&& window.left == display.left
-		&& window.top == display.top
-		&& window.width + 1 == display.width
-		&& window.height == display.height
+	!thin_frame && window.width + 1 == display.width && window.height == display.height
 }
 
 #[cfg(test)]
@@ -125,10 +123,13 @@ mod tests {
 			..FOUR_K
 		};
 		assert!(!waiting(sized, FOUR_K, false), "a window they sized");
-		let placed = Rect {
+		let a_pixel_off = Rect {
 			left: 2561,
 			..launched
 		};
-		assert!(!waiting(placed, FOUR_K, false), "a window they placed");
+		assert!(
+			waiting(a_pixel_off, FOUR_K, false),
+			"the edge line switched on during a game that opened off the corner"
+		);
 	}
 }

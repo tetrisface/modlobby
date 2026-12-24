@@ -59,6 +59,19 @@ pub fn orphaned_engine(processes: &[Process], roots: &[PathBuf]) -> Option<u32> 
 		.map(|engine| engine.pid)
 }
 
+/// Where the engines of `dirs` are.
+pub fn engine_roots(dirs: &content::DataDirs) -> Vec<PathBuf> {
+	dirs.all().map(|dir| dir.join("engine")).collect()
+}
+
+/// Whether an engine under one of `roots` runs, whoever started it.
+pub fn engine_runs(processes: &[Process], roots: &[PathBuf]) -> bool {
+	processes
+		.iter()
+		.filter_map(|process| process.exe.as_deref())
+		.any(|exe| is_engine(exe, roots))
+}
+
 fn is_engine(exe: &Path, roots: &[PathBuf]) -> bool {
 	exe.file_name()
 		.is_some_and(|name| name == recoil::ENGINE_BINARY)

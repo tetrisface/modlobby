@@ -550,23 +550,15 @@ pub async fn spawn(
 		target
 	};
 
-	// The engine reads views of the data roots -- links to their content and
-	// nothing else -- never the roots themselves.
-	let roots = dirs
-		.all()
-		.map(Path::to_path_buf)
-		.chain(std::iter::once(mods.builds.clone()));
-	let views =
-		crate::mods::views(mods, roots).map_err(|err| failed("making the content views", err))?;
+	let policy = confined_policy(dirs, &engine, mods, network, grants_file)?;
 	let launch = recoil::Launch {
 		engine,
 		data_dir: mods.write.clone(),
-		read_dirs: views.iter().map(|view| view.dir.clone()).collect(),
+		read_dirs: policy.roots.iter().map(|root| root.dir.clone()).collect(),
 		target,
 		config: Some(config),
 		menu,
 	};
-	let policy = crate::mods::policy(&launch.engine, &views, mods, network, grants_file);
 	let prepared = std::time::Instant::now();
 	sandbox::probe::ensure(
 		&confinement,
@@ -628,10 +620,7 @@ async fn spawn_home(
 	write_for_launch(&dirs.write, &files.confined);
 	// The data directory is this game's own write directory too.
 	write_for_launch(&dirs.write, &files.mods);
-	for made in HOME_DIRS {
-		std::fs::create_dir_all(dirs.write.join(made))
-			.map_err(|err| failed("preparing the data directory", err))?;
-	}
+	make_home_dirs(&dirs.write)?;
 	std::fs::write(
 		dirs.write.join(crate::mods::CONFINED_MARK),
 		"This game runs inside modlobby's sandbox.\n",
@@ -665,26 +654,15 @@ async fn spawn_home(
 		_ => target,
 	};
 
-	let views = crate::mods::views(home.mods, dirs.read.iter().cloned())
-		.map_err(|err| failed("making the content views", err))?;
+	let policy = home_policy(dirs, &engine, &home)?;
 	let launch = recoil::Launch {
 		engine,
 		data_dir: dirs.write.clone(),
-		read_dirs: views.iter().map(|view| view.dir.clone()).collect(),
+		read_dirs: policy.roots.iter().map(|root| root.dir.clone()).collect(),
 		target,
 		config: Some(copy.clone()),
 		menu,
 	};
-	let mut policy = crate::mods::policy(
-		&launch.engine,
-		&views,
-		home.mods,
-		home.network,
-		home.grants_file,
-	);
-	policy.write = dirs.write.clone();
-	policy.read_only = vec![dirs.write.join("engine")];
-	policy.profile = sandbox::Profile::Bar;
 	let prepared = std::time::Instant::now();
 	sandbox::probe::ensure(
 		&home.confinement,
@@ -715,6 +693,109 @@ async fn spawn_home(
 			before: home.before,
 		}),
 	})
+}
+
+/// Tests the sandbox a launch in `mode` would run in, unless its verdict is
+/// known, so that the launch finds it and starts at once. It makes the views
+/// afresh as the launch does, so it does nothing while an engine runs that
+/// may be reading through them; the launch then tests for itself.
+pub async fn prove(dirs: &DataDirs, engine_version: &str, mode: Mode<'_>) -> Result<(), String> {
+	let roots = crate::orphan::engine_roots(dirs);
+	let running = tokio::task::spawn_blocking(move || {
+		crate::orphan::engine_runs(&crate::orphan::processes(), &roots)
+	});
+	if running
+		.await
+		.map_err(|err| format!("looking for a running engine: {err}"))?
+	{
+		return Ok(());
+	}
+	let engine = find_engine(dirs, engine_version, "")?;
+	let (confinement, policy, self_exe, probe_cache) = match mode {
+		Mode::Open | Mode::Trusted { .. } => return Ok(()),
+		Mode::Confined {
+			confinement,
+			mods,
+			network,
+			self_exe,
+			probe_cache,
+			grants_file,
+			set: _,
+		} => {
+			let policy = confined_policy(dirs, &engine, mods, network, grants_file)?;
+			(confinement, policy, self_exe, probe_cache)
+		}
+		Mode::Home(home) => {
+			make_home_dirs(&dirs.write)?;
+			let policy = home_policy(dirs, &engine, &home)?;
+			(home.confinement, policy, home.self_exe, home.probe_cache)
+		}
+	};
+	sandbox::probe::ensure(
+		&confinement,
+		&policy,
+		&self_exe,
+		&probe_cache,
+		&os_build(),
+		env!("CARGO_PKG_VERSION"),
+	)
+	.await
+}
+
+/// The sandbox of a game with mods, its views made. The engine reads views of
+/// the data roots -- links to their content and nothing else -- never the
+/// roots themselves.
+fn confined_policy(
+	dirs: &DataDirs,
+	engine: &recoil::EngineLayout,
+	mods: &ModsLayout,
+	network: sandbox::Network,
+	grants_file: PathBuf,
+) -> Result<sandbox::Policy, String> {
+	let roots = dirs
+		.all()
+		.map(Path::to_path_buf)
+		.chain(std::iter::once(mods.builds.clone()));
+	let views = crate::mods::views(mods, roots)
+		.map_err(|err| format!("making the content views: {err}"))?;
+	Ok(crate::mods::policy(
+		engine,
+		&views,
+		mods,
+		network,
+		grants_file,
+	))
+}
+
+/// The sandbox BAR runs in by the player's choice, its views made.
+fn home_policy(
+	dirs: &DataDirs,
+	engine: &recoil::EngineLayout,
+	home: &Home<'_>,
+) -> Result<sandbox::Policy, String> {
+	let views = crate::mods::views(home.mods, dirs.read.iter().cloned())
+		.map_err(|err| format!("making the content views: {err}"))?;
+	Ok(sandbox::Policy {
+		write: dirs.write.clone(),
+		read_only: vec![dirs.write.join("engine")],
+		profile: sandbox::Profile::Bar,
+		..crate::mods::policy(
+			engine,
+			&views,
+			home.mods,
+			home.network,
+			home.grants_file.clone(),
+		)
+	})
+}
+
+/// Makes [`HOME_DIRS`] in the data directory `write`.
+fn make_home_dirs(write: &Path) -> Result<(), String> {
+	for made in HOME_DIRS {
+		std::fs::create_dir_all(write.join(made))
+			.map_err(|err| format!("preparing the data directory: {err}"))?;
+	}
+	Ok(())
 }
 
 /// How long a sandboxed launch took to make its files and views, to prove
@@ -1016,7 +1097,7 @@ mod tests {
 }
 
 #[cfg(test)]
-mod confined {
+pub(crate) mod confined {
 	use super::*;
 	use std::sync::{Arc, Mutex};
 
@@ -1037,6 +1118,80 @@ mod confined {
 
 		fn unavailable(&self) -> Option<String> {
 			None
+		}
+	}
+
+	/// A confinement that answers the test of itself, held or not, and
+	/// refuses to start anything else. It keeps the network of each test.
+	pub(crate) struct Tested {
+		pub(crate) holds: bool,
+		pub(crate) tests: Arc<Mutex<Vec<sandbox::Network>>>,
+	}
+
+	impl sandbox::Confinement for Tested {
+		fn spawn(
+			&self,
+			command: &std::process::Command,
+			policy: &sandbox::Policy,
+		) -> Result<sandbox::Confined, String> {
+			let mut args = command.get_args();
+			if !args.any(|arg| arg == sandbox::probe::ARG) {
+				return Err("the engine, not started".into());
+			}
+			self.tests.lock().unwrap().push(policy.network);
+			let canary = if self.holds {
+				"false\tpermission denied"
+			} else {
+				"true\tread"
+			};
+			let report = format!(
+				"read_canary\t{canary}\nwrite_inside\ttrue\twritten\n\
+				 write_outside\tfalse\tpermission denied\nclipboard_read\tfalse\t{}\n\
+				 child_process\tfalse\tblocked\ntcp_loopback\tfalse\ttimed out\nenv_keys\ttrue\t\n",
+				sandbox::probe::NO_CLIPBOARD
+			);
+			std::fs::write(args.next().expect("the report's path"), report).unwrap();
+			Ok(sandbox::Confined::new(1, Box::new(Ended)))
+		}
+
+		fn unavailable(&self) -> Option<String> {
+			None
+		}
+	}
+
+	struct Ended;
+
+	impl sandbox::Guard for Ended {
+		fn kill(&self) -> bool {
+			false
+		}
+
+		fn wait(&self) -> Option<i32> {
+			Some(0)
+		}
+	}
+
+	/// Puts `program` where `engine` is. Run once here, until it starts: Linux
+	/// refuses a file that another thread's fork still holds open to write.
+	pub(crate) fn stand_in(program: impl AsRef<Path>, engine: &Path) {
+		std::fs::copy(program, engine).unwrap();
+		loop {
+			let started = std::process::Command::new(engine)
+				.stdin(std::process::Stdio::null())
+				.stdout(std::process::Stdio::null())
+				.stderr(std::process::Stdio::null())
+				.spawn();
+			match started {
+				Ok(mut child) => {
+					let _ = child.kill();
+					child.wait().unwrap();
+					return;
+				}
+				Err(err) if err.kind() == std::io::ErrorKind::ExecutableFileBusy => {
+					std::thread::sleep(std::time::Duration::from_millis(5));
+				}
+				Err(err) => panic!("{err}"),
+			}
 		}
 	}
 
@@ -1067,6 +1222,100 @@ mod confined {
 			grants_file: dir.join("grants.json"),
 			set,
 		}
+	}
+
+	/// The launch must find the verdict of the test run ahead of it, so both
+	/// have to describe the same sandbox, whichever of the two it is.
+	#[tokio::test]
+	async fn a_launch_does_not_repeat_the_test_run_ahead_of_it() {
+		for home in [false, true] {
+			let dir = tempfile::tempdir().unwrap();
+			let dirs = engine_in(dir.path());
+			let mods = crate::mods::layout(&dirs.write);
+			let tests = Arc::new(Mutex::new(Vec::new()));
+			let tested: Arc<dyn sandbox::Confinement> = Arc::new(Tested {
+				holds: true,
+				tests: Arc::clone(&tests),
+			});
+			let how = || {
+				let confined = mode(Arc::clone(&tested), &mods, dir.path(), None);
+				if !home {
+					return confined;
+				}
+				Mode::Home(Home {
+					confinement: Arc::clone(&tested),
+					mods: &mods,
+					network: sandbox::Network::None,
+					self_exe: dir.path().join("modlobby.exe"),
+					probe_cache: dir.path().join("probe.json"),
+					grants_file: dir.path().join("grants.json"),
+					before: dir.path().join("before.cfg"),
+				})
+			};
+
+			assert_eq!(prove(&dirs, "0.0.0", how()).await, Ok(()));
+			assert_eq!(tests.lock().unwrap().len(), 1, "tested ahead, home: {home}");
+
+			let err = spawn(
+				&dirs,
+				"0.0.0",
+				"script.txt".into(),
+				None,
+				&[],
+				None,
+				&escape_files(),
+				how(),
+			)
+			.await
+			.err();
+			assert_eq!(err.as_deref(), Some("the engine, not started"));
+			assert_eq!(tests.lock().unwrap().len(), 1, "tested again, home: {home}");
+		}
+	}
+
+	/// The test remakes the links a sandboxed game reads through, so it
+	/// waits for any engine of these directories to end -- another lobby's
+	/// too, which is no child of this one.
+	#[tokio::test]
+	async fn nothing_is_tested_ahead_while_an_engine_runs() {
+		let dir = tempfile::tempdir().unwrap();
+		let dirs = engine_in(dir.path());
+		let mods = crate::mods::layout(&dirs.write);
+		let tests = Arc::new(Mutex::new(Vec::new()));
+		let tested: Arc<dyn sandbox::Confinement> = Arc::new(Tested {
+			holds: true,
+			tests: Arc::clone(&tests),
+		});
+		// A shell under the engine's name, waiting on an input nobody gives.
+		let shell = if cfg!(windows) {
+			std::env::var_os("COMSPEC").expect("a command interpreter")
+		} else {
+			"/bin/sh".into()
+		};
+		let engine = dirs.write.join("engine/0.0.0").join(recoil::ENGINE_BINARY);
+		stand_in(shell, &engine);
+		let mut running = std::process::Command::new(&engine)
+			.stdin(std::process::Stdio::piped())
+			.stdout(std::process::Stdio::null())
+			.spawn()
+			.unwrap();
+
+		let beside = prove(
+			&dirs,
+			"0.0.0",
+			mode(Arc::clone(&tested), &mods, dir.path(), None),
+		)
+		.await;
+		let views_made = mods.views.exists();
+		running.kill().unwrap();
+		running.wait().unwrap();
+		assert_eq!(beside, Ok(()));
+		assert!(!views_made, "the links a running game reads through");
+		assert_eq!(tests.lock().unwrap().len(), 0);
+
+		let after = prove(&dirs, "0.0.0", mode(tested, &mods, dir.path(), None)).await;
+		assert_eq!(after, Ok(()));
+		assert_eq!(tests.lock().unwrap().len(), 1);
 	}
 
 	const MENU_MAIN: &str = "games/shim.sdd/LuaMenu/main.lua";

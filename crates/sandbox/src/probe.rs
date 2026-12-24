@@ -461,16 +461,14 @@ struct Cached {
 	holds: bool,
 }
 
-fn cached(cache: &Path, os_build: &str, version: &str, policy: &str) -> bool {
-	std::fs::read_to_string(cache)
+/// The verdicts in `cache` for this modlobby and this OS build, one per policy.
+fn cached(cache: &Path, os_build: &str, version: &str) -> Vec<Cached> {
+	let mut held: Vec<Cached> = std::fs::read_to_string(cache)
 		.ok()
-		.and_then(|text| serde_json::from_str::<Cached>(&text).ok())
-		.is_some_and(|held| {
-			held.holds
-				&& held.os_build == os_build
-				&& held.version == version
-				&& held.policy == policy
-		})
+		.and_then(|text| serde_json::from_str(&text).ok())
+		.unwrap_or_default();
+	held.retain(|held| held.holds && held.os_build == os_build && held.version == version);
+	held
 }
 
 /// Proves the boundary holds before an engine is started inside it: a
@@ -508,7 +506,8 @@ pub async fn ensure_with(
 	patience: Duration,
 ) -> Result<(), String> {
 	let policy_print = fingerprint(policy);
-	if cached(cache, os_build, version, &policy_print) {
+	let mut held = cached(cache, os_build, version);
+	if held.iter().any(|held| held.policy == policy_print) {
 		return Ok(());
 	}
 	let outside_dir = policy
@@ -563,17 +562,19 @@ pub async fn ensure_with(
 		arg.push(place);
 		command.arg(arg);
 	}
+	let began = std::time::Instant::now();
 	let outcome = run(confinement, command, &probe_policy, &report, patience).await;
 	let _ = std::fs::remove_file(&canary);
 	let _ = std::fs::remove_file(&outside);
 	drop(listener);
 	outcome?;
-	let held = Cached {
+	tracing::info!(ms = began.elapsed().as_millis(), "the sandbox was tested");
+	held.push(Cached {
 		version: version.to_owned(),
 		os_build: os_build.to_owned(),
 		policy: policy_print,
 		holds: true,
-	};
+	});
 	if let Some(parent) = cache.parent() {
 		let _ = std::fs::create_dir_all(parent);
 	}
@@ -854,6 +855,41 @@ mod tests {
 		}
 	}
 
+	/// A confinement whose probe reports, at once, a boundary that holds.
+	struct Holds;
+
+	impl Confinement for Holds {
+		fn spawn(
+			&self,
+			command: &std::process::Command,
+			_policy: &Policy,
+		) -> Result<Confined, String> {
+			let report = match crate::this_os() {
+				Os::Windows => HOLDS,
+				Os::Linux => HOLDS_ON_LINUX,
+			};
+			let to = command.get_args().nth(1).expect("the report's path");
+			std::fs::write(to, report).map_err(|err| err.to_string())?;
+			Ok(Confined::new(1, Box::new(Ended)))
+		}
+
+		fn unavailable(&self) -> Option<String> {
+			None
+		}
+	}
+
+	struct Ended;
+
+	impl Guard for Ended {
+		fn kill(&self) -> bool {
+			false
+		}
+
+		fn wait(&self) -> Option<i32> {
+			Some(0)
+		}
+	}
+
 	/// A stand-in for modlobby's exe: the probe copies it, so it must exist.
 	fn exe_in(dir: &Path) -> PathBuf {
 		let exe = dir.join("modlobby.exe");
@@ -928,7 +964,7 @@ mod tests {
 		std::fs::write(
 			&cache,
 			format!(
-				r#"{{"version":"0.1.44","os_build":"26200","policy":"{}","holds":true}}"#,
+				r#"[{{"version":"0.1.44","os_build":"26200","policy":"{}","holds":true}}]"#,
 				fingerprint(&policy)
 			),
 		)
@@ -955,7 +991,7 @@ mod tests {
 		std::fs::write(
 			&cache,
 			format!(
-				r#"{{"version":"0.1.44","os_build":"26200","policy":"{}","holds":true}}"#,
+				r#"[{{"version":"0.1.44","os_build":"26200","policy":"{}","holds":true}}]"#,
 				fingerprint(&policy)
 			),
 		)
@@ -974,6 +1010,33 @@ mod tests {
 		assert!(err.contains("spawned"), "{err}");
 	}
 
+	/// A LAN room and a server's room, or a modded game and BAR, are played in
+	/// turns: proving one boundary leaves what was proved of the other.
+	#[tokio::test]
+	async fn a_verdict_is_kept_while_another_policy_is_proved() {
+		let dir = tempfile::tempdir().unwrap();
+		let cache = dir.path().join("probe.json");
+		let exe = exe_in(dir.path());
+		let outbound = Policy {
+			network: Network::Outbound,
+			..policy_in(dir.path())
+		};
+		let private = Policy {
+			network: Network::Private,
+			..policy_in(dir.path())
+		};
+		let holds: Arc<dyn Confinement> = Arc::new(Holds);
+		for policy in [&outbound, &private] {
+			let proved = ensure(&holds, policy, &exe, &cache, "26200", "0.1.44").await;
+			assert_eq!(proved, Ok(()));
+		}
+		let never: Arc<dyn Confinement> = Arc::new(NeverSpawns);
+		for policy in [&outbound, &private] {
+			let trusted = ensure(&never, policy, &exe, &cache, "26200", "0.1.44").await;
+			assert_eq!(trusted, Ok(()));
+		}
+	}
+
 	#[test]
 	fn the_private_network_is_a_boundary_of_its_own() {
 		let dir = tempfile::tempdir().unwrap();
@@ -990,7 +1053,10 @@ mod tests {
 		let cache = dir.path().join("probe.json");
 		std::fs::write(
 			&cache,
-			r#"{"version":"0.1.43","os_build":"26200","holds":true}"#,
+			format!(
+				r#"[{{"version":"0.1.43","os_build":"26200","policy":"{}","holds":true}}]"#,
+				fingerprint(&policy_in(dir.path()))
+			),
 		)
 		.unwrap();
 		let err = ensure(
