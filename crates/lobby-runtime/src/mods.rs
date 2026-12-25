@@ -156,7 +156,7 @@ pub fn trusted_view(mods: &ModsLayout, builds: &[PathBuf]) -> io::Result<PathBuf
 
 /// `root`'s content directory `sub`, at its target when the directory is
 /// itself a link: a grant stops at a link, so it belongs on the directory.
-fn content_dir(root: &Path, sub: &str) -> PathBuf {
+pub(crate) fn content_dir(root: &Path, sub: &str) -> PathBuf {
 	let dir = under(root, sub);
 	match std::fs::read_link(&dir) {
 		Ok(target) => folded(&dir.parent().unwrap_or(root).join(target)),

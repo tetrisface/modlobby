@@ -4,8 +4,8 @@ use std::path::Path;
 
 use windows::Win32::Foundation::{HLOCAL, LocalFree};
 use windows::Win32::Security::Authorization::{
-	EXPLICIT_ACCESS_W, GRANT_ACCESS, GetNamedSecurityInfoW, NO_MULTIPLE_TRUSTEE, REVOKE_ACCESS,
-	SE_FILE_OBJECT, SetEntriesInAclW, SetNamedSecurityInfoW, TRUSTEE_IS_SID,
+	EXPLICIT_ACCESS_W, GetNamedSecurityInfoW, NO_MULTIPLE_TRUSTEE, REVOKE_ACCESS, SE_FILE_OBJECT,
+	SET_ACCESS, SetEntriesInAclW, SetNamedSecurityInfoW, TRUSTEE_IS_SID,
 	TRUSTEE_IS_WELL_KNOWN_GROUP, TRUSTEE_W,
 };
 use windows::Win32::Security::{
@@ -60,11 +60,12 @@ pub(crate) fn trustee(sid: PSID) -> TRUSTEE_W {
 	}
 }
 
-/// Adds `access` for `sid` on `path`, reaching as far as `inherit` says.
+/// Gives `sid` `access` on `path`, reaching as far as `inherit` says, in
+/// place of any it was given there before.
 pub(crate) fn grant(path: &Path, sid: PSID, access: u32, inherit: Inherit) -> Result<(), String> {
 	let entry = EXPLICIT_ACCESS_W {
 		grfAccessPermissions: access,
-		grfAccessMode: GRANT_ACCESS,
+		grfAccessMode: SET_ACCESS,
 		grfInheritance: match inherit {
 			Inherit::Tree => SUB_CONTAINERS_AND_OBJECTS_INHERIT,
 			Inherit::Files => OBJECT_INHERIT_ACE | NO_PROPAGATE_INHERIT_ACE,
@@ -494,6 +495,25 @@ mod tests {
 
 		revoke(&top, sid).unwrap();
 		assert!(!holds(&top, sid, LIST, Inherit::This));
+	}
+
+	/// A folder the game could write until an update made it read-only still
+	/// carries the old entry: the new one replaces it, all the way down.
+	#[test]
+	fn a_narrower_grant_takes_the_place_of_a_wider_one() {
+		let container = super::super::sid::Sid::profile(super::super::PROFILE).unwrap();
+		let sid = container.as_psid();
+		let dir = tempfile::tempdir().unwrap();
+		let games = dir.path().join("games");
+		let file = games.join("Game.sdd").join("modinfo.lua");
+		std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+		std::fs::write(&file, "").unwrap();
+		grant(&games, sid, MODIFY, Inherit::Tree).unwrap();
+		assert_eq!(effective(&file, sid), MODIFY);
+
+		grant(&games, sid, READ | EXECUTE, Inherit::Tree).unwrap();
+		assert_eq!(effective(&games, sid), READ | EXECUTE);
+		assert_eq!(effective(&file, sid), READ | EXECUTE);
 	}
 
 	/// Only the exact entry a grant makes counts as holding: another access,
