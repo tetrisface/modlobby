@@ -1,0 +1,257 @@
+diff --git a/src/balance/balancer.ts b/src/balance/balancer.ts
+index 89fb975..6b7a694 100644
+--- a/src/balance/balancer.ts
++++ b/src/balance/balancer.ts
+@@ -36,12 +36,16 @@ import { avoidKey, type AvoidPair } from "../avoids";
+ import { losEffectiveRating, predictWinFromSums, rookieHandicap } from "../lavaos/lava";
+ import { MU, SIGMA } from "../lavaos/openskill";
+ import { losOf, shownLosOf as shownLosOfState } from "../los/losGames";
++import { formOf, unevenness } from "./lavaLogit";
+ 
+ /** A player's current LOS rating state (mu/sigma/rated-game count). */
+ export interface LosState {
+   mu: number;
+   sigma: number;
+   games: number;
++  /** Rated lava games in the past 7 days, and BAR's own OS (lavaLogit.ts). */
++  games7d?: number;
++  barOs?: number | null;
+ }
+ 
+ /** The state assumed for a player with no rated lava game: a debutant. */
+@@ -197,6 +201,8 @@ interface Group {
+   effMu: number;
+   /** Σ effective σ² over members. */
+   effVar: number;
++  /** Σ activity and BAR OS over members, in log-odds (lavaLogit.ts). */
++  form: number;
+   /** Σ shown LOS over members (unrated as UNRATED_LOS). */
+   shownLos: number;
+   weight: number;
+@@ -247,6 +253,7 @@ function toGroups(players: BalancePlayer[]): Group[] {
+     const contrib = {
+       effMu: eff.mu,
+       effVar: eff.sigma * eff.sigma,
++      form: formOf(stateOf(p).games7d, stateOf(p).barOs),
+       shownLos: shownLosOf(p),
+     };
+     const party = (p.partyId ?? "").trim();
+@@ -259,6 +266,7 @@ function toGroups(players: BalancePlayer[]): Group[] {
+       existing.players.push(p);
+       existing.effMu += contrib.effMu;
+       existing.effVar += contrib.effVar;
++      existing.form += contrib.form;
+       existing.shownLos += contrib.shownLos;
+       existing.weight += 1;
+     } else {
+@@ -339,7 +347,24 @@ export function balanceTeams(players: BalancePlayer[], opts: BalanceOptions = {}
+   const n = players.length;
+   const totalMu = groups.reduce((s, g) => s + g.effMu, 0);
+   const totalVar = groups.reduce((s, g) => s + g.effVar, 0);
++  // The model is fitted on 8v8, and needs the activity counts; else LOS decides alone.
++  const modelled = players.some((p) => p.rating?.games7d != null);
++  const totalForm = groups.reduce((s, g) => s + g.form, 0);
+   const totalRookies = groups.reduce((s, g) => s + g.rookies, 0);
++  // Every player's effective μ and group, best first: each side's top three.
++  const ranked = groups
++    .flatMap((g, i) =>
++      g.players.map((p) => ({ i, mu: losEffectiveRating(stateOf(p), stateOf(p).games).mu })),
++    )
++    .sort((a, b) => b.mu - a.mu);
++  const topGap = (mask: number): number => {
++    let [a, b, gap] = [0, 0, 0];
++    for (const { i, mu } of ranked) {
++      if (mask & (1 << i)) gap += a++ < 3 ? mu : 0;
++      else gap -= b++ < 3 ? mu : 0;
++    }
++    return gap;
++  };
+ 
+   // Avoid pairs as GROUP indices: a pair inside one party can never be split,
+   // and is counted as a violation of every candidate rather than dropped — the
+@@ -368,24 +393,30 @@ export function balanceTeams(players: BalancePlayer[], opts: BalanceOptions = {}
+     let weightA = 0;
+     let muA = 0;
+     let varA = 0;
++    let formA = 0;
+     let rookiesA = 0;
+     for (let i = 0; i < groups.length; i++) {
+       if (mask & (1 << i)) {
+         weightA += groups[i].weight;
+         muA += groups[i].effMu;
+         varA += groups[i].effVar;
++        formA += groups[i].form;
+         rookiesA += groups[i].rookies;
+       }
+     }
+     const weightB = n - weightA;
+     if (weightB === 0) continue; // everyone on one side is not a split
+     const winA = winProbOf(muA, varA, weightA, totalMu - muA, totalVar - varA, weightB);
++    const top = modelled && weightA === 8 && weightB === 8 ? topGap(mask) : null;
+     let violations = 0;
+     for (const [gi, gj] of pairGroups) if (sameSide(mask, gi, gj)) violations++;
+     const candidate: Candidate = {
+       sizeGap: Math.abs(weightA - weightB),
+       violations,
+-      imbalance: Math.abs(winA - 0.5),
++      imbalance:
++        top === null
++          ? Math.abs(winA - 0.5)
++          : unevenness(winA, top, 2 * muA - totalMu - top, 2 * formA - totalForm),
+       rookieGap: Math.abs(2 * rookiesA - totalRookies),
+       winA,
+       mask,
+diff --git a/src/balance/lavaLogit.ts b/src/balance/lavaLogit.ts
+new file mode 100644
+index 0000000..f0a20be
+--- /dev/null
++++ b/src/balance/lavaLogit.ts
+@@ -0,0 +1,33 @@
++// lava-logit-1: what LOS alone misses about who wins an 8v8 lava game. A side's
++// strength, in log-odds:
++//
++//   W_TOP * μ of its three best + W_REST * μ of the other five
++//     + K_ACT * ln(1 + rated lava games in the past 7 days) + K_OS * BAR OS
++//
++// Fitted on the 2026 feed, 8v8 only. μ is the effective one (rookie handicap applied).
++
++export const W_TOP = 0.041;
++export const W_REST = 0.023;
++const K_ACT = 0.1;
++const K_OS = 0.0125;
++/** Counted for a player whose BAR OS is not known. */
++const OS_UNKNOWN = 18.3;
++
++/** What a player adds besides LOS, in log-odds. */
++export const formOf = (games7d = 0, barOs: number | null = null): number =>
++  K_ACT * Math.log1p(games7d) + K_OS * (barOs ?? OS_UNKNOWN);
++
++const shift = (logOdds: number): number => Math.abs(1 / (1 + Math.exp(-logOdds)) - 0.5);
++
++/**
++ * How far a split is from even: the worst of LOS, the three best, activity with
++ * OS, and the total. Each is made even, not the total alone, so a weight that is
++ * off does little harm. Gaps are team A minus team B.
++ */
++export const unevenness = (winA: number, top: number, rest: number, form: number): number =>
++  Math.max(
++    Math.abs(winA - 0.5),
++    shift((W_TOP - W_REST) * top),
++    shift(form),
++    shift(W_TOP * top + W_REST * rest + form),
++  );
+diff --git a/src/los/losDO.ts b/src/los/losDO.ts
+index 368550e..3abff54 100644
+--- a/src/los/losDO.ts
++++ b/src/los/losDO.ts
+@@ -410,6 +410,8 @@ interface WireRatedPlayer {
+   losses: number;
+   lastPlayed: string;
+   barOs: number | null;
++  /** Rated games in the past 7 days; only the bulk name lookup counts them. */
++  games7d?: number;
+   /** True when an admin has hidden this profile from the public site. */
+   privateProfile?: boolean;
+   /** True when this player has no rated game in INACTIVE_DAYS. Unlike a private
+@@ -3052,6 +3054,7 @@ export class LosDO extends DurableObject<LosEnv> {
+       losses: games - wins,
+       lastPlayed: String(r.last_played),
+       barOs: r.bar_os == null ? null : Number(r.bar_os),
++      ...(r.games_7d == null ? {} : { games7d: Number(r.games_7d) }),
+       // Only selected by the ranking (the lookup/search shapes omit the columns).
+       ...(r.private_profile == null ? {} : { privateProfile: Number(r.private_profile) === 1 }),
+       ...(r.inactive == null ? {} : { inactive: Number(r.inactive) === 1 }),
+@@ -3552,7 +3555,10 @@ export class LosDO extends DurableObject<LosEnv> {
+       const chunk = keys.slice(i, i + SQL_MAX_BIND_PARAMS);
+       const placeholders = chunk.map(() => "?").join(",");
+       for (const r of this.sql.exec(
+-        `SELECT user_id, name, mu, sigma, los, games, wins, last_played, bar_os, private_profile, tier
++        `SELECT user_id, name, mu, sigma, los, games, wins, last_played, bar_os, private_profile, tier,
++                (SELECT COUNT(mu_before) FROM game_players gp
++                  WHERE gp.user_id = players.user_id
++                    AND gp.start_time >= strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-7 days')) AS games_7d
+            FROM players WHERE name COLLATE NOCASE IN (${placeholders})`,
+         ...chunk,
+       )) {
+diff --git a/src/losLookup.ts b/src/losLookup.ts
+index 990c8a5..39fcef2 100644
+--- a/src/losLookup.ts
++++ b/src/losLookup.ts
+@@ -14,6 +14,9 @@ export interface LosPlayerInfo {
+   sigma: number;
+   /** Rated lava games played. */
+   games: number;
++  /** Rated lava games in the past 7 days, and BAR's own OS. */
++  games7d: number;
++  barOs: number | null;
+   wins: number;
+ }
+ 
+diff --git a/test/lavaLogit.test.ts b/test/lavaLogit.test.ts
+new file mode 100644
+index 0000000..5fe7515
+--- /dev/null
++++ b/test/lavaLogit.test.ts
+@@ -0,0 +1,43 @@
++import { expect, it } from "vitest";
++import { balanceTeams, type LosState } from "../src/balance/balancer";
++
++// Sixteen made-up players, solved independently by exhaustive search.
++const LOBBY: [string, LosState][] = [
++  ["p0", { mu: 25, sigma: 25 / 3, games: 0, games7d: 0, barOs: 12.13 }],
++  ["p1", { mu: 28.1, sigma: 6.932, games: 56, games7d: 6, barOs: 13.42 }],
++  ["p2", { mu: 23.429, sigma: 7.67, games: 14, games7d: 0, barOs: -0.73 }],
++  ["p3", { mu: 33.028, sigma: 4.357, games: 3, games7d: 3, barOs: 21.59 }],
++  ["p4", { mu: 29.5, sigma: 3.641, games: 19, games7d: 7, barOs: 18.94 }],
++  ["p5", { mu: 25.833, sigma: 6.348, games: 23, games7d: 23, barOs: null }],
++  ["p6", { mu: 32.396, sigma: 7.938, games: 2, games7d: 2, barOs: 10.74 }],
++  ["p7", { mu: 38.947, sigma: 5.703, games: 216, games7d: 23, barOs: 22.14 }],
++  ["p8", { mu: 40.056, sigma: 3.839, games: 96, games7d: 3, barOs: 12.25 }],
++  ["p9", { mu: 30.801, sigma: 5.135, games: 80, games7d: 16, barOs: 11.55 }],
++  ["p10", { mu: 25.519, sigma: 5.663, games: 3, games7d: 3, barOs: 35.79 }],
++  ["p11", { mu: 26.558, sigma: 4.732, games: 7, games7d: 1, barOs: 17.39 }],
++  ["p12", { mu: 17.221, sigma: 6.942, games: 4, games7d: 4, barOs: 23.16 }],
++  ["p13", { mu: 20.63, sigma: 6.715, games: 9, games7d: 9, barOs: 35.0 }],
++  ["p14", { mu: 25.417, sigma: 5.967, games: 105, games7d: 10, barOs: 21.49 }],
++  ["p15", { mu: 18.066, sigma: 6.217, games: 129, games7d: 3, barOs: 24.5 }],
++];
++const players = LOBBY.map(([name, rating]) => ({ name, rating }));
++const teamOfFirst = (input: typeof players) => {
++  const { teamA, teamB } = balanceTeams(input);
++  const side = teamA.players.some((p) => p.name === LOBBY[0][0]) ? teamA : teamB;
++  return side.players.map((p) => p.name).sort();
++};
++
++it("evens every ingredient of an 8v8", () => {
++  expect(teamOfFirst(players)).toEqual(
++    ["p0", "p1", "p11", "p12", "p14", "p3", "p4", "p7"],
++  );
++});
++
++it("balances on LOS alone without the activity counts", () => {
++  const bare = players.map(({ name, rating }) => ({
++    name,
++    rating: { mu: rating.mu, sigma: rating.sigma, games: rating.games },
++  }));
++  expect(teamOfFirst(bare)).not.toEqual(teamOfFirst(players));
++  expect(Math.abs(balanceTeams(bare).winProbA - 0.5)).toBeLessThan(0.021);
++});
+diff --git a/test/los.workers.test.ts b/test/los.workers.test.ts
+index 0ab747d..bc07999 100644
+--- a/test/los.workers.test.ts
++++ b/test/los.workers.test.ts
+@@ -636,6 +636,14 @@ describe("players", () => {
+     await getJson("/api/players?q=", 400);
+   });
+ 
++  it("counts a player's rated games of the past 7 days in the lookup", async () => {
++    // Eight and a half days ago or more, then two within the week.
++    await upload([lavaReplay(day(1, 10, "g1")), lavaReplay(day(5, 10, "g2")), lavaReplay(day(8, 10, "g3"))]);
++    const out = await getJson("/api/players/lookup?names=player101,player201&includePrivate=true");
++    expect(out.players.player101).toMatchObject({ games: 3, games7d: 2 });
++    expect(out.players.player201.games7d).toBe(2);
++  });
++
+   it("bulk-resolves current names case-insensitively via /api/players/lookup", async () => {
+     await upload([lavaReplay(day(2, 10, "g1"))]);
+     // A visitor gets the names resolved with the LOS and the tier.
