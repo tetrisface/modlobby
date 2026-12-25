@@ -4551,6 +4551,7 @@ impl Runtime {
 				}
 				Effect::JoinFailed { reason } => self.reply_join(server, Err(reason)),
 				Effect::LeftBattle { .. } => {
+					self.leave_paste(server).await;
 					self.game = None;
 					// A launch asked for in that lobby is not asked for in the next.
 					self.auto_launch = None;
@@ -5527,12 +5528,35 @@ impl Runtime {
 		let Some(progress) = self.paste.take() else {
 			return Err(ClientError::Refused("nothing is being pasted".into()));
 		};
-		if let Some(conn) = self.room().and_then(|room| self.link(&room)) {
+		if let Some(room) = self.room() {
+			self.drop_unsaid(&room).await?;
+		}
+		self.batcher.push(Delta::Paste(progress.done(true)));
+		Ok(())
+	}
+
+	/// The room on `server` is behind us, and what was pasted there stays
+	/// there. `SAYBATTLE` names no room, so a line still waiting would be said
+	/// in the next one.
+	async fn leave_paste(&mut self, server: &str) {
+		// It fails only on a closed connection, whose queue went with it.
+		let _ = self.drop_unsaid(server).await;
+		self.forget_paste();
+	}
+
+	/// Said even of a paste that is done: the view still shows how it went.
+	fn forget_paste(&mut self) {
+		self.paste = None;
+		self.batcher.push(Delta::Paste(PasteStatus::Idle));
+	}
+
+	/// Drops the room lines `server`'s scheduler still holds.
+	async fn drop_unsaid(&mut self, server: &str) -> Result<(), ClientError> {
+		if let Some(conn) = self.link(server) {
 			for area in [Area::BattlePaste, Area::BattleCommand, Area::BattleChat] {
 				conn.transport.cancel(area).await?;
 			}
 		}
-		self.batcher.push(Delta::Paste(progress.done(true)));
 		Ok(())
 	}
 
@@ -6855,6 +6879,101 @@ mod tests {
 		client.shutdown().await;
 	}
 
+	/// In room 5 with room 6 next door, one command let through a second: a
+	/// paste of a few is still going out when we move.
+	async fn in_a_room_with_one_next_door() -> (Client, Collector, FakeServer) {
+		let mut policy = ThrottlePolicy::default();
+		policy.areas.insert(
+			Area::BattleCommand,
+			spring_protocol::policy::Limit::Window {
+				max: 1,
+				window_secs: 1.0,
+			},
+		);
+		let (connector, mut servers) = in_memory_hosts(&["a"]);
+		let client = spawn_paced(connector, policy);
+		let ui = Collector::default();
+		client.subscribe(ui.clone()).await.unwrap();
+		let a = log_in(&client, "a");
+		let next_door = b"ADDUSER host2 DE 3 SPADS\nBATTLEOPENED 6 0 0 host2 1.2.3.4 8453 16 0 0 h R\tv\tm\tt\tg\n";
+		let rooms = [ROOM, next_door].concat();
+		let mut server = accept_login_with(servers.remove("a").unwrap(), &rooms).await;
+		a.await.unwrap().unwrap();
+		let_into(&client, &mut server, 5).await;
+		(client, ui, server)
+	}
+
+	/// Asks for room `id` on "a", and has the server grant it.
+	async fn let_into(client: &Client, (lines, write): &mut FakeServer, id: u32) {
+		let joining = tokio::spawn({
+			let client = client.clone();
+			async move { client.join_battle("a".into(), id, None).await }
+		});
+		line_starting_with(lines, &format!("JOINBATTLE {id}")).await;
+		write
+			.write_all(format!("JOINBATTLE {id} h\nJOINEDBATTLE {id} me\n").as_bytes())
+			.await
+			.unwrap();
+		joining.await.unwrap().unwrap();
+	}
+
+	/// Waits until the view is told of a paste that `fits`.
+	async fn paste_shown(ui: &Collector, fits: impl Fn(&PasteStatus) -> bool) {
+		tokio::time::timeout(Duration::from_secs(3), async {
+			loop {
+				let shown = ui
+					.take()
+					.into_iter()
+					.filter_map(|m| match m {
+						UiMessage::Deltas { deltas, .. } => Some(deltas),
+						_ => None,
+					})
+					.flatten()
+					.any(|d| matches!(d, Delta::Paste(ref paste) if fits(paste)));
+				if shown {
+					return;
+				}
+				tokio::time::sleep(Duration::from_millis(20)).await;
+			}
+		})
+		.await
+		.expect("the paste looked for");
+	}
+
+	/// `SAYBATTLE` names no room, so a line still waiting its turn would be
+	/// said in whichever room we are in by then.
+	#[tokio::test]
+	async fn the_rest_of_a_paste_is_not_said_in_the_next_room() {
+		let (client, ui, mut server) = in_a_room_with_one_next_door().await;
+		client
+			.say("!bset a 1\n!bset b 1\n!bset c 1".into())
+			.await
+			.unwrap();
+		line_starting_with(&mut server.0, "SAYBATTLE !bset a 1").await;
+		let_into(&client, &mut server, 6).await;
+
+		// Behind anything left over: commands go out in the order they came.
+		client.say("!status".into()).await.unwrap();
+		assert_eq!(
+			line_starting_with(&mut server.0, "SAYBATTLE ").await,
+			"SAYBATTLE !status"
+		);
+		paste_shown(&ui, |paste| *paste == PasteStatus::Idle).await;
+		client.shutdown().await;
+	}
+
+	#[tokio::test]
+	async fn how_a_paste_went_is_not_told_in_the_next_room() {
+		let (client, ui, mut server) = in_a_room_with_one_next_door().await;
+		// Chat is answered by nobody, so it is done once it has left.
+		client.say("hi\nthere".into()).await.unwrap();
+		paste_shown(&ui, |paste| matches!(paste, PasteStatus::Done { .. })).await;
+
+		let_into(&client, &mut server, 6).await;
+		paste_shown(&ui, |paste| *paste == PasteStatus::Idle).await;
+		client.shutdown().await;
+	}
+
 	/// A second click on a room while its host takes its time is the same
 	/// join: one `JOINBATTLE` goes out, and both clicks are answered when it
 	/// lands.
@@ -7078,8 +7197,12 @@ mod tests {
 	}
 
 	fn spawn(connector: Connector) -> Client {
+		spawn_paced(connector, ThrottlePolicy::default())
+	}
+
+	fn spawn_paced(connector: Connector, policy: ThrottlePolicy) -> Client {
 		Client::spawn_with(
-			ThrottlePolicy::default(),
+			policy,
 			Hardware::stub(),
 			connector,
 			Arc::new(latency::Unmeasured),

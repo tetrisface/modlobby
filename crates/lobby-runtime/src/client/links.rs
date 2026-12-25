@@ -138,6 +138,7 @@ impl Runtime {
 					let _ = self.send_line(&other, envelope).await;
 				}
 			}
+			self.leave_paste(&other).await;
 			self.game = None;
 			self.auto_launch = None;
 		}
@@ -297,6 +298,7 @@ impl Runtime {
 		if was_room {
 			self.game = None;
 			self.auto_launch = None;
+			self.forget_paste();
 		}
 		self.batcher.push_for(server, Delta::Phase(None));
 		self.announce_retry(server);
@@ -321,9 +323,7 @@ impl Runtime {
 			self.game = None;
 			self.auto_launch = None;
 			// The scheduler went with the connection; what it held is not coming.
-			if self.paste.take().is_some() {
-				self.batcher.push(Delta::Paste(PasteStatus::Idle));
-			}
+			self.forget_paste();
 		}
 		let text = if armed {
 			format!("connection lost: {reason} — trying again shortly")
@@ -409,6 +409,7 @@ impl Runtime {
 		if in_room {
 			self.game = None;
 			self.auto_launch = None;
+			self.forget_paste();
 			self.batcher.push_for(server, Delta::MyBattle(None));
 			self.batcher.push_for(server, Delta::GameRunning(None));
 		}

@@ -53,6 +53,9 @@ describe('the paste banner', () => {
 		expect(container.querySelector('button.paste-cancel')).toBeNull()
 		vi.advanceTimersByTime(6000)
 		expect(container.querySelector('.paste-banner')).toBeNull()
+		// Nor does coming back to the page bring it up again.
+		const again = render(() => <PasteBanner />)
+		expect(again.container.querySelector('.paste-banner')).toBeNull()
 	})
 
 	test('a cancelled paste says how far it got', () => {

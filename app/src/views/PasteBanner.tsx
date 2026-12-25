@@ -1,10 +1,10 @@
-import { Show, createEffect, createSignal, onCleanup } from 'solid-js'
+import { Show, createEffect, onCleanup } from 'solid-js'
 import type { PasteStatus } from '../ipc/bindings/PasteStatus'
 import { api, describeError } from '../ipc/client'
 import { pushNotice } from '../store/chat'
-import { lobby } from '../store/lobby'
+import { lobby, setLobby } from '../store/lobby'
 
-/** How long a finished paste stays up before the banner folds away. */
+/** How long a finished paste stays up before it is forgotten. */
 const LINGER_MS = 6000
 
 type Running = Extract<PasteStatus, { state: 'running' }>
@@ -18,19 +18,17 @@ type Done = Extract<PasteStatus, { state: 'done' }>
  * The bar follows the host's answers, weighted by how much each command
  * asked of it, since a tweak blob takes the host far longer than a short
  * setting. There is no time estimate: the host's pace is not ours to know.
- * A finished paste lingers long enough to be read, then goes.
+ * A finished paste lingers long enough to be read, then goes for good: it is
+ * dropped from the store, so opening the page again does not repeat it.
  */
 export function PasteBanner() {
-	const [shown, setShown] = createSignal(false)
-
 	createEffect(() => {
-		const paste = lobby.paste
-		if (paste.state === 'idle') return setShown(false)
-		setShown(true)
-		if (paste.state === 'done') {
-			const timer = setTimeout(() => setShown(false), LINGER_MS)
-			onCleanup(() => clearTimeout(timer))
-		}
+		if (lobby.paste.state !== 'done') return
+		const timer = setTimeout(
+			() => setLobby('paste', { state: 'idle' }),
+			LINGER_MS,
+		)
+		onCleanup(() => clearTimeout(timer))
 	})
 
 	/** Answered bytes over command bytes; a paste of plain chat falls back to what left. */
@@ -68,7 +66,7 @@ export function PasteBanner() {
 	}
 
 	return (
-		<Show when={shown()}>
+		<Show when={lobby.paste.state !== 'idle'}>
 			<div
 				class='paste-banner'
 				classList={{ done: lobby.paste.state === 'done' }}
