@@ -1,4 +1,5 @@
 import { For, Show, createMemo, createResource, createSignal } from 'solid-js'
+import type { DevGame } from '../ipc/bindings/DevGame'
 import type { MapFacts } from '../ipc/bindings/MapFacts'
 import { api, describeError } from '../ipc/client'
 import { CARD_TILE, ROW_TILE, mapFacts } from '../lib/maps'
@@ -447,12 +448,34 @@ function cardTitle(entry: Entry): string {
 /** A version to pick: what picking it says, and the name it goes by. */
 export type Version = { value: string; label: string }
 
-/** The games or engines this machine has, newest first. */
+/**
+ * A game's name to show. A checkout of its repository still has what a
+ * packager writes the version over, or goes by its folder.
+ */
+export function gameLabel(name: string): string {
+	return / \$VERSION$|\.sdd$/.test(name)
+		? `Development: ${name.replace(/ \$VERSION$/, '')}`
+		: name
+}
+
+/** Checkouts to pick; those that share a name go by their folders instead. */
+function checkouts(games: DevGame[]): Version[] {
+	return games.map(({ name, folder }) =>
+		games.filter((other) => other.name === name).length > 1
+			? { value: folder, label: `${gameLabel(name)} (${folder})` }
+			: { value: name, label: gameLabel(name) },
+	)
+}
+
+/** The games or engines this machine has, newest first after any checkout. */
 export async function installed(what: 'Game' | 'Engine'): Promise<Version[]> {
 	try {
 		const options = await api.skirmishOptions()
 		const held = what === 'Game' ? options.games : options.engines
-		return held.map((value) => ({ value, label: value }))
+		return [
+			...(what === 'Game' ? checkouts(options.devGames) : []),
+			...held.map((value) => ({ value, label: value })),
+		]
 	} catch {
 		return []
 	}
@@ -540,7 +563,9 @@ export function VersionPicker(props: {
 						{(entry) => (
 							<button
 								class='room-tab'
-								classList={{ on: props.current === entry.label }}
+								classList={{
+									on: [entry.label, entry.value].includes(props.current),
+								}}
 								onClick={() => props.onPick(entry.value)}
 							>
 								<span class='room-name'>{entry.label}</span>

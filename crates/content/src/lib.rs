@@ -38,6 +38,7 @@ pub mod sources;
 pub mod translation;
 
 use std::cmp::Ordering;
+use std::collections::HashSet;
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 
@@ -100,6 +101,17 @@ impl DataDirs {
 	pub fn all(&self) -> impl Iterator<Item = &Path> {
 		std::iter::once(self.write.as_path()).chain(self.read.iter().map(PathBuf::as_path))
 	}
+}
+
+/// A checkout of a game's own repository under `games/`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct DevGame {
+	/// The name its `modinfo.lua` gives, which every checkout of a game shares.
+	pub name: String,
+	/// Its folder's name, which the engine takes for a game's name too.
+	pub folder: String,
 }
 
 impl From<PathBuf> for DataDirs {
@@ -420,6 +432,7 @@ impl Library {
 			.filter_map(Result::ok)
 			.map(|entry| entry.path())
 			.find(|path| game_names::of(path).as_deref() == Some(display_name))
+			.or_else(|| self.dev_folder(display_name))
 	}
 
 	/// One file out of the installed game, by the version a room reports.
@@ -844,6 +857,45 @@ version = \"test-31115-21dbf79\"
 		assert!(!library.has_game("SplinterFaction 0.1.87"));
 	}
 
+	#[test]
+	fn only_a_games_own_checkout_is_a_dev_game() {
+		let dir = tempfile::tempdir().unwrap();
+		for (folder, name, version, modtype) in [
+			("BAR.sdd", "Beyond All Reason", "$VERSION", 1),
+			("BAR-feature.sdd", "Beyond All Reason", "$VERSION", 1),
+			("BYAR-Chobby.sdd", "BYAR Chobby", "$VERSION", 5),
+			("Packaged.sdd", "SplinterFaction", "0.1.86", 1),
+		] {
+			let game = dir.path().join("games").join(folder);
+			std::fs::create_dir_all(&game).unwrap();
+			std::fs::write(
+				game.join("modinfo.lua"),
+				format!(
+					"return {{\n\tname = \"{name}\",\n\tversion = \"{version}\",\n\tmodtype = {modtype},\n}}\n"
+				),
+			)
+			.unwrap();
+		}
+		let library = Library::new(DataDirs::only(dir.path()));
+		let folders: Vec<String> = library
+			.dev_games()
+			.into_iter()
+			.map(|game| format!("{} in {}", game.name, game.folder))
+			.collect();
+		assert_eq!(
+			folders,
+			[
+				"Beyond All Reason $VERSION in BAR-feature.sdd",
+				"Beyond All Reason $VERSION in BAR.sdd",
+			]
+		);
+		assert!(library.has_game("Beyond All Reason $VERSION"));
+		assert!(library.has_game("BAR-feature.sdd"), "told from its twin");
+		assert!(!library.has_game("BYAR-Chobby.sdd"));
+		// The newest of these is what a fresh room picks: never a checkout.
+		assert!(library.installed_games().is_empty());
+	}
+
 	/// An unpacked game answers for the name its `modinfo.lua` gives, and
 	/// only for that: another game's files are not this one's.
 	#[test]
@@ -999,6 +1051,46 @@ impl Library {
 		names.dedup();
 		newest_first(&mut names);
 		names
+	}
+
+	/// Every checkout of a game's own repository under `games/`: a folder
+	/// whose `modinfo.lua` still has the placeholder a packager writes the
+	/// version over. A lobby menu's checkout is no game to play.
+	pub fn dev_games(&self) -> Vec<DevGame> {
+		// The engine passes over a second archive of the same file name.
+		let mut seen = HashSet::new();
+		let mut found: Vec<DevGame> = self
+			.dirs
+			.all()
+			.filter_map(|dir| std::fs::read_dir(dir.join("games")).ok())
+			.flatten()
+			.filter_map(Result::ok)
+			.map(|entry| entry.path())
+			.filter(|path| path.is_dir())
+			.filter_map(|path| {
+				let folder = path.file_name()?.to_str()?.to_owned();
+				let modinfo = map_name::modinfo(&path)?;
+				let name = map_name::compose(&modinfo)?;
+				(checksum::modtype(&modinfo) == 1
+					&& name.ends_with(git::PLACEHOLDER)
+					&& seen.insert(folder.to_lowercase()))
+				.then_some(DevGame { name, folder })
+			})
+			.collect();
+		found.sort_by(|a, b| (&a.name, &a.folder).cmp(&(&b.name, &b.folder)));
+		found
+	}
+
+	/// The checkout in the folder `name`: how one of several checkouts of a
+	/// game is told from the others, as the engine takes a file name too.
+	fn dev_folder(&self, name: &str) -> Option<PathBuf> {
+		if !name.ends_with(".sdd") {
+			return None;
+		}
+		self.dev_games()
+			.iter()
+			.any(|game| game.folder == name)
+			.then(|| self.archive_file(name))?
 	}
 
 	/// The archive file name of every installed map, without its extension.

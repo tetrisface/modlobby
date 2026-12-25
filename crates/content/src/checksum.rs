@@ -526,7 +526,7 @@ fn with(mut needs: Vec<String>, implied: &str) -> Vec<String> {
 }
 
 /// `modtype = <n>` at the head of a line; 0, "hidden", when there is none.
-fn modtype(modinfo: &str) -> u32 {
+pub(crate) fn modtype(modinfo: &str) -> u32 {
 	modinfo
 		.lines()
 		.find_map(|line| {

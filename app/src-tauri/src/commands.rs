@@ -586,6 +586,7 @@ pub async fn skirmish_options(app: State<'_, App>) -> Result<SkirmishOptions> {
 		.collect();
 	Ok(SkirmishOptions {
 		games: library.installed_games(),
+		dev_games: library.dev_games(),
 		maps,
 		engines: library.installed_engines(),
 		ais: library.installed_ais(),
@@ -2248,6 +2249,7 @@ impl From<content::replays::Replay> for ReplayView {
 #[ts(export)]
 pub struct SkirmishOptions {
 	pub games: Vec<String>,
+	pub dev_games: Vec<content::DevGame>,
 	/// Archive file names, lowercased and underscored.
 	pub maps: Vec<String>,
 	pub engines: Vec<String>,

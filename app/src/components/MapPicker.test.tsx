@@ -1,7 +1,10 @@
 import { cleanup, fireEvent, render } from '@solidjs/testing-library'
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import type { MapFacts } from '../ipc/bindings/MapFacts'
-import { MapPicker } from './MapPicker'
+import type { DevGame } from '../ipc/bindings/DevGame'
+import { MapPicker, installed } from './MapPicker'
+
+const devGames = vi.hoisted(() => vi.fn((): DevGame[] => []))
 
 vi.mock('@tauri-apps/api/core', () => ({
 	invoke: vi.fn(),
@@ -16,7 +19,11 @@ vi.mock('@tauri-apps/api/core', () => ({
 vi.mock('../ipc/client', () => ({
 	api: {
 		skirmishOptions: () =>
-			Promise.resolve({ maps: ['Big Steppe 1.2', 'homemade 0.1'] }),
+			Promise.resolve({
+				maps: ['Big Steppe 1.2', 'homemade 0.1'],
+				games: ['Beyond All Reason test-2-b', 'Beyond All Reason test-1-a'],
+				devGames: devGames(),
+			}),
 	},
 	describeError: (error: unknown) => String(error),
 }))
@@ -219,5 +226,40 @@ describe('the map picker', () => {
 		fireEvent.input(search, { target: { value: 'ann' } })
 		await settle()
 		expect(shown(container)).toEqual(['Big Steppe'])
+	})
+})
+
+describe('checkouts of a game', () => {
+	const bar = (folder: string) => ({
+		name: 'Beyond All Reason $VERSION',
+		folder,
+	})
+
+	test('one leads the games, picked by its name', async () => {
+		devGames.mockReturnValue([bar('BAR.sdd')])
+		expect((await installed('Game')).slice(0, 2)).toEqual([
+			{
+				value: 'Beyond All Reason $VERSION',
+				label: 'Development: Beyond All Reason',
+			},
+			{
+				value: 'Beyond All Reason test-2-b',
+				label: 'Beyond All Reason test-2-b',
+			},
+		])
+	})
+
+	test('several are told apart, and picked, by their folders', async () => {
+		devGames.mockReturnValue([bar('BAR-feature.sdd'), bar('BAR.sdd')])
+		expect((await installed('Game')).slice(0, 2)).toEqual([
+			{
+				value: 'BAR-feature.sdd',
+				label: 'Development: Beyond All Reason (BAR-feature.sdd)',
+			},
+			{
+				value: 'BAR.sdd',
+				label: 'Development: Beyond All Reason (BAR.sdd)',
+			},
+		])
 	})
 })

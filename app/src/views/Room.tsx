@@ -22,6 +22,7 @@ import { MapEditor } from '../components/MapEditor'
 import {
 	MapPicker,
 	VersionPicker,
+	gameLabel,
 	installed,
 	picked,
 	published,
@@ -980,7 +981,7 @@ export function Room() {
 									Game{' '}
 									<Choice
 										what='game'
-										shown={b().gameName}
+										shown={gameLabel(b().gameName)}
 										picks={room.caps.picksContent || switchesGame()}
 									/>
 									<Show when={newerGame()}>
