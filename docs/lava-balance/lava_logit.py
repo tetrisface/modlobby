@@ -267,18 +267,20 @@ def report(path: Path, until: str | None, out: Path | None) -> None:
     coin = math.log(2)
     print(f'\nForecasts of games not yet seen: {scored.sum()} since 1 March, {bot.sum()} since the bot began on 4 September,')
     print(f'{(bot & even).sum()} of those called 45-55% by LOS ("even"). Intervals are 95%.')
+    print('"Before bot": favourites that won in all lobbies from 1 March to 3 September, which no lava rating had evened out.')
     print('Log loss is against LOS, lower is better. "Over a coin" is the share of a coin flip\'s log loss removed since 4 September.\n')
-    print(f'{"model":28s} {"favourite won, even games":26s} {"over a coin":12s} {"log loss, 4 September on":26s} log loss, 1 March on')
+    print(f'{"model":28s} {"favourite won, even games":26s} {"before bot":11s} {"over a coin":12s} {"log loss, 4 September on":26s} log loss, 1 March on')
     result = {'games': {'march': int(scored.sum()), 'bot': int(bot.sum()), 'even': int((bot & even).sum())}, 'ladder': [], 'calibration': [], 'counts': []}
     for name, p in forecasts.items():
         better = log_loss(p, won) - base
         hit = ((p >= 0.5) == (won == 1)).astype(float)
         cells = [mean_ci(better[scored], day[scored]), mean_ci(better[bot], day[bot]), mean_ci(hit[bot & even], day[bot & even])]
         text = [f'{m:+.4f} [{lo:+.4f}, {hi:+.4f}]' for m, lo, hi in cells[:2]]
+        before = hit[scored & ~bot].mean()
         skill = 1 - log_loss(p, won)[bot].mean() / coin
         won_even = f'{cells[2][0]:.1%} [{cells[2][1]:.1%}, {cells[2][2]:.1%}]'
-        print(f'{name:28s} {won_even:26s} {skill:<12.1%} {text[1]:26s} {text[0]}')
-        result['ladder'].append({'name': name, 'all': cells[0], 'bot': cells[1], 'even': cells[2], 'skill': skill})
+        print(f'{name:28s} {won_even:26s} {before:<11.1%} {skill:<12.1%} {text[1]:26s} {text[0]}')
+        result['ladder'].append({'name': name, 'all': cells[0], 'bot': cells[1], 'even': cells[2], 'before': before, 'skill': skill})
 
     print('\nWhen a model gives its favourite X%, how often does that side win? (number of games)')
     wide, fine = (0.5, 0.6, 0.7, 0.8, 0.9, 1.01), (0.5, 0.55, 0.6, 0.65, 0.7, 0.75, 1.01)

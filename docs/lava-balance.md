@@ -1,23 +1,35 @@
 # What LOS misses in lava games
 
-**Half the 50:50 lava games have a favourite, and it wins two in three.**
+**Nearly half the lopsided lava games could be avoided.**
 
-[lavabalance](https://github.com/mabn/lavabalance)'s rating, LOS, calls these games even. Three things it doesn't weigh tell the sides apart, and lavabalance already stores what they need. Using them to pick teams there is a [75-line patch](lava-balance/lava-logit-1.patch). No rating changes.
+[lavabalance](https://github.com/mabn/lavabalance)'s rating, LOS, already does most of the work of making teams fair. But in a simulation of real lobbies, 28 of 100 games still have a side with a 70% chance or better. Weighing three more things brings that to 15. lavabalance already stores what they need, and it's a [75-line patch](lava-balance/lava-logit-1.patch). No rating changes.
 
-![Of 1,045 games LOS called 45 to 55%, how often the model's favourite won, by how sure the model was: at 53% it won 49% of 251; at 57% it won 58% of 227; at 62% it won 64% of 187; at 67% it won 63% of 174; at 72% it won 68% of 105; at 79% it won 80% of 101](lava-balance/even-games.svg)
+![100 lava games by how strong the favourite is, with random teams, with LOS and with the model. The numbers are in the table below.](lava-balance/fair-games.svg)
 
-## What each addition buys
+Of 100 games, simulated on real lobbies where every player's true skill is known:
 
-| Forecast made from | Winners called in 100 "even" games | 95% range | Better than a coin, all games |
+| Teams made by | Stronger side wins | Favourite at 50 to 60% | 60 to 70% | 70 to 80% | 80% or more |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Random teams | 81 | 13 | 14 | 16 | 58 |
+| LOS, as today | 64 | 39 | 32 | 20 | 8 |
+| **With the model** | **61** | **52** | **33** | **13** | **2** |
+
+Perfect teams would put 50 in the first column.
+
+## What LOS misses
+
+In real games LOS calls even, it has already used all it knows. So 50 winners in 100 is its floor there, not its skill, and anything above 50 is something it missed.
+
+| Forecast made from | Winners called in 100 games LOS calls even | 95% range | In 100 games before the bot |
 | --- | ---: | ---: | ---: |
-| **LOS alone**<br>What the bot uses today: a rating from lava games only | 52 | 50 to 55 | 8% |
-| **LOS + OpenSkill**<br>Adds BAR's regular rating, from all maps | 57 | 53 to 60 | 10% |
-| **LOS + games this week**<br>Adds how much lava each player played in 7 days | 56 | 53 to 59 | 10% |
-| **LOS + both**<br>OpenSkill and games this week | 61 | 58 to 64 | 12% |
-| **The model**<br>LOS + both, and a side's three best count more | **61** | **58 to 64** | **13%** |
-| **The model + one more idea**<br>Very high ratings count less. No clear gain, left out | 61 | 59 to 64 | 13% |
+| **LOS alone**<br>What the bot uses today: a rating from lava games only | 52 | 50 to 55 | 80 |
+| **LOS + OpenSkill**<br>Adds BAR's regular rating, from all maps | 57 | 53 to 60 | 80 |
+| **LOS + games this week**<br>Adds how much lava each player played in 7 days | 56 | 53 to 59 | 80 |
+| **LOS + both**<br>OpenSkill and games this week | 61 | 58 to 64 | 80 |
+| **The model**<br>LOS + both, and a side's three best count more | **61** | **58 to 64** | **80** |
+| **The model + one more idea**<br>Very high ratings count less. No clear gain, left out | 61 | 59 to 64 | 80 |
 
-Every game was forecast from earlier games only. A coin flip calls 50 of 100. Last column: all 1,475 games since the bot began on 4 September, where 0% is saying 50:50 every time and 100% is always certain and right.
+Each game was forecast from earlier games only. The last column shows LOS's real skill: in lobbies from before the bot, which no lava rating had evened out, it calls 80 of 100, and the model does no better. The difference is in the close games, which are the ones a balancer makes.
 
 ## The whole model
 
@@ -32,14 +44,9 @@ chance   = 1 / (1 + e^(theirs − ours))
 
 Each line is summed over the side's players. μ is LOS's own, newcomer handicap included.
 
-To pick teams, try every split as today, and keep the one whose worst gap is smallest: in LOS, in the three best, in activity with OpenSkill, or in the total. Of the same lobbies since September, this many end up 60:40 or worse:
+To pick teams, try every split as today, and keep the one whose worst gap is smallest: in LOS, in the three best, in activity with OpenSkill, or in the total.
 
-| Teams picked by | 60:40 or worse |
-| --- | ---: |
-| lavabalance today | 60% |
-| **the model** | **11%** |
-
-Judged by the first table's last three forecasts, whichever is harshest. They weigh the same things the model evens out, so expect less in real games.
+It doesn't help every lobby. Of 100 simulated lobbies, 31 go from worse than 60:40 to better, and 18 go the other way, because nobody knows a player's true skill exactly.
 
 ## What it costs lavabalance to maintain
 
@@ -60,14 +67,14 @@ Little: one contained change to how teams are picked, and now and then a look at
 
 ## What isn't known yet
 
-- No live result. The forecasts were checked on real games; the better teams are judged by forecasts. A test with frozen constants on games after 24 December should finish in late January.
+- No live result. The forecasts were checked on real games, but the fairer teams come from a simulation that takes the model's formula as true. A test with frozen constants on games after 24 December should finish in late January.
 - Parties are not in the public feed, so their effect is not measured.
 - lavabalance has no OpenSkill for someone new to lava, so the patch counts them as average.
 - modlobby has picked teams this way since 25 December (0.2.35), in 8v8 lava rooms where lavabalance's bot isn't a boss ([its code](../app/src/lib/lava/model.ts)). Those games land in the same feed.
 
 ## Replicate it
 
-[lava_logit.py](lava-balance/lava_logit.py) is one Python file that needs only numpy. It downloads the public game feed, refits the constants and prints the numbers in the chart and the first table.
+[lava_logit.py](lava-balance/lava_logit.py) is one Python file that needs only numpy. It downloads the public game feed, refits the constants and prints the numbers in the forecast table.
 
 ```
 python lava_logit.py check   # worked example for testing a port
@@ -78,11 +85,12 @@ python lava_logit.py fit games.jsonl --until 2026-12-25
 <details>
 <summary>The fine print</summary>
 
-- Games with a hidden profile can't be scored from the feed, so the script uses 5,234 of 6,846. The full study included them and found the same: 53, 57, 57, 61, 60 and 62 winners in 100, from the top of the table down.
+- Games with a hidden profile can't be scored from the feed, so the script uses 5,234 of 6,846. The full study included them and found the same: 53, 57, 57, 61, 60 and 62 winners in 100, from the top of the forecast table down.
 - In log loss the script puts the model 0.031 ahead of LOS since September (95% range 0.017 to 0.045).
-- Counting the three best more calls no extra winners, but its percentages are closer to what happens.
+- In 206 of the games LOS called even, the model gave one side 70% or more, and that side won 74%.
 - The OpenSkill constant fitted only on games before the bot is 0.0145; only on games since, 0.0140.
-- For the 60% and 11%, teams were picked with constants from before September and judged by forecasts fitted after. About six of sixteen players change side.
+- The simulation isn't in the script. It replays real lobbies: 4,509 games as they were played, then 6,000 balanced ones, six times over. True skill is a player's final rating plus noise, drifting a little each game. Results are drawn from the model's formula, and LOS is updated on them by lavabalance's own rules.
+- Measured from random teams (0%) to perfect ones (100%), LOS removes 54% of the unfairness and the model 64%.
 - The study tried many ideas on one year of games, which is why the frozen test matters.
 - The patch is made against lavabalance `ffc1ea7`.
 
