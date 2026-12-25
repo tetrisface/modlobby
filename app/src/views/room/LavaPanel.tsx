@@ -111,9 +111,11 @@ function statedOs(skill: Skill | null): number | null {
 
 const percent = (chance: number) => `${(chance * 100).toFixed(1)}%`
 
-/** `50.0% (now 92.4%)`, or the split's chance alone. */
-const oddsText = ({ split, now }: Odds) =>
-	now === null ? percent(split) : `${percent(split)} (now ${percent(now)})`
+/** `92.4% → 50.0%`, or the split's chance alone where nothing is compared. */
+const oddsText = ({ split, now }: Odds, compared: boolean) =>
+	compared
+		? `${now === null ? 'n/a' : percent(now)} → ${percent(split)}`
+		: percent(split)
 
 /** Who is seated, on the ally team the room shows them on. */
 function seatedIn(room: RoomModel, skillOf: SkillOf): Seated[] {
@@ -230,16 +232,18 @@ export function LavaPanel(props: {
 											</For>
 										</div>
 										<div class='lava-odds'>
-											Team 1 wins:{' '}
+											{s().los.now === null
+												? 'Team 1 wins with this split: '
+												: 'Team 1 wins, current teams → this split: '}
 											<span title='By lava skill (LOS) alone, as lavabalance counts it'>
-												LOS {oddsText(s().los)}
+												LOS {oddsText(s().los, s().los.now !== null)}
 											</span>
 											<Show when={s().model}>
 												{(odds) => (
 													<>
 														{' · '}
 														<span title='By lava skill (LOS), the three best of each side, lava games in the past 7 days and OpenSkill (OS). The split evens out each of them.'>
-															LOS+OS {oddsText(odds())}
+															LOS+OS {oddsText(odds(), s().los.now !== null)}
 														</span>
 													</>
 												)}

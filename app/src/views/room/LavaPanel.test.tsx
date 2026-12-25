@@ -133,15 +133,19 @@ describe('the panel', () => {
 		kOs: 0.0125,
 		osUnknown: 18.3,
 	}
-	/** Sixteen equals to LOS; the first eight, all on team 1, hold OS 40. */
-	function opened(origin: Skill['origin'], published: LavaRoom['model']) {
+	/** Sixteen equals to LOS; the first eight hold OS 40, and sit on team 1. */
+	function opened(
+		origin: Skill['origin'],
+		published: LavaRoom['model'],
+		onTeam1 = 8,
+	) {
 		const room = {
 			...fakeRoom({ members: names }),
 			users: () =>
 				Object.fromEntries(
 					names.map((name, i) => [
 						name,
-						{ battleStatus: { player: true, allyTeam: i < 8 ? 0 : 1 } },
+						{ battleStatus: { player: true, allyTeam: i < onTeam1 ? 0 : 1 } },
 					]),
 				),
 		} as unknown as RoomModel
@@ -168,17 +172,27 @@ describe('the panel', () => {
 
 	test('states the chance by LOS and by the model, told apart by name', () => {
 		expect(opened('plugin', model)).toBe(
-			'Team 1 wins: LOS 50.0% (now 50.0%) · LOS+OS 50.0% (now 98.2%) · 8 change side',
+			'Team 1 wins, current teams → this split: LOS 50.0% → 50.0% · LOS+OS 98.2% → 50.0% · 8 change side',
 		)
 	})
 
 	test('takes no OpenSkill from a figure guessed from rank', () => {
-		expect(opened('rank', model)).toContain('LOS+OS 50.0% (now 50.0%)')
+		expect(opened('rank', model)).toContain('LOS+OS 50.0% → 50.0%')
 	})
 
 	test('states LOS alone without a model', () => {
 		expect(opened('plugin', null)).toMatch(
-			/^Team 1 wins: LOS 50\.0% \(now 50\.0%\) · \d+ change side$/,
+			/^Team 1 wins, current teams → this split: LOS 50\.0% → 50\.0% · \d+ change side$/,
+		)
+	})
+
+	test('says so where the current teams cannot be counted', () => {
+		// The model counts eight against eight only; LOS counts nine against seven.
+		expect(opened('plugin', model, 9)).toContain('· LOS+OS n/a → 50.0% ·')
+		cleanup()
+		// Everybody on one side is no two teams to anybody.
+		expect(opened('plugin', model, 16)).toContain(
+			'Team 1 wins with this split: LOS 50.0% · LOS+OS 50.0% ·',
 		)
 	})
 })
