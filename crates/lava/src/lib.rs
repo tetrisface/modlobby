@@ -53,7 +53,7 @@ pub const DOCUMENT_VERSION: u32 = 1;
 pub const CONTRACT: &str = "los-4";
 
 /// The function the app's balancer applies a model's weights in.
-pub const MODEL_FORM: &str = "mstar-1";
+pub const MODEL_FORM: &str = "lava-logit-1";
 
 /// How long a copy in memory is used before the server is asked again.
 pub const FRESH_FOR: Duration = Duration::from_secs(2 * 60);
@@ -610,7 +610,7 @@ mod tests {
 		let mut document = document("2026-12-20T21:00:00Z");
 		document["games7d"] = serde_json::json!([21, 0]);
 		document["model"] = serde_json::json!({
-			"form": "mstar-1",
+			"form": "lava-logit-1",
 			"wTop": 0.041, "wRest": 0.023, "kAct": 0.1, "kOs": 0.0125, "osUnknown": 18.3,
 		});
 		document
@@ -641,7 +641,7 @@ mod tests {
 	#[test]
 	fn ratings_still_read_where_the_model_cannot_be_used() {
 		let mut unknown_form = modelled();
-		unknown_form["model"] = serde_json::json!({ "form": "mstar-2", "matrix": [[1]] });
+		unknown_form["model"] = serde_json::json!({ "form": "lava-logit-2", "matrix": [[1]] });
 		let mut wild = modelled();
 		wild["model"]["wTop"] = 40.into();
 		let mut incomplete = modelled();
