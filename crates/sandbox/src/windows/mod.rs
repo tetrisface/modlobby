@@ -161,6 +161,15 @@ fn plan(policy: &Policy) -> Vec<(PathBuf, u32, acl::Inherit)> {
 			.iter()
 			.map(|place| (place.clone(), acl::READ | acl::EXECUTE, acl::Inherit::Tree)),
 	);
+	// The game can make links here itself, and one it planted must not let
+	// it in anywhere: only to an archive, which it cannot make elsewhere.
+	plan.extend(
+		own_dirs(&policy.write)
+			.iter()
+			.flat_map(|dir| linked_dirs(dir))
+			.filter(|target| in_archive(target))
+			.map(|target| (target, acl::READ, acl::Inherit::Tree)),
+	);
 	add_parents(policy, &mut plan);
 	plan
 }
@@ -384,6 +393,15 @@ fn content_target(target: &Path) -> bool {
 		Some(profile) => !profile.starts_with(target),
 		None => true,
 	}
+}
+
+/// Whether `dir` is a game's or a map's folder, or directly in one.
+fn in_archive(dir: &Path) -> bool {
+	dir.ancestors().take(2).any(|dir| {
+		["modinfo.lua", "mapinfo.lua"]
+			.iter()
+			.any(|info| dir.join(info).is_file())
+	})
 }
 
 /// Where a link leads, canonical; `None` for anything that is not a link to
@@ -807,6 +825,71 @@ mod tests {
 		);
 	}
 
+	fn junction(at: &Path, to: &Path) {
+		let made = std::process::Command::new("cmd")
+			.args(["/c", "mklink", "/J"])
+			.arg(at)
+			.arg(to)
+			.output()
+			.unwrap();
+		assert!(
+			made.status.success(),
+			"{}",
+			String::from_utf8_lossy(&made.stderr)
+		);
+	}
+
+	/// The engine walks into a checkout linked into the write directory's own
+	/// `games/`, whole or a link per folder, and dies on one it cannot read.
+	/// The game can make links there too, so one to anything but an archive
+	/// lets it in nowhere.
+	#[test]
+	fn a_link_in_the_write_directory_is_granted_only_to_an_archive() {
+		let dir = tempfile::tempdir().unwrap();
+		let write = dir.path().join("data");
+		let (games, engine) = (write.join("games"), write.join("engine"));
+		let by_folder = games.join("ByFolder.sdd");
+		let checkout = dir.path().join("checkout");
+		let other = dir.path().join("other");
+		let private = dir.path().join("private");
+		for made in [
+			&by_folder,
+			&engine,
+			&checkout,
+			&other.join("anims"),
+			&private,
+		] {
+			std::fs::create_dir_all(made).unwrap();
+		}
+		std::fs::write(checkout.join("modinfo.lua"), "").unwrap();
+		std::fs::write(other.join("modinfo.lua"), "").unwrap();
+		junction(&games.join("Whole.sdd"), &checkout);
+		junction(&by_folder.join("anims"), &other.join("anims"));
+		junction(&games.join("Planted.sdd"), &private);
+
+		let planned = plan(&Policy {
+			exe_dirs: Vec::new(),
+			roots: Vec::new(),
+			write,
+			read_only: vec![engine],
+			network: Network::None,
+			env: Vec::new(),
+			grants_file: dir.path().join("grants.json"),
+			profile: crate::Profile::Bar,
+		});
+		let of = |path: &Path| {
+			let path = plain(std::fs::canonicalize(path).unwrap());
+			planned
+				.iter()
+				.find(|(held, _, _)| *held == path)
+				.map(|(_, access, inherit)| (*access, *inherit))
+		};
+		let read = Some((acl::READ, acl::Inherit::Tree));
+		assert_eq!(of(&checkout), read, "{planned:?}");
+		assert_eq!(of(&other.join("anims")), read, "{planned:?}");
+		assert_eq!(of(&private), None, "{planned:?}");
+	}
+
 	/// Links are followed in a content directory and one level into an
 	/// archive directory, never further, and never to anything that holds
 	/// the user's profile, a data root or a drive.
@@ -820,19 +903,6 @@ mod tests {
 		let checkout = dir.path().join("checkout");
 		std::fs::create_dir_all(checkout.join("anims")).unwrap();
 		std::fs::create_dir_all(checkout.join("deeper").join("more")).unwrap();
-		let junction = |at: &Path, to: &Path| {
-			let made = std::process::Command::new("cmd")
-				.args(["/c", "mklink", "/J"])
-				.arg(at)
-				.arg(to)
-				.output()
-				.unwrap();
-			assert!(
-				made.status.success(),
-				"{}",
-				String::from_utf8_lossy(&made.stderr)
-			);
-		};
 		// one level inside an archive: followed
 		junction(&archive.join("anims"), &checkout.join("anims"));
 		// a link inside a link target: not followed
