@@ -52,7 +52,7 @@ export function leftOutNote(pick: Pick): { text: string; tip: string } | null {
 	return {
 		text: `left out ${named}`,
 		tip: [
-			'Programs and archives: the game never loads them, so modlobby does not unpack them',
+			'Programs and archives, whatever their names say: the game never loads them, so modlobby leaves them out',
 			...files,
 		].join('\n'),
 	}

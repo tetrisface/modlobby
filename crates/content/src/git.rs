@@ -43,22 +43,70 @@ const MOST_ATTRIBUTES: u64 = 1 << 20;
 /// loads them -- it skips an archive inside a directory archive -- and an
 /// archive would hide whatever it holds from this very list. Scripts stay:
 /// they are a repository's tooling, and anyone can read them.
+#[rustfmt::skip]
 const PROGRAMS_AND_ARCHIVES: &[&str] = &[
-	"exe", "com", "scr", "pif", "msi", "msix", "appx", "dll", "sys", "cpl", "ocx", "lnk", "so",
-	"dylib", "jar", "apk", "deb", "rpm", "dmg", "pkg", "appimage", "zip", "7z", "rar", "sdz",
-	"sd7", "tar", "gz", "tgz", "bz2", "xz", "zst", "cab", "iso", "img", "vhd", "vhdx",
+	"exe", "com", "scr", "pif", "msi", "msix", "msixbundle", "appx", "appxbundle", "dll", "sys",
+	"cpl", "ocx", "lnk", "chm", "so", "dylib", "pyd", "node", "class", "jar", "war", "apk", "deb",
+	"rpm", "dmg", "pkg", "appimage", "zip", "7z", "rar", "sdz", "sd7", "tar", "gz", "tgz", "bz2",
+	"xz", "lzma", "lz4", "zst", "cab", "iso", "img", "vhd", "vhdx",
 ];
 
 /// Whether `path`, as a tree names it, is a program or an archive: what a
-/// mod's build leaves out. A name says what a file is, not what it holds;
-/// the sandbox is what holds a renamed one.
+/// mod's build leaves out. Numbers after the extension are a library's
+/// version (`libfoo.so.1.2`) or an archive's part (`assets.7z.001`).
 pub fn program_or_archive(path: &str) -> bool {
 	let name = path.rsplit('/').next().unwrap_or(path);
-	name.rsplit_once('.').is_some_and(|(_, extension)| {
-		PROGRAMS_AND_ARCHIVES
-			.iter()
-			.any(|left| extension.eq_ignore_ascii_case(left))
-	})
+	name.split_once('.')
+		.and_then(|(_, extensions)| {
+			extensions
+				.rsplit('.')
+				.find(|part| part.contains(|c: char| !c.is_ascii_digit()))
+		})
+		.is_some_and(|extension| {
+			PROGRAMS_AND_ARCHIVES
+				.iter()
+				.any(|left| extension.eq_ignore_ascii_case(left))
+		})
+}
+
+/// How much of a file [`extension_by_contents`] reads: a Windows program's
+/// first header.
+const HEAD: u64 = 64;
+
+/// The extension a program or an archive should have, by its first bytes,
+/// whatever it is named; `None` for anything else. A gzip stream is none of
+/// these: the engine loads a gzipped `.blend`. What gets past this is held by
+/// the sandbox.
+fn extension_by_contents(head: &[u8]) -> Option<&'static str> {
+	const SIGNATURES: &[(&[u8], &str)] = &[
+		(b"\x7fELF", ".so"),
+		(b"\xfe\xed\xfa\xce", ".dylib"),
+		(b"\xfe\xed\xfa\xcf", ".dylib"),
+		(b"\xce\xfa\xed\xfe", ".dylib"),
+		(b"\xcf\xfa\xed\xfe", ".dylib"),
+		// Java's, and a macOS program's for more than one processor.
+		(b"\xca\xfe\xba\xbe", ".class"),
+		(b"PK\x03\x04", ".zip"),
+		(b"7z\xbc\xaf\x27\x1c", ".7z"),
+		(b"Rar!\x1a\x07", ".rar"),
+		(b"MSCF\0\0\0\0", ".cab"),
+	];
+	// A text can start with these two letters, but holds no zero byte.
+	if head.starts_with(b"MZ") && head.contains(&0) {
+		return Some(".exe");
+	}
+	SIGNATURES
+		.iter()
+		.find(|(signature, _)| head.starts_with(signature))
+		.map(|(_, extension)| *extension)
+}
+
+fn head_of(path: &Path) -> std::io::Result<Vec<u8>> {
+	let mut head = Vec::new();
+	std::fs::File::open(path)?
+		.take(HEAD)
+		.read_to_end(&mut head)?;
+	Ok(head)
 }
 
 /// Appended to a build's file name, where what it left out is recorded:
@@ -542,15 +590,12 @@ impl Listed {
 	}
 
 	/// The listing with the blobs `leave_out` names moved out of the build.
-	fn leaving_out(mut self, leave_out: fn(&str) -> bool) -> Self {
-		let (left_out, blobs) = std::mem::take(&mut self.blobs)
+	fn leaving_out(mut self, leave_out: impl Fn(&str) -> bool) -> Self {
+		let (left_out, blobs): (BTreeSet<_>, _) = std::mem::take(&mut self.blobs)
 			.into_iter()
 			.partition(|path| leave_out(path));
-		Self {
-			blobs,
-			left_out,
-			..self
-		}
+		self.left_out.extend(left_out);
+		Self { blobs, ..self }
 	}
 }
 
@@ -1032,7 +1077,8 @@ pub async fn build_commit(
 /// proved against the blob the commit names. What `git archive` left out
 /// (`export-ignore`) or wrote otherwise (`export-subst`, line ends the root
 /// `.gitattributes` does not explain) is fetched as committed. What
-/// `leave_out` names is neither unpacked nor fetched. Its tree, as built.
+/// `leave_out` names is neither unpacked nor fetched, and a file that turns
+/// out to be such a one under another name is removed. Its tree, as built.
 ///
 /// ponytail: files fetched one at a time; a repository whose archive differs
 /// from its tree in thousands of files builds slowly.
@@ -1111,22 +1157,30 @@ async fn checkout(
 	unpacked?;
 	// Only what the build holds: one left out is missing, and would be
 	// fetched raw.
+	let mut disguised = BTreeSet::new();
 	for entry in tree
 		.tree
 		.iter()
 		.filter(|entry| listed.blobs.contains(&entry.path))
 	{
-		prove(http, api, repo, sha, into, entry, budget, spent).await?;
+		let path = prove(http, api, repo, sha, into, entry, budget, spent).await?;
+		// Looked at once proved: the archive can hold other bytes than the
+		// commit.
+		let head = head_of(&path).map_err(|err| format!("{}: {err}", entry.path))?;
+		if extension_by_contents(&head).is_some_and(leave_out) {
+			disguised.insert(entry.path.as_str());
+		}
 	}
-	// What the archive held that the tree does not name goes: the build is
-	// the tree, nothing else.
+	let listed = listed.leaving_out(|path| disguised.contains(path));
+	// What the listing does not name goes: a file only the archive held, or
+	// one left out for its contents.
 	let dropped = keep_only(into, &listed)?;
 	if dropped > 0 {
 		tracing::info!(
 			repo,
 			sha,
 			dropped,
-			"archive files the tree does not name were dropped"
+			"unpacked files the build does not hold were dropped"
 		);
 	}
 	matches_tree(into, &listed)?;
@@ -1134,7 +1188,8 @@ async fn checkout(
 }
 
 /// A file as committed: kept when its blob hash is the tree's, else fetched
-/// from where GitHub serves it raw, and held to the tree there too.
+/// from where GitHub serves it raw, and held to the tree there too. Where it
+/// is.
 #[allow(clippy::too_many_arguments)]
 async fn prove(
 	http: &reqwest::Client,
@@ -1145,7 +1200,7 @@ async fn prove(
 	entry: &TreeEntry,
 	budget: &Budget,
 	spent: &mut Spent,
-) -> Result<(), String> {
+) -> Result<PathBuf, String> {
 	let parts: Vec<&str> = entry.path.split('/').collect();
 	let inside = parts
 		.iter()
@@ -1156,7 +1211,7 @@ async fn prove(
 	}
 	let path = into.join(&relative);
 	if blob_hash_of(&path).is_ok_and(|held| held == entry.sha) {
-		return Ok(());
+		return Ok(path);
 	}
 	let mut url = reqwest::Url::parse(&api.raw).map_err(|err| err.to_string())?;
 	url.path_segments_mut()
@@ -1190,7 +1245,8 @@ async fn prove(
 	if let Some(parent) = path.parent() {
 		std::fs::create_dir_all(parent).map_err(|err| err.to_string())?;
 	}
-	std::fs::write(&path, &bytes).map_err(|err| format!("{}: {err}", entry.path))
+	std::fs::write(&path, &bytes).map_err(|err| format!("{}: {err}", entry.path))?;
+	Ok(path)
 }
 
 /// Git's name for a file's contents: SHA-1 over `blob <length>\0` and them.
@@ -2063,6 +2119,22 @@ mod tests {
 		assert!(!staging_left(&games));
 	}
 
+	async fn build_mod(server: &MockServer, games: &Path, leave_out: fn(&str) -> bool) -> PathBuf {
+		build_commit(
+			&client(),
+			&Api::at(&server.uri()),
+			"dev/Mod",
+			BUILD_SHA,
+			None,
+			games,
+			&Budget::default(),
+			leave_out,
+			|_, _| {},
+		)
+		.await
+		.unwrap()
+	}
+
 	/// A mod's build holds no program or archive, its submodules' included,
 	/// and says which it left out; a build of the same name that leaves
 	/// nothing out, a game's, holds them and says nothing.
@@ -2095,26 +2167,8 @@ mod tests {
 			&[],
 		)
 		.await;
-		let build = |leave_out: fn(&str) -> bool| {
-			let (server, games) = (&server, &games);
-			async move {
-				build_commit(
-					&client(),
-					&Api::at(&server.uri()),
-					"dev/Mod",
-					BUILD_SHA,
-					None,
-					games,
-					&Budget::default(),
-					leave_out,
-					|_, _| {},
-				)
-				.await
-				.unwrap()
-			}
-		};
 
-		let built = build(program_or_archive).await;
+		let built = build_mod(&server, &games, program_or_archive).await;
 		assert_eq!(
 			left_out(&built),
 			["assets.zip", "lib/bin/helper.dll", "tools/Setup.EXE"]
@@ -2125,9 +2179,77 @@ mod tests {
 		assert!(built.join("tools/build.bat").exists());
 		assert!(built.join("lib/x.lua").exists());
 
-		let built = build(|_| false).await;
+		let built = build_mod(&server, &games, |_| false).await;
 		assert!(left_out(&built).is_empty());
 		assert!(built.join("assets.zip").exists());
+	}
+
+	#[test]
+	fn programs_and_archives_are_known_by_the_last_extension_that_is_not_a_number() {
+		for left in [
+			"tools/Setup.EXE",
+			"lib/libfoo.so",
+			"lib/libfoo.so.1.2.3",
+			"assets.7z.001",
+			"python/fast.pyd",
+			"Installer.msixbundle",
+		] {
+			assert!(program_or_archive(left), "{left}");
+		}
+		for kept in [
+			"LICENSE",
+			"exe",
+			"zip.1",
+			"notes/1.2.3",
+			"units/a.lua",
+			"icons/arm.so.png",
+			"assets.zip/readme.txt",
+		] {
+			assert!(!program_or_archive(kept), "{kept}");
+		}
+	}
+
+	/// A program or archive under another name is left out like one named as
+	/// it is; what only looks like one is kept, and so is a compressed
+	/// Blender model, which the engine loads.
+	#[tokio::test]
+	async fn a_mod_is_built_without_programs_and_archives_under_other_names() {
+		let dir = tempfile::tempdir().unwrap();
+		let games = dir.path().join("games");
+		std::fs::create_dir(&games).unwrap();
+		let server = MockServer::start().await;
+		let program: &[u8] = b"MZ\x90\0\x03\0\0\0\x04\0\0\0\xff\xff\0\0";
+		repo_at(
+			&server,
+			"dev/Mod",
+			BUILD_SHA,
+			&[
+				("modinfo.lua", b"name = 'Mod'\n"),
+				("unitpics/skin.png", program),
+				("run", b"\x7fELF\x02\x01\x01\0"),
+				("data/pack.dat", b"PK\x03\x04\x14\0"),
+				("data/more.dat", b"7z\xbc\xaf\x27\x1c\0\x04"),
+				("MZ.lua", b"MZ = 5\nreturn MZ\n"),
+				("objects3d/a.blend", b"\x1f\x8b\x08\0"),
+				("empty.txt", b""),
+			],
+			&[],
+		)
+		.await;
+
+		let built = build_mod(&server, &games, program_or_archive).await;
+		let disguised = ["data/more.dat", "data/pack.dat", "run", "unitpics/skin.png"];
+		assert_eq!(left_out(&built), disguised);
+		for gone in disguised {
+			assert!(!built.join(gone).exists(), "{gone} was built");
+		}
+		for kept in ["modinfo.lua", "MZ.lua", "objects3d/a.blend", "empty.txt"] {
+			assert!(built.join(kept).exists(), "{kept} was left out");
+		}
+
+		let built = build_mod(&server, &games, |_| false).await;
+		assert!(left_out(&built).is_empty());
+		assert!(built.join("unitpics/skin.png").exists());
 	}
 
 	// ------------------------------------------------------ the tree rules
