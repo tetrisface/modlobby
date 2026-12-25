@@ -155,21 +155,20 @@ fn plan(policy: &Policy) -> Vec<(PathBuf, u32, acl::Inherit)> {
 			.filter(|dir| !policy.read_only.contains(dir))
 			.map(|dir| (dir, acl::MODIFY, acl::Inherit::Tree)),
 	);
-	plan.extend(
-		policy
-			.read_only
-			.iter()
-			.map(|place| (place.clone(), acl::READ | acl::EXECUTE, acl::Inherit::Tree)),
-	);
-	// The game can make links here itself, and one it planted must not let
-	// it in anywhere: only to an archive, which it cannot make elsewhere.
-	plan.extend(
-		own_dirs(&policy.write)
-			.iter()
-			.flat_map(|dir| linked_dirs(dir))
-			.filter(|target| in_archive(target))
-			.map(|target| (target, acl::READ, acl::Inherit::Tree)),
-	);
+	// Links are followed from these alone: anywhere else in the write
+	// directory the game could have made one, to let itself in.
+	for place in policy
+		.read_only
+		.iter()
+		.filter(|place| content_target(place))
+	{
+		plan.push((place.clone(), acl::READ | acl::EXECUTE, acl::Inherit::Tree));
+		plan.extend(
+			linked_dirs(place)
+				.into_iter()
+				.map(|target| (target, acl::READ, acl::Inherit::Tree)),
+		);
+	}
 	add_parents(policy, &mut plan);
 	plan
 }
@@ -393,15 +392,6 @@ fn content_target(target: &Path) -> bool {
 		Some(profile) => !profile.starts_with(target),
 		None => true,
 	}
-}
-
-/// Whether `dir` is a game's or a map's folder, or directly in one.
-fn in_archive(dir: &Path) -> bool {
-	dir.ancestors().take(2).any(|dir| {
-		["modinfo.lua", "mapinfo.lua"]
-			.iter()
-			.any(|info| dir.join(info).is_file())
-	})
 }
 
 /// Where a link leads, canonical; `None` for anything that is not a link to
@@ -839,39 +829,33 @@ mod tests {
 		);
 	}
 
-	/// The engine walks into a checkout linked into the write directory's own
+	/// The engine walks into a folder linked into the write directory's own
 	/// `games/`, whole or a link per folder, and dies on one it cannot read.
-	/// The game can make links there too, so one to anything but an archive
-	/// lets it in nowhere.
+	/// Followed only from a place the game cannot write: anywhere else it
+	/// could have made the link itself.
 	#[test]
-	fn a_link_in_the_write_directory_is_granted_only_to_an_archive() {
+	fn a_link_in_the_write_directory_is_followed_from_a_read_only_place_alone() {
 		let dir = tempfile::tempdir().unwrap();
 		let write = dir.path().join("data");
-		let (games, engine) = (write.join("games"), write.join("engine"));
+		let games = write.join("games");
 		let by_folder = games.join("ByFolder.sdd");
-		let checkout = dir.path().join("checkout");
-		let other = dir.path().join("other");
-		let private = dir.path().join("private");
-		for made in [
-			&by_folder,
-			&engine,
-			&checkout,
-			&other.join("anims"),
-			&private,
-		] {
+		let writable = write.join("LuaUI");
+		let to = |name: &str| dir.path().join(name);
+		for made in [&by_folder, &writable] {
 			std::fs::create_dir_all(made).unwrap();
 		}
-		std::fs::write(checkout.join("modinfo.lua"), "").unwrap();
-		std::fs::write(other.join("modinfo.lua"), "").unwrap();
-		junction(&games.join("Whole.sdd"), &checkout);
-		junction(&by_folder.join("anims"), &other.join("anims"));
-		junction(&games.join("Planted.sdd"), &private);
+		for made in ["checkout", "anims", "private"] {
+			std::fs::create_dir_all(to(made)).unwrap();
+		}
+		junction(&games.join("Whole.sdd"), &to("checkout"));
+		junction(&by_folder.join("anims"), &to("anims"));
+		junction(&writable.join("Planted"), &to("private"));
 
 		let planned = plan(&Policy {
 			exe_dirs: Vec::new(),
 			roots: Vec::new(),
 			write,
-			read_only: vec![engine],
+			read_only: vec![games, PathBuf::from("C:\\")],
 			network: Network::None,
 			env: Vec::new(),
 			grants_file: dir.path().join("grants.json"),
@@ -882,12 +866,15 @@ mod tests {
 			planned
 				.iter()
 				.find(|(held, _, _)| *held == path)
-				.map(|(_, access, inherit)| (*access, *inherit))
+				.map(|(_, access, _)| *access)
 		};
-		let read = Some((acl::READ, acl::Inherit::Tree));
-		assert_eq!(of(&checkout), read, "{planned:?}");
-		assert_eq!(of(&other.join("anims")), read, "{planned:?}");
-		assert_eq!(of(&private), None, "{planned:?}");
+		assert_eq!(of(&to("checkout")), Some(acl::READ), "{planned:?}");
+		assert_eq!(of(&to("anims")), Some(acl::READ), "{planned:?}");
+		assert_eq!(of(&to("private")), None, "{planned:?}");
+		assert!(
+			!planned.iter().any(|(held, _, _)| held == Path::new("C:\\")),
+			"a whole drive: {planned:?}"
+		);
 	}
 
 	/// Links are followed in a content directory and one level into an

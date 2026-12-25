@@ -185,8 +185,15 @@ pub const SANDBOX_CONFIG: &str = "springsettings.sandbox.cfg";
 /// grant reaches the files in the data directory and the directories there
 /// at launch, never one made during the game, so the ones BAR writes in --
 /// replays, screenshots, saves, its cache, widget settings -- are there
-/// first. `engine` is made so the game cannot make it and fill it.
-const HOME_DIRS: &[&str] = &["engine", "demos", "screenshots", "Saves", "cache", "LuaUI"];
+/// first.
+const HOME_DIRS: &[&str] = &["demos", "screenshots", "Saves", "cache", "LuaUI"];
+
+/// Read-only to BAR in the sandbox, in the data directory: where an engine
+/// started outside it later takes its programs, bots and games from. Made
+/// before BAR runs too, so the game cannot make one and fill it.
+const LOADED_LATER: &[&str] = &[
+	"engine", "AI", "base", "games", "maps", "packages", "pool", "rapid",
+];
 
 /// How an engine is started: as any game; as any game but reading the mod
 /// builds too, because the player trusts every mod it loads with their own
@@ -215,7 +222,7 @@ pub enum Mode<'a> {
 		set: Option<crate::modsettings::ModSet>,
 	},
 	/// BAR in the sandbox, by the player's choice: writing the normal data
-	/// directory, `engine/` aside, on a copy of their settings.
+	/// directory, [`LOADED_LATER`] aside, on a copy of their settings.
 	Home(Home<'a>),
 }
 
@@ -590,8 +597,8 @@ pub async fn spawn(
 }
 
 /// BAR in the sandbox: the normal data directory its one writable place,
-/// with `engine/` read-only, since engines and pr-downloader there run
-/// outside it later; the other installs read through views; and the
+/// with [`LOADED_LATER`] read-only, since engines outside it run and load
+/// what is there later; the other installs read through views; and the
 /// player's settings handed over as a copy, the way an open launch would
 /// resolve them, kept beside what went in so the changes go back at exit.
 /// No reset, seed or capture: BAR's files stay where BAR keeps them.
@@ -777,7 +784,10 @@ fn home_policy(
 		.map_err(|err| format!("making the content views: {err}"))?;
 	Ok(sandbox::Policy {
 		write: dirs.write.clone(),
-		read_only: vec![dirs.write.join("engine")],
+		read_only: LOADED_LATER
+			.iter()
+			.map(|dir| crate::mods::content_dir(&dirs.write, dir))
+			.collect(),
 		profile: sandbox::Profile::Bar,
 		..crate::mods::policy(
 			engine,
@@ -789,9 +799,9 @@ fn home_policy(
 	})
 }
 
-/// Makes [`HOME_DIRS`] in the data directory `write`.
+/// Makes [`HOME_DIRS`] and [`LOADED_LATER`] in the data directory `write`.
 fn make_home_dirs(write: &Path) -> Result<(), String> {
-	for made in HOME_DIRS {
+	for made in HOME_DIRS.iter().chain(LOADED_LATER) {
 		std::fs::create_dir_all(write.join(made))
 			.map_err(|err| format!("preparing the data directory: {err}"))?;
 	}
@@ -1494,8 +1504,17 @@ pub(crate) mod confined {
 		);
 	}
 
+	/// Where an engine outside the sandbox takes programs, bots and games from.
+	fn loaded_later(write: &Path) -> Vec<PathBuf> {
+		[
+			"engine", "AI", "base", "games", "maps", "packages", "pool", "rapid",
+		]
+		.map(|dir| write.join(dir))
+		.to_vec()
+	}
+
 	#[tokio::test]
-	async fn home_writes_the_data_dir_and_keeps_engine_read_only() {
+	async fn home_writes_the_data_dir_and_keeps_what_an_engine_loads_read_only() {
 		let dir = tempfile::tempdir().unwrap();
 		let dirs = engine_in(dir.path());
 		std::fs::write(
@@ -1535,7 +1554,7 @@ pub(crate) mod confined {
 			.clone()
 			.expect("the confinement was asked");
 		assert_eq!(policy.write, dirs.write);
-		assert_eq!(policy.read_only, [dirs.write.join("engine")]);
+		assert_eq!(policy.read_only, loaded_later(&dirs.write));
 		assert_eq!(
 			policy.profile,
 			sandbox::Profile::Bar,
@@ -1570,10 +1589,10 @@ pub(crate) mod confined {
 	}
 
 	/// What BAR makes later in its data directory would carry no grant for
-	/// the sandbox, and an `engine/` it made itself would be its own to fill:
-	/// both are made before the launch.
+	/// the sandbox, and an `engine/` or `AI/` it made itself would be its own
+	/// to fill: all are made before the launch.
 	#[tokio::test]
-	async fn home_makes_the_dirs_bar_writes_and_the_engine_dir_first() {
+	async fn home_makes_the_dirs_bar_writes_and_the_read_only_ones_first() {
 		let dir = tempfile::tempdir().unwrap();
 		let elsewhere = engine_in(dir.path());
 		let mine = dir.path().join("mine");
@@ -1604,15 +1623,52 @@ pub(crate) mod confined {
 			}),
 		)
 		.await;
-		for made in ["engine", "demos", "screenshots", "Saves", "cache", "LuaUI"] {
+		for made in ["demos", "screenshots", "Saves", "cache", "LuaUI"] {
 			assert!(mine.join(made).is_dir(), "{made}");
+		}
+		for made in loaded_later(&mine) {
+			assert!(made.is_dir(), "{made:?}");
 		}
 		let policy = seen
 			.lock()
 			.unwrap()
 			.clone()
 			.expect("the confinement was asked");
-		assert_eq!(policy.read_only, [mine.join("engine")]);
+		assert_eq!(policy.read_only, loaded_later(&mine));
+	}
+
+	/// Maps kept on another drive: bubblewrap refuses to bind on a link, and
+	/// with it the whole launch, so the folder it leads to is what is bound.
+	#[test]
+	fn home_reads_a_linked_content_dir_at_its_target() {
+		let dir = tempfile::tempdir().unwrap();
+		let dirs = engine_in(dir.path());
+		let theirs = dir.path().join("my-maps");
+		std::fs::create_dir_all(&theirs).unwrap();
+		let maps = dirs.write.join("maps");
+		#[cfg(windows)]
+		junction::create(&theirs, &maps).unwrap();
+		#[cfg(unix)]
+		std::os::unix::fs::symlink(&theirs, &maps).unwrap();
+		let engine = find_engine(&dirs, "0.0.0", "").unwrap();
+		let policy = home_policy(
+			&dirs,
+			&engine,
+			&Home {
+				confinement: Arc::new(Recording {
+					seen: Arc::new(Mutex::new(None)),
+				}),
+				mods: &crate::mods::layout(&dirs.write),
+				network: sandbox::Network::None,
+				self_exe: dir.path().join("modlobby.exe"),
+				probe_cache: dir.path().join("probe.json"),
+				grants_file: dir.path().join("grants.json"),
+				before: dir.path().join("before.cfg"),
+			},
+		)
+		.unwrap();
+		assert!(policy.read_only.contains(&theirs), "{:?}", policy.read_only);
+		assert!(!policy.read_only.contains(&maps), "{:?}", policy.read_only);
 	}
 
 	#[tokio::test]
