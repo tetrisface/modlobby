@@ -117,6 +117,18 @@ const oddsText = ({ split, now }: Odds, compared: boolean) =>
 		? `${now === null ? 'n/a' : percent(now)} → ${percent(split)}`
 		: percent(split)
 
+/**
+ * Copies the selected names as one line, where a browser puts each on its own,
+ * and without their `(31)`. No name has a parenthesis in it.
+ */
+function copyNames(event: ClipboardEvent) {
+	const selected = window.getSelection()?.toString() ?? ''
+	const names = selected.replace(/(\s|\(\S*)+/g, ' ').trim()
+	if (!names) return
+	event.clipboardData?.setData('text/plain', names)
+	event.preventDefault()
+}
+
 /** Who is seated, on the ally team the room shows them on. */
 function seatedIn(room: RoomModel, skillOf: SkillOf): Seated[] {
 	const users = room.users()
@@ -210,7 +222,7 @@ export function LavaPanel(props: {
 							>
 								{(s) => (
 									<>
-										<div class='lava-teams'>
+										<div class='lava-teams' onCopy={copyNames}>
 											<For each={s().teams}>
 												{(team, index) => (
 													<div class='lava-team'>

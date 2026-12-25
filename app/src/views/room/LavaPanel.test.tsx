@@ -134,7 +134,7 @@ describe('the panel', () => {
 		osUnknown: 18.3,
 	}
 	/** Sixteen equals to LOS; the first eight hold OS 40, and sit on team 1. */
-	function opened(
+	function panel(
 		origin: Skill['origin'],
 		published: LavaRoom['model'],
 		onTeam1 = 8,
@@ -166,9 +166,29 @@ describe('the panel', () => {
 			</RoomProvider>
 		))
 		fireEvent.click(container.querySelector('.lava-open')!)
-		return container.querySelector('.lava-odds')!.textContent
+		return container
 	}
-	afterEach(cleanup)
+	const opened = (...how: Parameters<typeof panel>) =>
+		panel(...how).querySelector('.lava-odds')!.textContent
+	afterEach(() => {
+		cleanup()
+		vi.restoreAllMocks()
+	})
+
+	test('the teams are copied as one line of names', () => {
+		// As a browser reads the selection: every name is a box, so a line.
+		vi.spyOn(window, 'getSelection').mockReturnValue({
+			toString: () => 'Team 1\np0 (31)\n[x]p1 (–)\n\nTeam 2\np8\np9 (-3)\n',
+		} as Selection)
+		const setData = vi.fn()
+		const who = panel('plugin', model).querySelector('.lava-who')!
+		// False is the browser's own copy called off.
+		expect(fireEvent.copy(who, { clipboardData: { setData } })).toBe(false)
+		expect(setData).toHaveBeenCalledWith(
+			'text/plain',
+			'Team 1 p0 [x]p1 Team 2 p8 p9',
+		)
+	})
 
 	test('states the chance by LOS and by the model, told apart by name', () => {
 		expect(opened('plugin', model)).toBe(
