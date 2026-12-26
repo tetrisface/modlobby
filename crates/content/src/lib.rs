@@ -39,6 +39,7 @@ pub mod translation;
 
 use std::cmp::Ordering;
 use std::collections::HashSet;
+use std::ffi::{OsStr, OsString};
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 
@@ -455,6 +456,28 @@ impl Library {
 	/// The unpacked `games/*.sdd` whose `modinfo.lua` names it `display_name`.
 	fn unpacked_game(&self, display_name: &str) -> Option<PathBuf> {
 		self.game_archive(display_name).filter(|game| game.is_dir())
+	}
+
+	/// What `read` makes of `game`, or while that version has no answer -- it
+	/// is not installed, is damaged, or says it in a way `read` does not know
+	/// -- of the newest installed version of the same game that has one. With
+	/// the version that answered.
+	///
+	/// For describing a game, never for playing it: a launch and a sync check
+	/// are about the one version.
+	pub fn read_nearest<T>(
+		&self,
+		game: &str,
+		read: impl Fn(&str) -> Option<T>,
+	) -> Option<(String, T)> {
+		let others = || {
+			self.installed_games()
+				.into_iter()
+				.filter(|name| name != game && line(name) == line(game))
+		};
+		std::iter::once(game.to_owned())
+			.chain(std::iter::once_with(others).flatten())
+			.find_map(|version| read(&version).map(|found| (version, found)))
 	}
 
 	/// Every file under `prefix` in the game with this display name --
@@ -962,17 +985,10 @@ pub fn newest_first(names: &mut [String]) {
 /// The newest of `published` in the same line as `current`, when there is one
 /// newer than `current` itself.
 ///
-/// A game's line is its name up to where its version starts, which is what
-/// keeps `Beyond All Reason test-31232` from being offered as an update to
-/// `BYAR Chobby test-4627`. `current` is sorted along with the rest rather
-/// than looked up among them, so a version nothing publishes -- a local
-/// build, one rapid has dropped -- is compared and not assumed stale.
+/// `current` is sorted along with the rest rather than looked up among them,
+/// so a version nothing publishes -- a local build, one rapid has dropped --
+/// is compared and not assumed stale.
 pub fn newer_than(current: &str, published: &[String]) -> Option<String> {
-	fn line(name: &str) -> &str {
-		name.split(|c: char| c.is_ascii_digit())
-			.next()
-			.unwrap_or("")
-	}
 	let ours = line(current);
 	let mut same: Vec<String> = published
 		.iter()
@@ -982,6 +998,15 @@ pub fn newer_than(current: &str, published: &[String]) -> Option<String> {
 	same.push(current.to_owned());
 	newest_first(&mut same);
 	same.into_iter().next().filter(|newest| newest != current)
+}
+
+/// A game's line: its name up to where its version starts, which is what
+/// keeps `Beyond All Reason test-31232` from being offered as an update to
+/// `BYAR Chobby test-4627`.
+fn line(name: &str) -> &str {
+	name.split(|c: char| c.is_ascii_digit())
+		.next()
+		.unwrap_or("")
 }
 
 fn has_digit(name: &str) -> bool {
@@ -1037,13 +1062,23 @@ enum Run {
 
 impl Library {
 	/// Every game version whose package is actually on the disk, newest name
-	/// first. Rapid lists far more than is installed, so the `.sdp` decides.
+	/// first. Rapid lists far more than is installed, so the `.sdp` decides:
+	/// looked up in one listing of them, since asking the disk about each of a
+	/// hundred thousand index lines takes seconds.
 	pub fn installed_games(&self) -> Vec<String> {
+		let packages: HashSet<OsString> = self
+			.dirs
+			.all()
+			.filter_map(|dir| std::fs::read_dir(dir.join("packages")).ok())
+			.flatten()
+			.filter_map(Result::ok)
+			.map(|entry| entry.file_name())
+			.collect();
 		let mut names: Vec<String> = self
 			.rapid_entries()
 			.filter(|entry| {
 				!entry.name.is_empty()
-					&& self.any_has(Path::new("packages").join(format!("{}.sdp", entry.md5)))
+					&& packages.contains(OsStr::new(&format!("{}.sdp", entry.md5)))
 			})
 			.map(|entry| entry.name)
 			.collect();
@@ -1271,6 +1306,8 @@ mod hand_installed_tests {
 
 #[cfg(test)]
 mod listing_tests {
+	use std::io::Write;
+
 	use super::*;
 
 	#[test]
@@ -1399,6 +1436,92 @@ mod listing_tests {
 			ordered(&["local-build", "another-build"]),
 			["another-build", "local-build"]
 		);
+	}
+
+	/// Three BAR packages and a Chobby one on the disk; rapid lists a fourth
+	/// BAR version that is not.
+	fn several_versions() -> (tempfile::TempDir, Library) {
+		let dir = tempfile::tempdir().unwrap();
+		let repo = dir.path().join("rapid").join("repos.example").join("byar");
+		std::fs::create_dir_all(&repo).unwrap();
+		std::fs::create_dir_all(dir.path().join("packages")).unwrap();
+		let mut index = flate2::write::GzEncoder::new(
+			std::fs::File::create(repo.join("versions.gz")).unwrap(),
+			flate2::Compression::fast(),
+		);
+		for (digit, name, installed) in [
+			("1", "Beyond All Reason test-900-aaa", true),
+			("2", "Beyond All Reason test-1100-bbb", true),
+			("3", "Beyond All Reason test-1000-ccc", true),
+			("4", "Beyond All Reason test-1200-ddd", false),
+			("5", "BYAR Chobby test-9999-eee", true),
+		] {
+			let md5 = digit.repeat(32);
+			writeln!(index, "byar:git:{digit},{md5},,{name}").unwrap();
+			if installed {
+				let package = dir.path().join("packages").join(format!("{md5}.sdp"));
+				std::fs::write(package, b"").unwrap();
+			}
+		}
+		index.finish().unwrap();
+		let library = Library::new(DataDirs::only(dir.path()));
+		(dir, library)
+	}
+
+	/// The versions `read_nearest` asks for `game`, in order, when `readable`
+	/// says which of them has an answer; and the one that gave it.
+	fn asked(
+		library: &Library,
+		game: &str,
+		readable: impl Fn(&str) -> bool,
+	) -> (Vec<String>, Option<String>) {
+		let asked = std::cell::RefCell::new(Vec::new());
+		let answer = library.read_nearest(game, |version| {
+			asked.borrow_mut().push(version.to_owned());
+			readable(version).then_some(())
+		});
+		(asked.into_inner(), answer.map(|(version, ())| version))
+	}
+
+	#[test]
+	fn a_version_that_is_here_answers_for_itself() {
+		let (_dir, library) = several_versions();
+		let game = "Beyond All Reason test-900-aaa";
+		assert_eq!(
+			asked(&library, game, |version| library.has_game(version)),
+			(vec![game.to_owned()], Some(game.to_owned())),
+			"the newer ones are not even asked"
+		);
+	}
+
+	#[test]
+	fn a_missing_version_is_answered_by_the_newest_one_here() {
+		let (_dir, library) = several_versions();
+		let (_, answered) = asked(&library, "Beyond All Reason test-1200-ddd", |version| {
+			library.has_game(version)
+		});
+		assert_eq!(answered.as_deref(), Some("Beyond All Reason test-1100-bbb"));
+	}
+
+	#[test]
+	fn a_version_that_cannot_be_read_is_passed_over() {
+		let (_dir, library) = several_versions();
+		let (asked, answered) = asked(&library, "Beyond All Reason test-1100-bbb", |version| {
+			version.contains("test-900")
+		});
+		assert_eq!(answered.as_deref(), Some("Beyond All Reason test-900-aaa"));
+		assert_eq!(asked.len(), 3, "each version once: {asked:?}");
+	}
+
+	#[test]
+	fn another_game_never_answers() {
+		let (_dir, library) = several_versions();
+		assert_eq!(
+			asked(&library, "SplinterFaction 0.1.86", |_| false),
+			(vec!["SplinterFaction 0.1.86".to_owned()], None)
+		);
+		let (asked, _) = asked(&library, "BYAR Chobby test-1-fff", |_| false);
+		assert!(asked.iter().all(|name| name.starts_with("BYAR Chobby")));
 	}
 
 	/// The games list is every rapid package on the disk, so BAR sits beside

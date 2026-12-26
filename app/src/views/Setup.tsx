@@ -5,7 +5,6 @@ import {
 	Switch,
 	createEffect,
 	createMemo,
-	createResource,
 	createSignal,
 	on,
 } from 'solid-js'
@@ -13,7 +12,7 @@ import { ResizeHandle } from '../components/ResizeHandle'
 import { SearchBox } from '../components/SearchBox'
 import { Segmented } from '../components/Segmented'
 import { Query } from '../components/SettingRow'
-import { api } from '../ipc/client'
+import { createCatalogue, sourceNote } from '../lib/catalogue'
 import { createInspecting } from '../lib/inspecting'
 import { createRecent } from '../lib/recent'
 import {
@@ -43,6 +42,7 @@ import {
 	searchRows,
 	arrange,
 	tabs,
+	unlistedKeys,
 	voteOn,
 	wordsFor,
 	DOCUMENTS,
@@ -175,14 +175,20 @@ export function Setup() {
 		),
 	)
 
-	/**
-	 * The game's own option table, read from the copy installed on this machine
-	 * rather than shipped with the app — see `lib/setup`. Re-read when the room
-	 * changes game, which is also what keeps it matching the version in play.
-	 */
-	const [catalogue] = createResource(
-		() => room.battle()?.gameName,
-		(game) => api.gameModOptions(game).catch(() => []),
+	/** Re-read when the room changes game, so it matches the version in play. */
+	const catalogue = createCatalogue(() => room.battle()?.gameName, room.content)
+	const options = () => catalogue()?.options ?? []
+	const values = createMemo(() => readModOptions(room.my()?.scriptTags))
+	/** Whose options these are, when not the game's own; unsaid while that is being asked. */
+	const source = () => {
+		const [game, table] = [room.battle()?.gameName, catalogue()]
+		return catalogue.loading || !game || !table ? null : sourceNote(game, table)
+	}
+	/** Equal while the same keys, as the tweak slots below. */
+	const unlisted = createMemo(
+		() => (catalogue() === undefined ? [] : unlistedKeys(options(), values())),
+		undefined,
+		{ equals: (a, b) => a.join() === b.join() },
 	)
 	const space = tweakspaceFor(room)
 	/**
@@ -199,7 +205,7 @@ export function Setup() {
 		undefined,
 		{ equals: (a, b) => a.join() === b.join() },
 	)
-	const TABS = createMemo(() => tabs(catalogue() ?? [], extraSlots()))
+	const TABS = createMemo(() => tabs(options(), extraSlots(), unlisted()))
 
 	/**
 	 * The chosen tab is held as a key rather than as the tab itself: the table
@@ -221,8 +227,6 @@ export function Setup() {
 	const drafting = () => space.ws.desk
 	const openDrafts = () => space.openDesk(SCRATCH)
 	const closeDrafts = () => space.closeDesk()
-
-	const values = createMemo(() => readModOptions(room.my()?.scriptTags))
 
 	const editable = createMemo(() => canSet(room))
 
@@ -365,8 +369,8 @@ export function Setup() {
 
 	const history = () => room.my()?.history ?? []
 	const recent = createRecent(history)
-	const locks = createMemo(() => locksOf(catalogue() ?? [], values()))
-	const links = createMemo(() => linksOf(catalogue() ?? []))
+	const locks = createMemo(() => locksOf(options(), values()))
+	const links = createMemo(() => linksOf(options()))
 	const tabLinks = () => links().bySection.get(tab().key) ?? []
 
 	/** What the pane knows about a row beyond its value. */
@@ -453,6 +457,16 @@ export function Setup() {
 					onChange={setGrouped}
 				/>
 			</span>
+			<Show when={source()}>
+				{(note) => (
+					<span
+						class='setup-source'
+						title='The option list is read from the games installed here. A default can differ from one version to the next.'
+					>
+						{note()}
+					</span>
+				)}
+			</Show>
 		</div>
 	)
 	function open(next: Tab) {
@@ -560,7 +574,10 @@ export function Setup() {
 					<Presets />
 				</Match>
 				<Match when={pane() === 'history'}>
-					<History catalogue={catalogue() ?? []} />
+					<History
+						catalogue={options()}
+						exact={catalogue()?.version === room.battle()?.gameName}
+					/>
 				</Match>
 				<Match when={pane() === 'setup'}>
 					<div class='setup-tabs' ref={strip}>
@@ -687,9 +704,10 @@ export function Setup() {
 											empty={
 												searching()
 													? `Nothing matches "${needle().trim()}".`
-													: tab().key === ALL_TAB
-														? "Every setting is on BAR's default."
-														: "Every setting in this tab is on BAR's default."
+													: ((options().length === 0 ? source() : null) ??
+														(tab().key === ALL_TAB
+															? "Every setting is on BAR's default."
+															: "Every setting in this tab is on BAR's default."))
 											}
 											editable={editable()}
 											onDrafts={openDrafts}

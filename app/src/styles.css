@@ -3683,6 +3683,12 @@ body.resizing {
 	color: var(--faint);
 }
 
+.setup-source {
+	margin-left: auto;
+	font-size: 0.71875rem;
+	color: var(--muted);
+}
+
 .setup-detail {
 	display: flex;
 	flex-direction: column;

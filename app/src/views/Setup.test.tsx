@@ -94,7 +94,8 @@ describe('which face the pane opens on', () => {
 /** Every setting on the All tab, changed first, under the tabs' names. */
 async function list(room: RoomModel, options = fixtureOptions()) {
 	vi.mocked(invoke).mockImplementation(async (command: string) => {
-		if (command === 'game_modoptions') return options
+		if (command === 'game_modoptions')
+			return { version: room.battle()?.gameName, installed: true, options }
 		if (command === 'engine_def_tags') return { weapon: [] }
 		return []
 	})

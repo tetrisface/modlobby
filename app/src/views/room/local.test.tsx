@@ -88,7 +88,7 @@ beforeEach(() => {
 	vi.mocked(invoke).mockImplementation(async (command: string) => {
 		switch (command) {
 			case 'game_modoptions':
-				return OPTIONS
+				return { version: null, installed: true, options: OPTIONS }
 			case 'game_ais':
 				return [{ name: 'BARb', lua: false }]
 			case 'skirmish_options':
@@ -206,7 +206,8 @@ describe('the room with no server behind it', () => {
 						def: false,
 					},
 				]
-			if (command === 'game_modoptions') return OPTIONS
+			if (command === 'game_modoptions')
+				return { version: null, installed: true, options: OPTIONS }
 			// What the setup pane's tweak workspace asks the game and engine.
 			if (command === 'game_unit_names') return []
 			if (command === 'engine_def_tags') return { weapon: [] }

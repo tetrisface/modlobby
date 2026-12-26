@@ -240,7 +240,11 @@ const ANSWERS: Record<string, unknown> = {
 	auto_login: { settings, failures: [] },
 	engine_def_tags: { weapon: [] },
 	game_ais: [],
-	game_modoptions: OPTIONS,
+	game_modoptions: {
+		version: 'Beyond All Reason test-31134-8b3ae4c',
+		installed: true,
+		options: OPTIONS,
+	},
 	game_unit_names: [],
 	get_settings: settings,
 	is_fullscreen: false,

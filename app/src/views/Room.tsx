@@ -50,6 +50,7 @@ import { api, describeError } from '../ipc/client'
 import { clock } from '../lib/age'
 import { layoutLabel, spectators } from '../lib/battles'
 import { boxSignature, centre, outline } from '../lib/boxes'
+import { createCatalogue } from '../lib/catalogue'
 import {
 	SKIRMISH_COMMANDS,
 	SPADS_COMMANDS,
@@ -733,11 +734,8 @@ export function Room() {
 	const [mapIndexFacts] = createResource(mapFacts)
 
 	/** The game's modoptions, for the composer to finish; `Setup` reads its own. */
-	const [catalogue] = createResource(
-		() => battle()?.gameName,
-		(game) => api.gameModOptions(game).catch(() => []),
-	)
-	const settingNames = createMemo(() => settingKeys(catalogue() ?? []))
+	const catalogue = createCatalogue(() => battle()?.gameName, room.content)
+	const settingNames = createMemo(() => settingKeys(catalogue()?.options ?? []))
 	const vocabulary = (): Vocabulary => ({
 		names: battle()?.members ?? [],
 		commands: room.caps.spads ? SPADS_COMMANDS : SKIRMISH_COMMANDS,

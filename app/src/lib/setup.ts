@@ -125,6 +125,51 @@ export function isMapOption(option: ModOption): boolean {
 }
 
 /**
+ * Not one of BAR's tabs either: what the room holds and the option list does
+ * not have. A setting newer than the version the list was read from, or every
+ * setting when no list could be read. All that is known of one is its key and
+ * its value, so nothing says whether it is on its default.
+ */
+const UNLISTED = 'unlisted'
+
+export function isUnlisted(option: ModOption): boolean {
+	return option.section === UNLISTED
+}
+
+/** The keys `values` holds that `options` does not have. Tweak slots are never listed whole. */
+export function unlistedKeys(
+	options: readonly ModOption[],
+	values: Record<string, string>,
+): string[] {
+	const listed = new Set(options.map((option) => option.key))
+	return Object.keys(values)
+		.filter((key) => !listed.has(key) && tweakKey(key) === null)
+		.sort()
+}
+
+function unlistedTab(keys: readonly string[]): Tab {
+	const desc = 'Not in the option list that could be read here.'
+	return {
+		key: UNLISTED,
+		name: 'Unlisted',
+		desc,
+		groups: [
+			{
+				name: '',
+				options: keys.map((key) => ({
+					key,
+					name: key,
+					desc,
+					type: { other: UNLISTED },
+					section: UNLISTED,
+				})),
+			},
+		],
+		intro: [],
+	}
+}
+
+/**
  * Not one of BAR's tabs: the one that shows what is changed in all of them.
  * A room's four changed settings are spread over three tabs, and finding
  * them was a tour.
@@ -234,11 +279,13 @@ function mapTab(options: ModOption[]): Tab | null {
  * Every section with something in it is a tab, the ones Chobby hides or drops
  * (`dev`) too; BAR's `_DEV` reads as `DEV`. The map's section is the Map tab.
  *
- * `extra` is tweak slots past the twenty that the room has used.
+ * `extra` is tweak slots past the twenty that the room has used; `unlisted`
+ * is what `unlistedKeys` found.
  */
 export function tabs(
 	options: ModOption[],
 	extra: readonly string[] = [],
+	unlisted: readonly string[] = [],
 ): Tab[] {
 	const sections = options
 		.filter((option) => option.type === 'section' && option.key !== MAP_SECTION)
@@ -264,6 +311,7 @@ export function tabs(
 		...declared,
 		moddingTab(options, extra),
 		...(map === null ? [] : [map]),
+		...(unlisted.length === 0 ? [] : [unlistedTab(unlisted)]),
 	]
 }
 
@@ -323,7 +371,7 @@ export function sameValue(
 }
 
 function isChanged(option: ModOption, current: string): boolean {
-	return !sameValue(option, current, null)
+	return !isUnlisted(option) && !sameValue(option, current, null)
 }
 
 /** A text BAR starts empty, which a host can only clear by writing `0`. */
@@ -377,9 +425,10 @@ export function nextTweak(
 }
 
 /**
- * What a Changed view draws: what differs from BAR's default, the slot each
- * kind's next tweak would go to, and whatever `held` names -- a slot that is
- * open or holds an unsent edit, which must not vanish when somebody clears it.
+ * What a Changed view draws: what differs from BAR's default, what may for
+ * all that is known here, the slot each kind's next tweak would go to, and
+ * whatever `held` names -- a slot that is open or holds an unsent edit, which
+ * must not vanish when somebody clears it.
  */
 export function changedView(
 	values: Record<string, string>,
@@ -387,7 +436,10 @@ export function changedView(
 ): Shown {
 	const next = new Set([nextTweak('defs', values), nextTweak('units', values)])
 	return (row) =>
-		row.changed || next.has(row.option.key) || held.has(row.option.key)
+		row.changed ||
+		isUnlisted(row.option) ||
+		next.has(row.option.key) ||
+		held.has(row.option.key)
 }
 
 /**

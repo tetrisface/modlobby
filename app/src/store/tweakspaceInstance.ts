@@ -1,4 +1,4 @@
-import { createEffect, createRoot, on } from 'solid-js'
+import { createEffect, createRoot, on, onCleanup } from 'solid-js'
 import { api } from '../ipc/client'
 import { NO_ASSIST } from '../lib/assist'
 import { readModOptions } from '../lib/setup'
@@ -41,7 +41,8 @@ function wire(room: RoomModel): Tweakspace {
 
 	/**
 	 * What the room's game and engine can tell the editor, fetched when either
-	 * changes. An answer for a room that has since moved on is dropped.
+	 * changes or a download brings it. An answer that has since been asked for
+	 * again is dropped.
 	 */
 	createRoot(() => {
 		createEffect(
@@ -51,6 +52,8 @@ function wire(room: RoomModel): Tweakspace {
 					return [
 						battle?.gameName ?? null,
 						battle?.engineVersion ?? null,
+						room.content()?.game,
+						room.content()?.engine,
 					] as const
 				},
 				([game, engine]) => {
@@ -58,13 +61,17 @@ function wire(room: RoomModel): Tweakspace {
 						space.setAssist(NO_ASSIST)
 						return
 					}
+					let current = true
+					onCleanup(() => {
+						current = false
+					})
 					void Promise.all([
 						api.gameUnitNames(game).catch(() => []),
 						engine
 							? api.engineDefTags(engine).catch(() => ({ weapon: [] }))
 							: Promise.resolve({ weapon: [] }),
 					]).then(([units, tags]) => {
-						if (room.battle()?.gameName !== game) return
+						if (!current) return
 						space.setAssist({ units, weaponTags: tags.weapon })
 					})
 				},

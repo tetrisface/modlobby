@@ -25,6 +25,7 @@ import type { ReplayView } from './bindings/ReplayView'
 import type { SkirmishOptions } from './bindings/SkirmishOptions'
 import type { BoxesView } from './bindings/BoxesView'
 import type { Book } from './bindings/Book'
+import type { GameOptions } from './bindings/GameOptions'
 import type { ModOption } from './bindings/ModOption'
 import type { ModSetView } from './bindings/ModSetView'
 import type { FoldKinds } from './bindings/FoldKinds'
@@ -260,7 +261,7 @@ export const api = {
 
 	// ---- saved room setups ----
 	gameModOptions: (game: string) =>
-		invoke<ModOption[]>('game_modoptions', { game }),
+		invoke<GameOptions>('game_modoptions', { game }),
 	gameAis: (game: string) => invoke<AiChoice[]>('game_ais', { game }),
 	/**
 	 * A newer version of this game than the room is set to, from BAR's rapid,

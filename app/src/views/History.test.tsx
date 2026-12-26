@@ -155,7 +155,7 @@ function enterRoom(preset: string | null = null) {
 function pane() {
 	return (
 		<RoomProvider value={onlineRoom()}>
-			<History catalogue={fixtureOptions()} />
+			<History catalogue={fixtureOptions()} exact />
 		</RoomProvider>
 	)
 }
@@ -250,6 +250,21 @@ describe('History', () => {
 				},
 				skip: ['gone_option'],
 			},
+		])
+	})
+
+	test('Load leaves nothing out on the word of another version', async () => {
+		const { getByRole, getByText } = render(() => (
+			<RoomProvider value={onlineRoom()}>
+				<History catalogue={fixtureOptions()} exact={false} />
+			</RoomProvider>
+		))
+		await settle()
+		fireEvent.click(getByText('Comet Catcher'))
+		fireEvent.click(getByRole('button', { name: 'Load' }))
+		await settle()
+		expect(calls('game_history_apply')).toEqual([
+			expect.objectContaining({ skip: [] }),
 		])
 	})
 
@@ -348,7 +363,7 @@ describe('History', () => {
 		})
 		const { getByRole, getByText } = render(() => (
 			<RoomProvider value={room}>
-				<History catalogue={fixtureOptions()} />
+				<History catalogue={fixtureOptions()} exact />
 			</RoomProvider>
 		))
 		await settle()
@@ -375,7 +390,7 @@ describe('History', () => {
 		})
 		const { getByRole, getByText } = render(() => (
 			<RoomProvider value={room}>
-				<History catalogue={fixtureOptions()} />
+				<History catalogue={fixtureOptions()} exact />
 			</RoomProvider>
 		))
 		await settle()

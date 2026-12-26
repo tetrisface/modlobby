@@ -314,7 +314,13 @@ describe('hardest clears', () => {
 		const answered = invoke.getMockImplementation()
 		invoke.mockImplementation(async (command: string, args?: unknown) =>
 			command === 'game_modoptions'
-				? [{ key: 'startenergy', name: 'Starting energy', type: 'number' }]
+				? {
+						version: null,
+						installed: true,
+						options: [
+							{ key: 'startenergy', name: 'Starting energy', type: 'number' },
+						],
+					}
 				: answered?.(command, args),
 		)
 		const { container } = render(() => (

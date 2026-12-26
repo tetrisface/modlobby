@@ -27,6 +27,7 @@ import {
 	sortSections,
 	tabs,
 	tweakKey,
+	unlistedKeys,
 	type Grouping,
 	type Row,
 	type RowOrder,
@@ -689,5 +690,35 @@ describe('one rule for whether two values are the same', () => {
 		],
 	])('%s', (_, option, a, b, same) => {
 		expect(sameValue(option, a, b)).toBe(same)
+	})
+})
+
+describe('settings the option list does not have', () => {
+	const values = { startmetal: '2000', brandnew: '0', tweakdefs3: 'abc' }
+	const unlisted = unlistedKeys(fixtureOptions(), values)
+	const tab = tabs(fixtureOptions(), [], unlisted).at(-1)!
+	const row = rowsByGroup(tab, values, EVERY_ROW)[0]!.rows[0]!
+
+	test('get a tab of their own, by key', () => {
+		expect(unlisted).toEqual(['brandnew'])
+		expect(tab.name).toBe('Unlisted')
+		expect(displayText(row)).toBe('0')
+	})
+
+	test('are all there is when no list could be read, tweak slots aside', () => {
+		expect(unlistedKeys([], values)).toEqual(['brandnew', 'startmetal'])
+	})
+
+	test('are shown among the changes, and counted as none', () => {
+		// Their default is unknown: a `0` may be the change or the default.
+		expect(row.changed).toBe(false)
+		expect(changedView(values)(row)).toBe(true)
+	})
+
+	test('need no tab when the list has them all', () => {
+		expect(tabs(fixtureOptions(), [], []).map((entry) => entry.name)).toEqual(
+			tabs(fixtureOptions()).map((entry) => entry.name),
+		)
+		expect(unlistedKeys(fixtureOptions(), { startmetal: '1' })).toEqual([])
 	})
 })

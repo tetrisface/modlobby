@@ -1000,6 +1000,20 @@ pub async fn request_game_status(
 	Ok(())
 }
 
+/// A game's option table, and which installed version it was read from.
+#[derive(Debug, Clone, Default, Serialize, ts_rs::TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct GameOptions {
+	/// The version `options` came out of: the one asked about, or the newest
+	/// installed one that stands in for it. `None` when none here has a table
+	/// that can be read.
+	pub version: Option<String>,
+	/// Whether the version asked about is on this machine.
+	pub installed: bool,
+	pub options: Vec<modoptions::ModOption>,
+}
+
 /// BAR's modoption table, read out of the installed game.
 ///
 /// Not shipped with the app. The names and descriptions in `modoptions.lua`
@@ -1008,26 +1022,34 @@ pub async fn request_game_status(
 /// bar-lobby and Chobby both do. It also means the table always matches the
 /// game version the room is actually running.
 ///
-/// An empty answer means the game is not installed yet; the room falls back to
-/// showing the settings it can see without their descriptions.
+/// While that version cannot be read, the newest installed one that can stands
+/// in for it, and the answer names it. With none, the room shows what it holds
+/// by key.
 #[tauri::command]
-pub async fn game_modoptions(
-	app: State<'_, App>,
-	game: String,
-) -> Result<Vec<modoptions::ModOption>> {
+pub async fn game_modoptions(app: State<'_, App>, game: String) -> Result<GameOptions> {
 	let Some(dirs) = data_dirs_of(&app) else {
-		return Ok(Vec::new());
+		return Ok(GameOptions::default());
 	};
 	let cache = app.game_files.clone();
 	disk_work(move || {
 		let library = content::Library::new(dirs);
-		let Some(bytes) = cache.game_file(&library, &game, "modoptions.lua") else {
-			return Ok(Vec::new());
-		};
-		modoptions::parse(&String::from_utf8_lossy(&bytes))
-			.map_err(|err| ApiError::new("modoptions", err.to_string()))
+		let read = library.read_nearest(&game, |version| {
+			let bytes = cache.game_file(&library, version, "modoptions.lua")?;
+			modoptions::parse(&String::from_utf8_lossy(&bytes))
+				.inspect_err(
+					|err| tracing::warn!(version, %err, "modoptions.lua could not be read"),
+				)
+				.ok()
+		});
+		let installed = library.has_game(&game);
+		let (version, options) = read.unzip();
+		GameOptions {
+			version,
+			installed,
+			options: options.unwrap_or_default(),
+		}
 	})
-	.await?
+	.await
 }
 
 /// An AI a room can be given.
@@ -1048,9 +1070,9 @@ pub struct AiChoice {
 /// The engine's `AI/Skirmish/` only holds the AIs compiled against it (BARb,
 /// NullAI…). BAR's Scavengers and Raptors are Lua AIs, declared by the game in
 /// its `luaai.lua`; that is read out of the installed game the way
-/// `game_modoptions` reads its option table. Until the game is installed only
-/// the engine's list is offered, and a `luaai.lua` this cannot read is logged
-/// rather than allowed to hide the engine's AIs.
+/// `game_modoptions` reads its option table, another version standing in for
+/// one that cannot be read. With no version here only the engine's list is
+/// offered.
 #[tauri::command]
 pub async fn game_ais(app: State<'_, App>, game: String) -> Result<Vec<AiChoice>> {
 	let Some(dirs) = data_dirs_of(&app) else {
@@ -1065,15 +1087,14 @@ pub async fn game_ais(app: State<'_, App>, game: String) -> Result<Vec<AiChoice>
 			.map(|name| AiChoice { name, lua: false })
 			.collect();
 
-		let Some(bytes) = cache.game_file(&library, &game, "luaai.lua") else {
+		let read = library.read_nearest(&game, |version| {
+			let bytes = cache.game_file(&library, version, "luaai.lua")?;
+			modoptions::luaai::parse(&String::from_utf8_lossy(&bytes))
+				.inspect_err(|err| tracing::warn!(version, %err, "luaai.lua could not be read"))
+				.ok()
+		});
+		let Some((_, lua_ais)) = read else {
 			return choices;
-		};
-		let lua_ais = match modoptions::luaai::parse(&String::from_utf8_lossy(&bytes)) {
-			Ok(ais) => ais,
-			Err(err) => {
-				tracing::warn!(%game, %err, "the game's luaai.lua could not be read");
-				return choices;
-			}
 		};
 		for ai in lua_ais {
 			if choices.iter().all(|choice| choice.name != ai.name) {
@@ -1983,14 +2004,19 @@ pub async fn tweak_diff(
 	.await
 }
 
-/// The units a game has, for completing and checking `tweakunits` keys.
+/// The units a game has, for completing and checking `tweakunits` keys;
+/// another installed version's while this one is missing.
 #[tauri::command]
 pub async fn game_unit_names(app: State<'_, App>, game: String) -> Result<Vec<String>> {
 	let Some(dirs) = data_dirs_of(&app) else {
 		return Ok(Vec::new());
 	};
 	disk_work(move || {
-		let files = content::Library::new(dirs).game_files(&game, "units/");
+		let library = content::Library::new(dirs);
+		let read = library.read_nearest(&game, |version| {
+			Some(library.game_files(version, "units/")).filter(|files| !files.is_empty())
+		});
+		let (_, files) = read.unwrap_or_default();
 		tweaks::assist::unit_names(&files)
 	})
 	.await

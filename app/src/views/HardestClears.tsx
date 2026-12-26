@@ -24,6 +24,7 @@ import type { EngineProgress } from '../ipc/bindings/EngineProgress'
 import type { ListedClear } from '../ipc/bindings/ListedClear'
 import type { Plan } from '../ipc/bindings/Plan'
 import { api, describeError } from '../ipc/client'
+import { createCatalogue } from '../lib/catalogue'
 import { tenths } from '../lib/challenge'
 import { progressHelp, progressText } from '../lib/familyProgress'
 import { fitCount } from '../lib/fold'
@@ -265,9 +266,10 @@ export function HardestClears(props: {
 	}
 
 	// A listed clear's setup, beside the pointer while it rests on the row.
-	const [catalogue] = createResource(
+	// Only for what a setting is called, which any version of the game knows.
+	const catalogue = createCatalogue(
 		() => props.game ?? undefined,
-		(game) => api.gameModOptions(game).catch(() => []),
+		() => null,
 	)
 	const [peek, setPeek] = createSignal<{
 		setup: ClearSetup
@@ -553,7 +555,7 @@ export function HardestClears(props: {
 				{(held) => (
 					<ClearSetupCard
 						setup={held().setup}
-						catalogue={catalogue() ?? []}
+						catalogue={catalogue()?.options ?? []}
 						mode={mode()}
 						top={held().top}
 						x={held().x}

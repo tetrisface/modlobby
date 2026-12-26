@@ -6,7 +6,6 @@ import {
 	Show,
 	createEffect,
 	createMemo,
-	createResource,
 	createSignal,
 	onCleanup,
 } from 'solid-js'
@@ -41,6 +40,7 @@ import { Glyph } from '../components/icons'
 import { isMuted, rememberChannel, toggleMute } from '../store/channels'
 import { TabStrip, type Tab as StripTab } from '../components/TabStrip'
 import { clock } from '../lib/age'
+import { createCatalogue } from '../lib/catalogue'
 import { SPADS_COMMANDS, settingKeys, type Vocabulary } from '../lib/compose'
 import { followLog } from '../lib/follow'
 import { isTable } from '../lib/hostTable'
@@ -447,11 +447,11 @@ export function Chat() {
 	}
 
 	/** The battle room's modoptions, for the composer to finish. */
-	const [catalogue] = createResource(
+	const catalogue = createCatalogue(
 		() => myRoom()?.gameName,
-		(game) => api.gameModOptions(game).catch(() => []),
+		() => lobby.content,
 	)
-	const settingNames = createMemo(() => settingKeys(catalogue() ?? []))
+	const settingNames = createMemo(() => settingKeys(catalogue()?.options ?? []))
 
 	/**
 	 * What Tab may finish here: the channel's members, or the people in the

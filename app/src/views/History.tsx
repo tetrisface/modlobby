@@ -92,7 +92,11 @@ const EMPTY: HistoryView = {
  * Clicking a row compares it with the room; pinning a row compares the next
  * one clicked with it instead. A setting loads the way a preset does.
  */
-export function History(props: { catalogue: readonly ModOption[] }) {
+export function History(props: {
+	catalogue: readonly ModOption[]
+	/** Whether `catalogue` is that of the very version the room runs. */
+	exact: boolean
+}) {
 	const room = useRoom()
 	const [view, { mutate }] = createResource(async () => {
 		try {
@@ -256,8 +260,9 @@ export function History(props: { catalogue: readonly ModOption[] }) {
 		act('load', async () => {
 			const presets = room.presets()
 			if (presets === null) return
+			// Another version's list cannot say what this one no longer has.
 			const skip = retiredKeys(
-				props.catalogue,
+				props.exact ? props.catalogue : [],
 				sides().get(row.key) ?? roomSide(),
 			)
 			const plan = await presets.applyHistory(

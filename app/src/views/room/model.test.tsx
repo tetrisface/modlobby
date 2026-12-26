@@ -1,9 +1,11 @@
 import { MemoryRouter, Route } from '@solidjs/router'
 import { cleanup, fireEvent, render } from '@solidjs/testing-library'
 import { invoke } from '@tauri-apps/api/core'
+import { createSignal } from 'solid-js'
 import { reconcile } from 'solid-js/store'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import type { BotView } from '../../ipc/bindings/BotView'
+import type { GameOptions } from '../../ipc/bindings/GameOptions'
 import type { ModOption } from '../../ipc/bindings/ModOption'
 import type { Settings } from '../../ipc/bindings/Settings'
 import type { VacancyView } from '../../ipc/bindings/VacancyView'
@@ -89,7 +91,7 @@ beforeEach(() => {
 	vi.mocked(invoke).mockImplementation(async (command: string) => {
 		switch (command) {
 			case 'game_modoptions':
-				return OPTIONS
+				return { version: battle().gameName, installed: true, options: OPTIONS }
 			case 'game_ais':
 				return [{ name: 'BARb', desc: '' }]
 			case 'game_unit_names':
@@ -183,6 +185,109 @@ function gapped(): RoomModel {
 		}),
 	})
 }
+
+describe('a room whose game is still being downloaded', () => {
+	const GAME = battle().gameName
+	const OLDER = 'Beyond All Reason test-31000'
+	const NONE: GameOptions = { version: null, installed: false, options: [] }
+
+	/**
+	 * The disk answers for the game only once it lands; until then it has
+	 * `before`. A plain flag, so that nothing here is told by it: only
+	 * `content` says so, as in the app.
+	 */
+	function arriving(before: GameOptions = NONE) {
+		let onDisk = false
+		vi.mocked(invoke).mockImplementation(async (command: string) => {
+			if (command === 'game_modoptions')
+				return onDisk
+					? { version: GAME, installed: true, options: OPTIONS }
+					: before
+			if (command === 'game_ais')
+				return [
+					{ name: 'BARb', lua: false },
+					...(onDisk ? [{ name: 'RaptorsAI', lua: true }] : []),
+				]
+			return command === 'engine_def_tags' ? { weapon: [] } : null
+		})
+		const [game, setGame] = createSignal(false)
+		return {
+			content: () => ({ engine: true, game: game(), map: true }),
+			land: async () => {
+				onDisk = true
+				setGame(true)
+				await settle()
+			},
+		}
+	}
+	const tabs = (container: HTMLElement) =>
+		[...container.querySelectorAll('.setup-tab')].map((tab) =>
+			tab.textContent?.trim(),
+		)
+	const source = (container: HTMLElement) =>
+		container.querySelector('.setup-source')?.textContent ?? null
+
+	test('shows the settings of the version that stands in, and says whose they are', async () => {
+		const { content, land } = arriving({
+			version: OLDER,
+			installed: false,
+			options: OPTIONS,
+		})
+		const { container } = await open(fakeRoom({ content }))
+		expect(tabs(container)).toContain('Options')
+		expect(source(container)).toContain('test-31000 until test-31134')
+
+		await land()
+		expect(tabs(container)).toContain('Options')
+		expect(source(container)).toBeNull()
+	})
+
+	test('with no version here, shows what the lobby holds by key, and why', async () => {
+		const { content, land } = arriving()
+		const { container } = await open(
+			fakeRoom({
+				content,
+				my: () =>
+					myBattle({ scriptTags: { 'game/modoptions/deathmode': 'x' } }),
+			}),
+		)
+		const row = container.querySelector('[data-key="deathmode"]')
+		expect(row?.textContent).toContain('x')
+		// Nothing here knows the default, so nothing says it differs from it.
+		expect(row?.classList.contains('changed')).toBe(false)
+		expect(source(container)).toContain('test-31134 is not installed')
+
+		await land()
+		expect(tabs(container)).toContain('Options')
+		expect(source(container)).toBeNull()
+	})
+
+	test('does not call settings nobody can judge default', async () => {
+		const { content } = arriving()
+		const { container } = await open(fakeRoom({ content }))
+		expect(container.querySelector('.setup')?.textContent).not.toContain(
+			"on BAR's default",
+		)
+	})
+
+	test("offers the game's own AIs once it lands", async () => {
+		const { content, land } = arriving()
+		const { container } = await open(fakeRoom({ caps: ALONE, content }))
+		fireEvent.click(
+			[...container.querySelectorAll('button')].find(
+				(button) => button.textContent === 'Add AI',
+			)!,
+		)
+		expect(container.querySelector('.add-ai')?.textContent).not.toContain(
+			'RaptorsAI',
+		)
+
+		await land()
+		expect(container.querySelector('.add-ai')?.textContent).toContain(
+			'RaptorsAI',
+		)
+	})
+})
 
 describe('a room whose game cannot be played here', () => {
 	/** What macOS gets for a room on the server: watch and talk, nothing else. */

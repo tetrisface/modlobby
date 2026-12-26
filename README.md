@@ -252,6 +252,10 @@ player already has it, and a lobby has no reason to redistribute a copy; `bar-lo
 same way. The table therefore also matches whatever game version the room is running, rather than
 whatever was current when someone last refreshed a checked-in JSON file.
 
+While that version is still being downloaded, or cannot be read, the newest installed version of the
+same game stands in and the pane says whose options it shows. With no version installed the pane lists
+what the lobby holds by key and value. A launch and the sync check never take a stand-in.
+
 The room's Setup pane renders BAR's own sections, in BAR's weight order, grouped by BAR's own
 `-- Name` subheaders, and opens on the settings that differ from their declared default. The
 one arrangement that is ours is a **Modding** tab: the twenty tweak slots plus the six options

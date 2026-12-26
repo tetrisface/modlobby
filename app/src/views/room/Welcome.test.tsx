@@ -16,6 +16,7 @@ beforeEach(() => {
 	vi.mocked(invoke).mockImplementation(async (command: string) => {
 		switch (command) {
 			case 'game_modoptions':
+				return { version: null, installed: true, options: [] }
 			case 'game_ais':
 			case 'game_unit_names':
 				return []

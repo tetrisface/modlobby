@@ -6,6 +6,7 @@ import {
 	createEffect,
 	createMemo,
 	createSignal,
+	on,
 	onCleanup,
 } from 'solid-js'
 import { SideGlyph, SideIcon } from '../components/icons'
@@ -637,20 +638,28 @@ function AddAi(props: {
 	const [bonus, setBonus] = createSignal(0)
 	const [ally, setAlly] = createSignal<number | null>(null)
 
-	createEffect(() => {
-		// The room's game, whose Lua AIs are part of the offer.
-		const name = room.battle()?.gameName
-		if (name === undefined) return
-		api
-			.gameAis(name)
-			.then((choices) => {
-				setAis(choices)
-				const first = choices[0]
-				if (!ai() && first) setAi(first.name)
-			})
-			// No data directory means no AIs to run; the control just stays away.
-			.catch(() => setAis([]))
-	})
+	// The engine's AIs and the Lua ones of the room's game, asked for again when
+	// a download brings either.
+	const offer = () =>
+		[
+			room.battle()?.gameName,
+			room.content()?.engine,
+			room.content()?.game,
+		] as const
+	createEffect(
+		on(offer, ([name]) => {
+			if (name === undefined) return
+			api
+				.gameAis(name)
+				.then((choices) => {
+					setAis(choices)
+					const first = choices[0]
+					if (!ai() && first) setAi(first.name)
+				})
+				// No data directory means no AIs to run; the control just stays away.
+				.catch(() => setAis([]))
+		}),
+	)
 
 	// What the team menus have to know: whether asking for one would open
 	// anything. False again the moment the room -- and this -- goes away.

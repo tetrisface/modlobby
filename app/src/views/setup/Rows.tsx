@@ -12,6 +12,7 @@ import {
 	displayText,
 	inRange,
 	isOn,
+	isUnlisted,
 	notInForce,
 	resetValue,
 	tipFacts,
@@ -148,6 +149,7 @@ function PlainRow(props: {
 	const option = () => props.row.option
 	/** Why it cannot go back, or what going back would set. */
 	const resetTitle = () => {
+		if (isUnlisted(option())) return 'Its default is not known here'
 		if (!props.row.changed) return 'Already on its default'
 		if (!props.editable) return setRefusal(room) ?? 'Not yours to change'
 		return `Back to its default, ${defaultWords(option())}`
@@ -239,7 +241,11 @@ export function SectionReset(props: { rows: Row[]; editable: boolean }) {
 	/** Why nothing would go back, or what would. */
 	const title = () => {
 		if (changed().length === 0)
-			return mapHeld() ? MAP_TABLE_REFUSAL : 'All on their defaults'
+			return mapHeld()
+				? MAP_TABLE_REFUSAL
+				: props.rows.some((row) => isUnlisted(row.option))
+					? 'Their defaults are not known here'
+					: 'All on their defaults'
 		if (!props.editable) return setRefusal(room) ?? 'Not yours to change'
 		if (mapHeld()) return 'Back to their defaults, but what the map sets'
 		return 'Back to their defaults'

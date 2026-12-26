@@ -19,6 +19,7 @@ beforeEach(() => {
 			case 'newer_game':
 				return NEWER
 			case 'game_modoptions':
+				return { version: null, installed: true, options: [] }
 			case 'game_ais':
 			case 'game_unit_names':
 				return []
