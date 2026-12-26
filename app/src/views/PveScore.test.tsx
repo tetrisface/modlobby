@@ -177,7 +177,13 @@ function unseated(name: string): UserView {
 
 /** Who a game started with, the way Rust keeps it for the length of the game. */
 function startedWith(bots: BotView[]): GameRosterView {
-	return { bots, playerCount: 1, seatHandicaps: [0], guessed: false }
+	return {
+		bots,
+		playerCount: 1,
+		seatHandicaps: [0],
+		guessed: false,
+		seats: null,
+	}
 }
 
 /** Into another room as the wire has it: the room first, its AIs after. */

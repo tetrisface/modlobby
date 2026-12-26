@@ -102,6 +102,8 @@ pub struct App {
 	pub pve_hardest: pve::Hardest,
 	/// lavabalance's ratings, mirrored by pve.bar, kept on disk between runs.
 	pub lava: ::lava::Service,
+	/// Those of the running game's people, as it started.
+	pub lava_started: crate::lava::Started,
 	/// BAR's map index for this run, loaded the first time anything asks.
 	map_index: tokio::sync::Mutex<MapIndexHeld>,
 	/// What of BAR's news has already been read, kept between runs.
@@ -182,6 +184,7 @@ impl App {
 			pve_listed: pve::Listed::new(http.clone(), pve::LIVE_GAMES_ENDPOINT),
 			pve_hardest: pve::Hardest::new(http.clone(), pve::HARDEST_CLEARS_ENDPOINT),
 			lava: ::lava::Service::new(http.clone(), ::lava::ENDPOINT, &cache_dir),
+			lava_started: crate::lava::Started::default(),
 			thumbs: content::map_thumb::Service::new(http.clone(), &cache_dir),
 			translation: content::translation::Store::new(
 				http.clone(),

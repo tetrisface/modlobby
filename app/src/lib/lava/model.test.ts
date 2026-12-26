@@ -34,6 +34,7 @@ const roomOf = (players: Player[], model: LavaModel | null): LavaRoom => ({
 		standing: p.rating ? 'rated' : 'new',
 		rating: p.rating,
 	})),
+	started: null,
 })
 
 /** The first half on ally team 0, the rest on 1. */

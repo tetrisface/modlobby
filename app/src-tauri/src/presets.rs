@@ -492,6 +492,7 @@ fn pve_roster(
 			player_count: seated,
 			seat_handicaps,
 			guessed,
+			seats: None,
 		};
 		let seats = pve::human_team_capacity(
 			room.layout.map(|layout| layout.team_size),
@@ -839,6 +840,7 @@ mod tests {
 			player_count: 3,
 			seat_handicaps: vec![0, 0, 20],
 			guessed: false,
+			seats: None,
 		})
 	}
 

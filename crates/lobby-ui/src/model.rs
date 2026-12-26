@@ -21,8 +21,8 @@
 use std::collections::BTreeMap;
 
 use lobby_core::{
-	Battle, Bot, GameRoster, Intent, LobbyState, MyBattle, OptionChange, Proposal, StartRect, User,
-	VoteState,
+	Battle, Bot, GameRoster, GameSeat, Intent, LobbyState, MyBattle, OptionChange, Proposal,
+	StartRect, User, VoteState,
 };
 use serde::{Deserialize, Serialize};
 use spring_protocol::{BattleStatus, Sync, UserStatus};
@@ -416,6 +416,34 @@ pub struct GameRosterView {
 	pub seat_handicaps: Vec<u8>,
 	/// The AI in `bots` is read off the room's title: nobody saw it.
 	pub guessed: bool,
+	/// The people it started with; `null` until that is known, which in a game
+	/// found under way is when the host has named them.
+	pub seats: Option<Vec<GameSeatView>>,
+}
+
+/// Someone a running game started with, as they were at its start.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct GameSeatView {
+	pub name: String,
+	/// The room's ally team.
+	pub ally_team: u32,
+	#[ts(type = "number | null")]
+	pub user_id: Option<u64>,
+	/// The host's skill tag for them, as sent (`[14.61]`).
+	pub skill: Option<String>,
+}
+
+impl From<&GameSeat> for GameSeatView {
+	fn from(seat: &GameSeat) -> Self {
+		Self {
+			name: seat.name.clone(),
+			ally_team: seat.ally_team,
+			user_id: seat.user_id,
+			skill: seat.skill.clone(),
+		}
+	}
 }
 
 impl From<&GameRoster> for GameRosterView {
@@ -425,6 +453,10 @@ impl From<&GameRoster> for GameRosterView {
 			player_count: roster.player_count,
 			seat_handicaps: roster.seat_handicaps.clone(),
 			guessed: roster.guessed,
+			seats: roster
+				.seats
+				.as_ref()
+				.map(|seats| seats.iter().map(GameSeatView::from).collect()),
 		}
 	}
 }

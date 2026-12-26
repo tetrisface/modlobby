@@ -15,6 +15,7 @@
 import type { LavaMember } from '../../ipc/bindings/LavaMember'
 import type { LavaModel } from '../../ipc/bindings/LavaModel'
 import type { LavaRoom } from '../../ipc/bindings/LavaRoom'
+import type { LavaStart } from '../../ipc/bindings/LavaStart'
 import { evenSplit, modelChance, SIDE, strengthOf } from './model'
 import {
 	type BalancePlayer,
@@ -24,7 +25,8 @@ import {
 
 /**
  * Someone in a seat, on the ally team the room shows them on. `os` is the
- * OpenSkill the room shows for them, absent where it shows none.
+ * OpenSkill the room shows for them: `null` where it shows none, absent where
+ * we cannot tell.
  */
 export type Seated = { name: string; allyTeam: number; os?: number | null }
 
@@ -99,6 +101,32 @@ export function lavaSplit(room: LavaRoom, seated: Seated[]): LavaSplit {
 		los: oddsOf(losJudge(ratingOf), teams, now),
 		model: model && oddsOf(modelJudge(seated, ratingOf, model), teams, full),
 		moved: swapped ? swap : keep,
+	}
+}
+
+/**
+ * P(ally team 0 wins) for the running game, by the teams and the ratings it
+ * started with. `null` where those are not two teams of known people.
+ */
+export function startedOdds(
+	{ members, model }: LavaStart,
+	seated: Seated[],
+): { los: number; model: number | null } | null {
+	const byName = new Map(members.map((m) => [m.name, m]))
+	const teams = seatedTeams(seated)
+	const known = seated.every(({ name }) =>
+		['rated', 'new'].includes(byName.get(name)?.standing ?? ''),
+	)
+	if (!teams || !known) return null
+	const ratingOf = (name: string) => stateOf(byName.get(name))
+	const full = teams.every((side) => side.length === SIDE)
+	const rated = seated.every(({ os }) => os !== undefined)
+	return {
+		los: losJudge(ratingOf)(...teams),
+		model:
+			model && full && rated
+				? modelJudge(seated, ratingOf, model)(...teams)
+				: null,
 	}
 }
 

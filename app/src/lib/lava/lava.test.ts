@@ -33,6 +33,7 @@ const room = (members: LavaMember[], stale = false): LavaRoom => ({
 	stale,
 	model: null,
 	members,
+	started: null,
 })
 
 /** Sixteen rated players, the strong ones all seated on ally team 0. */

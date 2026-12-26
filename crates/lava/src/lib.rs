@@ -156,6 +156,19 @@ pub struct LavaRoom {
 	pub model: Option<LavaModel>,
 	/// Everyone in the room the server gave an account id for.
 	pub members: Vec<LavaMember>,
+	/// The running game's own ratings; `null` with no game, or where who
+	/// started it is not known.
+	pub started: Option<LavaStart>,
+}
+
+/// What the running game was rated by at its start, for whoever started it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct LavaStart {
+	pub model: Option<LavaModel>,
+	/// Everyone it started with whose account is known.
+	pub members: Vec<LavaMember>,
 }
 
 /// The published document, as sent.
@@ -285,6 +298,7 @@ impl Ratings {
 			stale: seconds(now).saturating_sub(self.checked_secs) > STALE_AFTER.as_secs(),
 			model: self.model,
 			members,
+			started: None,
 		}
 	}
 

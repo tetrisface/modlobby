@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render } from '@solidjs/testing-library'
 import { createRoot, createSignal } from 'solid-js'
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import type { LavaMember } from '../../ipc/bindings/LavaMember'
+import type { GameSeatView } from '../../ipc/bindings/GameSeatView'
 import type { LavaRoom } from '../../ipc/bindings/LavaRoom'
 import type { UserView } from '../../ipc/bindings/UserView'
 import { markOf } from '../../lib/lava/display'
@@ -25,6 +26,7 @@ const lava: LavaRoom = {
 	stale: false,
 	model: null,
 	members: [member('a', 45), member('b', 44), member('c', 20), member('d', 19)],
+	started: null,
 }
 const stacked = [
 	{ name: 'a', allyTeam: 0 },
@@ -40,6 +42,8 @@ type Fake = {
 	running?: boolean
 	members?: string[]
 	spads?: boolean
+	/** Who the running game started with. */
+	seats?: GameSeatView[] | null
 }
 
 function fakeRoom(over: Fake = {}): RoomModel {
@@ -48,6 +52,7 @@ function fakeRoom(over: Fake = {}): RoomModel {
 		my: () => ({
 			boss: over.boss ?? null,
 			autoBalance: over.autoBalance ?? 'off',
+			gameRoster: over.running ? { seats: over.seats ?? null } : null,
 		}),
 		me: () => over.me ?? 'a',
 		running: () => (over.running ? { vacated: [] } : null),
@@ -138,9 +143,11 @@ describe('the panel', () => {
 		origin: Skill['origin'],
 		published: LavaRoom['model'],
 		onTeam1 = 8,
+		game: Pick<Fake, 'running' | 'seats'> = {},
+		started: LavaRoom['started'] = null,
 	) {
 		const room = {
-			...fakeRoom({ members: names }),
+			...fakeRoom({ members: names, ...game }),
 			users: () =>
 				Object.fromEntries(
 					names.map((name, i) => [
@@ -156,6 +163,7 @@ describe('the panel', () => {
 						...lava,
 						model: published,
 						members: names.map((name) => member(name, 30)),
+						started,
 					}}
 					skillOf={(name) => ({
 						value: names.indexOf(name) < 8 ? 40 : 0,
@@ -214,6 +222,102 @@ describe('the panel', () => {
 		expect(opened('plugin', model, 16)).toContain(
 			'Team 1 wins with this split: LOS 50.0% · LOS+OS 50.0% ·',
 		)
+	})
+
+	describe('while a game runs', () => {
+		/** The game's own sixteen: none of them is still in the room. */
+		const starters = Array.from({ length: 16 }, (_, i) => `s${i}`)
+		const seatsOf = (skill: string | null): GameSeatView[] =>
+			starters.map((name, i) => ({
+				name,
+				allyTeam: i < 8 ? 0 : 1,
+				userId: i,
+				skill,
+			}))
+		/** Team 1 started 2 lava mu a head ahead. */
+		const start = (members = starters): LavaRoom['started'] => ({
+			model,
+			members: members.map((name) =>
+				member(name, starters.indexOf(name) < 8 ? 32 : 30),
+			),
+		})
+		const lines = (
+			seats: GameSeatView[] | null,
+			started: LavaRoom['started'],
+			onTeam1 = 8,
+		) =>
+			Array.from(
+				panel(
+					'plugin',
+					model,
+					onTeam1,
+					{ running: true, seats },
+					started,
+				).querySelectorAll('.lava-odds'),
+				(line) => line.textContent,
+			)
+
+		test('states the game by who started it, and the next by who sits', () => {
+			expect(lines(seatsOf('[20]'), start())).toEqual([
+				'This game, as started: Team 1 wins LOS 75.6% · LOS+OS 61.7%',
+				'Next game, current teams → this split: Team 1 wins LOS 50.0% → 50.0% · LOS+OS 98.2% → 50.0% · 8 change side',
+			])
+		})
+
+		test('states the game where no split can be made for the next', () => {
+			const { container } = render(() => (
+				<RoomProvider
+					value={
+						{
+							...fakeRoom({ running: true, seats: seatsOf('[20]') }),
+							users: () => ({}),
+						} as unknown as RoomModel
+					}
+				>
+					<LavaPanel
+						lava={{ ...lava, started: start() }}
+						skillOf={() => null}
+					/>
+				</RoomProvider>
+			))
+			fireEvent.click(container.querySelector('.lava-open')!)
+			expect(container.querySelector('.lava-split')!.textContent).toBe(
+				'This game, as started: Team 1 wins LOS 75.6% · LOS+OS 61.7%Nobody to balance yet.',
+			)
+		})
+
+		test('says nothing of a game it cannot count', () => {
+			const next = [expect.stringMatching(/^Next game, current teams/)]
+			// Joined mid-game, the host not heard yet.
+			expect(lines(null, null)).toEqual(next)
+			cleanup()
+			// Somebody whose account nobody named.
+			expect(lines(seatsOf('[20]'), start(starters.slice(1)))).toEqual(next)
+			cleanup()
+			// Somebody who hides their rating.
+			const hidden = start()!
+			hidden.members[0] = { name: 's0', standing: 'private', rating: null }
+			expect(lines(seatsOf('[20]'), hidden)).toEqual(next)
+			cleanup()
+			// Everybody on one side.
+			const together = seatsOf('[20]').map((s) => ({ ...s, allyTeam: 0 }))
+			expect(lines(together, start())).toEqual(next)
+		})
+
+		test('leaves LOS+OS out where a starter’s OpenSkill is not known', () => {
+			expect(lines(seatsOf(null), start())[0]).toBe(
+				'This game, as started: Team 1 wins LOS 75.6%',
+			)
+			cleanup()
+			// Known to have none is what the model has a figure for.
+			expect(lines(seatsOf('(20)'), start())[0]).toContain('LOS+OS 61.7%')
+		})
+
+		test('names the next game where the current teams cannot be counted', () => {
+			expect(lines(null, null, 16)).toEqual([
+				expect.stringMatching(/^Next game, with this split: Team 1 wins LOS /),
+			])
+		})
 	})
 })
 

@@ -1667,6 +1667,16 @@ impl Session {
 				{
 					effects.push(Effect::Vacated { seats });
 				}
+				// Who the game started with, where we came too late to see.
+				if self.hosts_my_battle(&name)
+					&& let Some(seats) = answer
+						.as_deref()
+						.and_then(|answer| spads::game_seats(answer, |who| self.seated_on(who)))
+					&& let Some(my) = self.state.my_battle.as_mut()
+					&& my.learn_game_seats(seats)
+				{
+					effects.push(Effect::RoomChanged);
+				}
 				// What the game started against, which the room itself may no
 				// longer show: a leaver's AIs go with them.
 				if self.hosts_my_battle(&name)
@@ -2254,7 +2264,7 @@ mod tests {
 	use spring_protocol::{BattleStatus, RawMessage};
 
 	use super::*;
-	use crate::state::GameRoster;
+	use crate::state::{GameRoster, GameSeat};
 
 	fn session() -> Session {
 		Session::new(
@@ -3624,6 +3634,70 @@ mod tests {
 			],
 		);
 		assert_eq!(ais(&game_roster(&s).unwrap()), ["ScavengersDefense"]);
+	}
+
+	#[test]
+	fn a_game_keeps_the_seats_it_started_with() {
+		let mut s = ready_with_room();
+		s.join_battle(5, None, "1".into());
+		let on = |ally_team| MyBattleStatus::player(Sync::Synced, 0, ally_team).bits();
+		feed(
+			&mut s,
+			&[
+				"CLIENTSTATUS host 64",
+				"JOINBATTLE 5 -1",
+				"ADDUSER Alice SE 3 x",
+				"JOINEDBATTLE 5 Alice",
+				&format!("CLIENTBATTLESTATUS Alice {} 0", on(0)),
+				"ADDUSER bob SE 4 x",
+				"JOINEDBATTLE 5 bob",
+				&format!("CLIENTBATTLESTATUS bob {} 0", on(1)),
+				"SETSCRIPTTAGS game/players/alice/skill=[14.61]",
+				"REQUESTBATTLESTATUS",
+				"CLIENTSTATUS host 65",
+				// Alice logs out, bob changes side, and carol sits down.
+				"REMOVESCRIPTTAGS game/players/alice/skill",
+				"LEFTBATTLE 5 Alice",
+				"REMOVEUSER Alice",
+				&format!("CLIENTBATTLESTATUS bob {} 0", on(0)),
+				"ADDUSER carol SE 5 x",
+				"JOINEDBATTLE 5 carol",
+				&format!("CLIENTBATTLESTATUS carol {} 0", on(1)),
+				// The host names somebody else, but we saw it start.
+				&format!("SAIDPRIVATE host {PVP_STATUS}"),
+			],
+		);
+		assert_eq!(
+			game_roster(&s).unwrap().seats,
+			Some(vec![
+				GameSeat {
+					name: "Alice".into(),
+					ally_team: 0,
+					user_id: Some(3),
+					skill: Some("[14.61]".into()),
+				},
+				GameSeat {
+					name: "bob".into(),
+					ally_team: 1,
+					user_id: Some(4),
+					skill: None,
+				},
+			])
+		);
+	}
+
+	#[test]
+	fn a_found_game_has_its_seats_from_the_host_alone() {
+		let mut s = finding_a_game("8v8", &[("alice", 0), ("bob", 1), ("carol", 1)]);
+		feed(&mut s, &["REQUESTBATTLESTATUS"]);
+		// Whoever is seated now need not have started it.
+		assert_eq!(game_roster(&s).unwrap().seats, None);
+
+		let effects = feed(&mut s, &[&format!("SAIDPRIVATE host {PVP_STATUS}")]);
+		assert!(effects.contains(&Effect::RoomChanged));
+		let seats = game_roster(&s).unwrap().seats.unwrap();
+		let sides: Vec<_> = seats.iter().map(|s| (&*s.name, s.ally_team)).collect();
+		assert_eq!(sides, [("alice", 0), ("bob", 1)]);
 	}
 
 	#[test]

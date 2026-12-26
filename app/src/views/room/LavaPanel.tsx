@@ -1,13 +1,19 @@
 import { createMemo, createSignal, For, type JSX, Show } from 'solid-js'
+import type { GameSeatView } from '../../ipc/bindings/GameSeatView'
 import type { LavaMember } from '../../ipc/bindings/LavaMember'
 import type { LavaRoom } from '../../ipc/bindings/LavaRoom'
 import { describeError } from '../../ipc/client'
 import { forceLine } from '../../lib/lava/command'
 import { losText, teamLos } from '../../lib/lava/display'
 import { memberOf } from '../../lib/lava/room'
-import { lavaSplit, type Odds, type Seated } from '../../lib/lava/split'
+import {
+	lavaSplit,
+	type Odds,
+	type Seated,
+	startedOdds,
+} from '../../lib/lava/split'
 import { isBoss } from '../../lib/roster'
-import { meanSkill, type Skill } from '../../lib/skill'
+import { meanSkill, parseSkill, type Skill } from '../../lib/skill'
 import { pushNotice } from '../../store/chat'
 import type { RoomModel } from './model'
 import { useRoom } from './model'
@@ -117,6 +123,27 @@ const oddsText = ({ split, now }: Odds, compared: boolean) =>
 		? `${now === null ? 'n/a' : percent(now)} → ${percent(split)}`
 		: percent(split)
 
+/** A chance by each way of counting, with how it counts under the pointer. */
+function Chances<T>(props: {
+	los: T
+	model: T | null
+	text: (chance: T) => string
+}): JSX.Element {
+	return (
+		<>
+			<span title='By lava skill (LOS) alone, as lavabalance counts it'>
+				LOS {props.text(props.los)}
+			</span>
+			<Show when={props.model !== null}>
+				{' · '}
+				<span title='By lava skill (LOS), the three best of each side, lava games in the past 7 days and OpenSkill (OS). A split evens out each of them.'>
+					LOS+OS {props.text(props.model as T)}
+				</span>
+			</Show>
+		</>
+	)
+}
+
 /**
  * Copies the selected names as one line, where a browser puts each on its own,
  * and without their `(31)`. No name has a parenthesis in it.
@@ -140,9 +167,18 @@ function seatedIn(room: RoomModel, skillOf: SkillOf): Seated[] {
 	})
 }
 
+/** Who the running game started with, on the ally team they started on. */
+const starters = (seats: GameSeatView[]): Seated[] =>
+	seats.map(({ name, allyTeam, skill }) => ({
+		name,
+		allyTeam,
+		os: skill === null ? undefined : statedOs(parseSkill(skill, undefined)),
+	}))
+
 /**
- * A lava room's strip: where the ratings come from, and the most even split
- * for the people seated, ready to apply where the room lets us.
+ * A lava room's strip: where the ratings come from, how even the running game
+ * started, and the most even split for the people seated, ready to apply where
+ * the room lets us.
  */
 export function LavaPanel(props: {
 	lava: LavaRoom | null
@@ -158,6 +194,36 @@ export function LavaPanel(props: {
 		const s = split()
 		return s ? lavaAction(room, s) : null
 	})
+	const started = createMemo(() => {
+		const start = props.lava?.started
+		const seats = room.my()?.gameRoster?.seats
+		return start && seats ? startedOdds(start, starters(seats)) : null
+	})
+	const startedLine = () => (
+		<Show when={started()}>
+			{(odds) => (
+				<div class='lava-odds'>
+					{'This game, as started: Team 1 wins '}
+					<Chances los={odds().los} model={odds().model} text={percent} />
+				</div>
+			)}
+		</Show>
+	)
+	/** Whether the teams as seated can be counted, to set the split against. */
+	const compared = () => {
+		const s = split()
+		return s?.kind === 'split' && s.los.now !== null
+	}
+	/** While a game runs, the split's figures are the next game's. */
+	const splitLabel = () => {
+		if (room.running() !== null)
+			return compared()
+				? 'Next game, current teams → this split: Team 1 wins '
+				: 'Next game, with this split: Team 1 wins '
+		return compared()
+			? 'Team 1 wins, current teams → this split: '
+			: 'Team 1 wins with this split: '
+	}
 	const asOf = () => {
 		const at = new Date(props.lava?.checkedAt ?? '')
 		return Number.isNaN(at.getTime())
@@ -212,12 +278,15 @@ export function LavaPanel(props: {
 									return s?.kind === 'split' ? s : null
 								})()}
 								fallback={
-									<span class='muted'>
-										{(() => {
-											const s = split()
-											return s?.kind === 'blocked' ? s.reason : ''
-										})()}
-									</span>
+									<>
+										{startedLine()}
+										<span class='muted'>
+											{(() => {
+												const s = split()
+												return s?.kind === 'blocked' ? s.reason : ''
+											})()}
+										</span>
+									</>
 								}
 							>
 								{(s) => (
@@ -243,23 +312,14 @@ export function LavaPanel(props: {
 												)}
 											</For>
 										</div>
+										{startedLine()}
 										<div class='lava-odds'>
-											{s().los.now === null
-												? 'Team 1 wins with this split: '
-												: 'Team 1 wins, current teams → this split: '}
-											<span title='By lava skill (LOS) alone, as lavabalance counts it'>
-												LOS {oddsText(s().los, s().los.now !== null)}
-											</span>
-											<Show when={s().model}>
-												{(odds) => (
-													<>
-														{' · '}
-														<span title='By lava skill (LOS), the three best of each side, lava games in the past 7 days and OpenSkill (OS). The split evens out each of them.'>
-															LOS+OS {oddsText(odds(), s().los.now !== null)}
-														</span>
-													</>
-												)}
-											</Show>
+											{splitLabel()}
+											<Chances
+												los={s().los}
+												model={s().model}
+												text={(odds) => oddsText(odds, compared())}
+											/>
 											{' · '}
 											{s().moved.length} change side
 										</div>

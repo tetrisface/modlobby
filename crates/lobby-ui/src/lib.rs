@@ -12,11 +12,11 @@ pub use batch::Batcher;
 pub use model::{
 	AlertKind, BATTLE_ROOM, BattleStatusView, BattleView, BotView, ChannelSummaryView, ChannelView,
 	ChatKind, ChatLine, CheckView, ContentCheckView, ContentView, Delta, DownloadStatus,
-	EngineStatus, FoldKinds, FriendsView, GameRosterView, GameRunningView, HostChoice, IntentView,
-	KeyChange, LayoutView, ModSetView, MutatorView, MyBattleView, NoticeLevel, OptionChangeView,
-	PasteStatus, Phase, ProposalView, SERVER_ROOM, SKIRMISH_ROOM, ServerSnapshot, SettingChange,
-	SkirmishView, Snapshot, StandingView, StartRectView, SyncView, TextChange, UiMessage,
-	UserStatusView, UserView, VoteView, WhyView, WidgetChange, private_room,
+	EngineStatus, FoldKinds, FriendsView, GameRosterView, GameRunningView, GameSeatView,
+	HostChoice, IntentView, KeyChange, LayoutView, ModSetView, MutatorView, MyBattleView,
+	NoticeLevel, OptionChangeView, PasteStatus, Phase, ProposalView, SERVER_ROOM, SKIRMISH_ROOM,
+	ServerSnapshot, SettingChange, SkirmishView, Snapshot, StandingView, StartRectView, SyncView,
+	TextChange, UiMessage, UserStatusView, UserView, VoteView, WhyView, WidgetChange, private_room,
 };
 pub use project::Projector;
 pub use transport::{Collector, UiClosed, UiTransport};

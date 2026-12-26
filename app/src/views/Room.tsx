@@ -157,8 +157,9 @@ export function Room() {
 
 	/**
 	 * lavabalance's ratings, where this is a lava room. Asked again when who is
-	 * here, who bosses, or the room's tweaks change; only an online room has
-	 * accounts to rate, so any other room is never asked about.
+	 * here, who bosses, or the room's tweaks change, and when a game starts or
+	 * ends; only an online room has accounts to rate, so any other room is never
+	 * asked about.
 	 */
 	const lava = createLavaRoom(
 		() => {
@@ -167,6 +168,7 @@ export function Room() {
 				.map(([key, value]) => `${key}:${value.length}`)
 			return [
 				room.my()?.boss ?? '',
+				room.my()?.gameRoster?.seats ? 'started' : '',
 				...(battle()?.members ?? []),
 				...tweaks,
 			].join('|')

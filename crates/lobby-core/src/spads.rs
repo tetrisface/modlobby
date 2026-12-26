@@ -6,6 +6,10 @@
 //!
 //! Only the room's founder is trusted to make these announcements.
 
+use std::collections::{BTreeMap, BTreeSet};
+
+use crate::state::GameSeat;
+
 /// One thing the host told the room.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Announcement {
@@ -511,6 +515,51 @@ pub fn vacated(text: &str, seated: impl Fn(&str) -> Option<u32>) -> Option<Vec<V
 	)
 }
 
+/// The people the running game started with, out of a `status game` answer.
+///
+/// SPADS lists them from its own copy of the start roster, those who have left
+/// included, with the account and the skill tag each had then (`hApiStatus`).
+/// Those it added since are marked `+ ` and left out.
+///
+/// The room's team for each is where that team's people and AIs sit now, as in
+/// [`vacated`]. `None` where that leaves a team unplaced, one team in two
+/// places or two in one: somebody has moved, and which side was which would be
+/// a guess. `None` too where the text is not such an answer.
+pub fn game_seats(text: &str, seated: impl Fn(&str) -> Option<u32>) -> Option<Vec<GameSeat>> {
+	let clients = game_clients(text)?;
+	let text_of = |client: &serde_json::Value, key: &str| {
+		client.get(key).and_then(|v| v.as_str()).map(str::to_owned)
+	};
+	let started: Vec<_> = clients
+		.iter()
+		.filter_map(|client| Some((client, text_of(client, "Name")?, number(client, "Team")?)))
+		.filter(|(_, name, _)| !name.starts_with("+ "))
+		.collect();
+	let mut room_teams: BTreeMap<u64, u32> = BTreeMap::new();
+	for (client, _, team) in &started {
+		if let Some(here) = player_name(client).and_then(|name| seated(&name))
+			&& *room_teams.entry(*team).or_insert(here) != here
+		{
+			return None;
+		}
+	}
+	if room_teams.values().collect::<BTreeSet<_>>().len() != room_teams.len() {
+		return None;
+	}
+	started
+		.into_iter()
+		.filter(|(_, name, _)| !name.ends_with(" (bot)"))
+		.map(|(client, name, team)| {
+			Some(GameSeat {
+				name,
+				ally_team: *room_teams.get(&team)?,
+				user_id: number(client, "ID"),
+				skill: text_of(client, "Skill"),
+			})
+		})
+		.collect()
+}
+
 /// An AI the running game started with, as the host lists it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GameBot {
@@ -957,6 +1006,59 @@ mod tests {
 			])
 		);
 		assert_eq!(vacated(GAME_STATUS_REQUEST, room), None);
+	}
+
+	/// alice, bob and an AI against carol and dave; SPADS numbers the teams 0
+	/// and 1. bob has gone, erin plays on his ID, and frank only watches.
+	const TWO_TEAMS: &str = r#"!#JSONRPC {"jsonrpc":"2.0","result":{"game":{"clients":[
+		{"Name":"alice","Team":0,"Id":0,"ID":101,"Skill":"[14.61]","Status":"Playing"},
+		{"Name":"bob","Team":0,"Id":1,"ID":102,"Skill":"[31.2]","Status":"Disconnected"},
+		{"Name":"+ erin","Team":0,"Id":1,"Status":"Playing"},
+		{"Name":"BARb (bot)","Team":0,"Id":2,"Version":"BARb (alice)"},
+		{"Name":"carol","Team":"1","Id":3,"ID":"103","Status":"Playing"},
+		{"Name":"dave","Team":"1","Id":4,"ID":104,"Skill":"(20)","Status":"Playing"},
+		{"Name":"frank","ID":105,"Skill":"[9]","Status":"Spectating"}
+	]}},"id":1}"#;
+
+	#[test]
+	fn who_a_game_started_with_is_read_out_of_the_game_status() {
+		let seat = |name: &str, ally_team, id, skill: Option<&str>| GameSeat {
+			name: name.into(),
+			ally_team,
+			user_id: Some(id),
+			skill: skill.map(Into::into),
+		};
+		// The room has SPADS's team 0 as its own 1, and the other way round.
+		// erin came later, so where she sits says nothing.
+		let room = |name: &str| match name {
+			"alice" | "BARb" => Some(1),
+			"dave" | "erin" => Some(0),
+			_ => None,
+		};
+		assert_eq!(
+			game_seats(TWO_TEAMS, room),
+			Some(vec![
+				seat("alice", 1, 101, Some("[14.61]")),
+				seat("bob", 1, 102, Some("[31.2]")),
+				seat("carol", 0, 103, None),
+				seat("dave", 0, 104, Some("(20)")),
+			])
+		);
+		assert_eq!(game_seats(GAME_STATUS_REQUEST, room), None);
+	}
+
+	#[test]
+	fn a_game_whose_teams_the_room_cannot_place_names_nobody() {
+		let nobody_left = |name: &str| (name == "alice").then_some(0);
+		assert_eq!(game_seats(TWO_TEAMS, nobody_left), None);
+		let sitting_apart = |name: &str| match name {
+			"alice" => Some(0),
+			"BARb" | "carol" | "dave" => Some(1),
+			_ => None,
+		};
+		assert_eq!(game_seats(TWO_TEAMS, sitting_apart), None);
+		let both_on_one = |name: &str| matches!(name, "alice" | "carol").then_some(0);
+		assert_eq!(game_seats(TWO_TEAMS, both_on_one), None);
 	}
 
 	#[test]

@@ -304,6 +304,18 @@ impl MyBattle {
 		true
 	}
 
+	/// Takes the host's word for the people the running game started with,
+	/// where we did not see it start. Whether the roster changed.
+	pub fn learn_game_seats(&mut self, seats: Vec<GameSeat>) -> bool {
+		match self.game_roster.as_mut() {
+			Some(roster) if roster.seats.is_none() => {
+				roster.seats = Some(seats);
+				true
+			}
+			_ => false,
+		}
+	}
+
 	/// The mutators the room loads, in load order: `game/mutator0` onwards to
 	/// the first gap or empty name, which is where the engine stops reading
 	/// `MUTATOR0` onwards too (`GameSetup.cpp:303-313`).
@@ -452,6 +464,21 @@ pub struct GameRoster {
 	pub seat_handicaps: Vec<u8>,
 	/// The AI in `bots` is read off the room's title: nobody saw it.
 	pub guessed: bool,
+	/// The people it started with. `None` in a game found under way until the
+	/// host has named them: whoever is seated by then need not have started it.
+	pub seats: Option<Vec<GameSeat>>,
+}
+
+/// Someone a running game started with, as they were at its start.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GameSeat {
+	pub name: String,
+	/// The room's ally team, not the host's own number for it.
+	pub ally_team: u32,
+	/// Their account, which outlives them logging out.
+	pub user_id: Option<u64>,
+	/// The host's skill tag for them, as sent (`[14.61]`).
+	pub skill: Option<String>,
 }
 
 /// The AI a room's title says it plays: `Coop vs Raptors | 4v4`.
@@ -605,6 +632,7 @@ impl LobbyState {
 			player_count: battle.player_count() as u32,
 			seat_handicaps: self.seated(battle).map(|status| status.handicap).collect(),
 			guessed: false,
+			seats: Some(self.seats(battle)),
 		})
 	}
 
@@ -617,8 +645,14 @@ impl LobbyState {
 	/// about it, which raptors and scavengers need nothing more than. The
 	/// host's own list of what the game started with replaces the guess when
 	/// it answers `status game` ([`MyBattle::learn_game_bots`]).
+	///
+	/// Who is seated by then is not who it started with, so the seats wait for
+	/// the host's word too ([`MyBattle::learn_game_seats`]).
 	pub fn my_roster_as_found(&self) -> Option<GameRoster> {
-		let roster = self.my_roster()?;
+		let roster = GameRoster {
+			seats: None,
+			..self.my_roster()?
+		};
 		let battle = self.battles.get(&self.my_battle.as_ref()?.id)?;
 		let mut sides = self.seated(battle).map(|status| status.ally_team);
 		let one_side = sides
@@ -635,6 +669,28 @@ impl LobbyState {
 			guessed: true,
 			..roster
 		})
+	}
+
+	/// Everyone in `battle` with a seat, our own room's skill tags beside them.
+	fn seats(&self, battle: &Battle) -> Vec<GameSeat> {
+		let skill = |name: &str| {
+			let tag = format!("game/players/{}/skill", name.to_lowercase());
+			self.my_battle.as_ref()?.script_tags.get(&tag).cloned()
+		};
+		battle
+			.members
+			.iter()
+			.filter_map(|name| {
+				let user = self.users.get(name)?;
+				let status = user.battle_status.filter(|status| status.player)?;
+				Some(GameSeat {
+					name: name.clone(),
+					ally_team: status.ally_team.into(),
+					user_id: user.user_id,
+					skill: skill(name),
+				})
+			})
+			.collect()
 	}
 
 	/// The statuses of those in `battle` with a seat.
