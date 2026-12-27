@@ -3,8 +3,8 @@ use std::net::Ipv4Addr;
 use std::time::Duration;
 
 use spring_protocol::{
-	Area, Envelope, FriendChange, LoginRequest, MyBattleStatus, ServerEvent, Sync, battle, chat,
-	friends, login, party, status, telemetry,
+	Area, Envelope, FriendChange, LoginRequest, MyBattleStatus, PartyChange, ServerEvent, Sync,
+	battle, chat, friends, login, party, status, telemetry,
 };
 
 use crate::hosting::{self, Rtts, SpareRoom};
@@ -272,6 +272,13 @@ pub struct Session {
 	collecting_friends: Option<std::collections::BTreeSet<String>>,
 	collecting_requests: Option<std::collections::BTreeSet<String>>,
 	collecting_ignored: Option<std::collections::BTreeSet<String>>,
+	/// We asked for a party to start, and its answer has yet to come: an
+	/// invitation meanwhile rides on that start, since a second one would be
+	/// refused.
+	party_starting: bool,
+	/// The party we said yes to, until the answer: a second yes would send a
+	/// second leave, out of the party the first is joining.
+	party_accepting: Option<String>,
 	pub state: LobbyState,
 }
 
@@ -348,6 +355,13 @@ pub enum PartyError {
 	/// line break in it would be a second command of its own.
 	#[error("not a name: {0:?}")]
 	NotAName(String),
+	/// The party is not asking us in: the invitation was taken back, its
+	/// party is over, or this connection never heard of it.
+	#[error("that invitation is gone")]
+	NotInvited,
+	/// One answer at a time: the yes to another invitation is on its way.
+	#[error("still joining another party")]
+	Busy,
 }
 
 /// Why taking a player slot was refused.
@@ -414,6 +428,8 @@ impl Session {
 			collecting_friends: None,
 			collecting_requests: None,
 			collecting_ignored: None,
+			party_starting: false,
+			party_accepting: None,
 			seat: None,
 			side: 0,
 			in_flight: VecDeque::new(),
@@ -1166,17 +1182,33 @@ impl Session {
 			return Err(PartyError::NotAName(target.to_owned()));
 		}
 		let lines: Vec<Envelope> = match action {
-			// A party starts with its first invitation.
-			PartyAction::Invite => (parties.mine.is_none().then(party::create).into_iter())
-				.chain(parties.renews(target).then(|| party::cancel_invite(target)))
-				.chain([party::invite(target)])
-				.collect(),
+			// The server keeps an invitation its invitee can no longer see,
+			// logged off and back on, and sends nothing for a second one
+			// (`party_server.ex` `create_invite`). Which those are is not all
+			// ours to know, so each is taken back first: answered `OK`
+			// where there was none, and what follows always arrives.
+			PartyAction::Invite if parties.mine.is_some() => {
+				vec![party::cancel_invite(target), party::invite(target)]
+			}
+			// A party starts with its first invitation, once.
+			PartyAction::Invite if self.party_starting => vec![party::invite(target)],
+			PartyAction::Invite => {
+				self.party_starting = true;
+				vec![party::create(), party::invite(target)]
+			}
 			PartyAction::CancelInvite => vec![party::cancel_invite(target)],
+			PartyAction::Accept if self.party_accepting.as_deref() == Some(target) => vec![],
+			PartyAction::Accept if self.party_accepting.is_some() => {
+				return Err(PartyError::Busy);
+			}
+			PartyAction::Accept if !parties.asks(target) => {
+				return Err(PartyError::NotInvited);
+			}
 			// One party at a time, and the server does not take us out of
 			// the last one itself (`party_server.ex` `add_member`).
 			PartyAction::Accept => {
-				let elsewhere = parties.mine.as_deref().is_some_and(|mine| mine != target);
-				(elsewhere.then(party::leave).into_iter())
+				self.party_accepting = Some(target.to_owned());
+				(parties.mine.is_some().then(party::leave).into_iter())
 					.chain([party::accept(target)])
 					.collect()
 			}
@@ -1952,15 +1984,32 @@ impl Session {
 				let Some(me) = state.me.clone() else {
 					return vec![];
 				};
+				// What the server replays to someone asked in includes
+				// invitations that can reach nobody, and it refuses to take
+				// those back: not listed, as one is dropped at a log-off.
+				let unreachable = change == PartyChange::Invited
+					&& name != me
+					&& !state.users.contains_key(&name);
+				if unreachable {
+					return vec![];
+				}
 				self.party_changed(|parties| parties.apply(&me, change, &id, &name))
 			}
-			// The one answer that is news: every other change to a party is
-			// told to us as it is to everyone else in it.
-			E::Reply { command, refused } if command.starts_with("c.party.") => match refused {
-				Some(reason) => vec![Effect::PartyRefused { reason }],
-				None if command == party::LEAVE => self.party_changed(Parties::left),
-				None => vec![],
-			},
+			E::Reply { command, refused } if command.starts_with("c.party.") => {
+				match command.as_str() {
+					party::CREATE => self.party_starting = false,
+					party::ACCEPT => self.party_accepting = None,
+					_ => {}
+				}
+				match refused {
+					// The one answer that is news: every other change to a
+					// party is told to us as to everyone else in it. Refused,
+					// it says the same thing, that the server has us in none.
+					_ if command == party::LEAVE => self.party_changed(Parties::left),
+					Some(reason) => vec![Effect::PartyRefused { reason }],
+					None => vec![],
+				}
+			}
 			E::Reply { command, .. } => {
 				tracing::debug!(command, "unhandled answer");
 				vec![]
@@ -2744,32 +2793,59 @@ mod tests {
 		assert!(s.state.friend_requests_sent.is_empty());
 	}
 
-	/// Logged in as `me` on teiserver, which is where parties are.
+	/// Logged in as `me` on teiserver, which is where parties are, with
+	/// alice, bob and carol online.
 	fn partying() -> Session {
 		let mut s = joined_session();
 		let greeting = format!("TASSERVER {} * 8201 0", login::TEISERVER_VERSION);
-		feed(&mut s, &[greeting.as_str()]);
+		feed(
+			&mut s,
+			&[
+				greeting.as_str(),
+				"ADDUSER alice SE 1 Chobby",
+				"ADDUSER bob SE 2 Chobby",
+				"ADDUSER carol SE 3 Chobby",
+			],
+		);
 		s
 	}
 
 	fn party_lines(s: &mut Session, action: PartyAction, target: &str) -> Vec<String> {
-		let effects = s
-			.party_action(action, target)
-			.expect("a server with parties");
+		let effects = s.party_action(action, target).expect("sent");
 		sent_lines(&effects)
 			.into_iter()
 			.map(str::to_owned)
 			.collect()
 	}
 
+	/// In the party `01JG3ZK8Q0`, which the party `01JG3ZK9ZZ` asks us out of.
+	fn asked_out_of_ours() -> Session {
+		let mut s = partying();
+		feed(
+			&mut s,
+			&[
+				"s.party.joined_party 01JG3ZK8Q0 me",
+				"s.party.invited_to_party 01JG3ZK9ZZ me",
+				"s.party.joined_party 01JG3ZK9ZZ bob",
+			],
+		);
+		s
+	}
+
 	#[test]
-	fn the_first_invitation_starts_the_party() {
+	fn the_first_invitation_starts_the_party_once() {
 		let mut s = partying();
 		assert_eq!(
 			party_lines(&mut s, PartyAction::Invite, "alice"),
 			["c.party.create_new_party", "c.party.invite_to_party alice"]
 		);
-		// What the two are answered with (`spring_party_test.exs`).
+		// A second friend asked before the server has answered rides on the
+		// same start: another would be refused, and said as a failure.
+		assert_eq!(
+			party_lines(&mut s, PartyAction::Invite, "bob"),
+			["c.party.invite_to_party bob"]
+		);
+		// What they are answered with (`spring_party_test.exs`).
 		let effects = feed(
 			&mut s,
 			&[
@@ -2780,51 +2856,12 @@ mod tests {
 			],
 		);
 		assert_eq!(effects, vec![Effect::PartyChanged, Effect::PartyChanged]);
-		assert_eq!(
-			party_lines(&mut s, PartyAction::Invite, "bob"),
-			["c.party.invite_to_party bob"]
-		);
 	}
 
 	#[test]
-	fn accepting_from_inside_a_party_leaves_it_first() {
-		let mut s = partying();
-		feed(
-			&mut s,
-			&[
-				"s.party.joined_party 01JG3ZK8Q0 me",
-				"s.party.invited_to_party 01JG3ZK9ZZ me",
-			],
-		);
-		assert_eq!(
-			party_lines(&mut s, PartyAction::Accept, "01JG3ZK9ZZ"),
-			[
-				"c.party.leave_current_party",
-				"c.party.accept_invite_to_party 01JG3ZK9ZZ"
-			]
-		);
-		// In none, there is nothing to leave.
-		feed(&mut s, &["OK cmd=c.party.leave_current_party"]);
-		assert_eq!(
-			party_lines(&mut s, PartyAction::Accept, "01JG3ZK9ZZ"),
-			["c.party.accept_invite_to_party 01JG3ZK9ZZ"]
-		);
-	}
-
-	#[test]
-	fn only_the_answer_says_we_left() {
-		let mut s = partying();
-		feed(&mut s, &["s.party.joined_party 01JG3ZK8Q0 me"]);
-		assert!(feed(&mut s, &["OK cmd=c.party.invite_to_party"]).is_empty());
-		assert_eq!(
-			feed(&mut s, &["OK cmd=c.party.leave_current_party"]),
-			vec![Effect::PartyChanged]
-		);
-		assert_eq!(s.state.parties, Some(Parties::default()));
-	}
-
-	#[test]
-	fn an_invitee_back_from_logging_off_is_asked_again_from_scratch() {
+	fn an_invitation_into_our_party_takes_a_stale_one_back_first() {
+		// The server keeps an invitation its invitee can no longer see, and
+		// sends nothing for a second one.
 		let mut s = partying();
 		feed(
 			&mut s,
@@ -2835,7 +2872,8 @@ mod tests {
 		);
 		assert_eq!(
 			feed(&mut s, &["REMOVEUSER alice"]),
-			vec![Effect::PartyChanged]
+			vec![Effect::PartyChanged],
+			"gone from the picture with them"
 		);
 		assert_eq!(
 			party_lines(&mut s, PartyAction::Invite, "alice"),
@@ -2844,6 +2882,139 @@ mod tests {
 				"c.party.invite_to_party alice"
 			]
 		);
+		// And for anyone: one asked before we joined is not ours to know of.
+		assert_eq!(
+			party_lines(&mut s, PartyAction::Invite, "bob"),
+			[
+				"c.party.cancel_invite_to_party bob",
+				"c.party.invite_to_party bob"
+			]
+		);
+	}
+
+	#[test]
+	fn an_invitee_who_is_not_online_is_not_listed() {
+		// What the server replays to someone asked in includes invitations
+		// that can reach nobody, and it refuses to take those back.
+		let mut s = partying();
+		let effects = feed(
+			&mut s,
+			&[
+				"s.party.joined_party 01JG3ZK8Q0 me",
+				"s.party.invited_to_party 01JG3ZK8Q0 alice",
+				"s.party.invited_to_party 01JG3ZK8Q0 long-gone",
+			],
+		);
+		assert_eq!(effects.len(), 2);
+		let parties = s.state.parties.as_ref().expect("teiserver");
+		assert_eq!(parties.known["01JG3ZK8Q0"].invited, ["alice"]);
+	}
+
+	#[test]
+	fn accepting_from_inside_a_party_leaves_it_first() {
+		let mut s = asked_out_of_ours();
+		assert_eq!(
+			party_lines(&mut s, PartyAction::Accept, "01JG3ZK9ZZ"),
+			[
+				"c.party.leave_current_party",
+				"c.party.accept_invite_to_party 01JG3ZK9ZZ"
+			]
+		);
+		// In none, there is nothing to leave.
+		let mut s = partying();
+		feed(
+			&mut s,
+			&[
+				"s.party.invited_to_party 01JG3ZK9ZZ me",
+				"s.party.joined_party 01JG3ZK9ZZ bob",
+			],
+		);
+		assert_eq!(
+			party_lines(&mut s, PartyAction::Accept, "01JG3ZK9ZZ"),
+			["c.party.accept_invite_to_party 01JG3ZK9ZZ"]
+		);
+	}
+
+	#[test]
+	fn an_invitation_that_is_gone_is_not_accepted() {
+		// A notice's button can outlive its invitation. Sent, the leave
+		// would land and the accept would be refused: no party at all.
+		let mut s = asked_out_of_ours();
+		feed(&mut s, &["s.party.invite_cancelled 01JG3ZK9ZZ me"]);
+		assert_eq!(
+			s.party_action(PartyAction::Accept, "01JG3ZK9ZZ"),
+			Err(PartyError::NotInvited)
+		);
+		// Nor one the session never held: said yes to after a reconnect, the
+		// server would take us in and tell this connection nothing of it.
+		assert_eq!(
+			s.party_action(PartyAction::Accept, "01JG3ZKAAA"),
+			Err(PartyError::NotInvited)
+		);
+	}
+
+	#[test]
+	fn a_second_press_on_accept_sends_nothing_more() {
+		let mut s = asked_out_of_ours();
+		feed(
+			&mut s,
+			&[
+				"s.party.invited_to_party 01JG3ZKAAA me",
+				"s.party.joined_party 01JG3ZKAAA carol",
+			],
+		);
+		assert_eq!(
+			party_lines(&mut s, PartyAction::Accept, "01JG3ZK9ZZ").len(),
+			2
+		);
+		// Again before the answer: a second leave would take us out of the
+		// party the first press is joining.
+		assert!(party_lines(&mut s, PartyAction::Accept, "01JG3ZK9ZZ").is_empty());
+		assert_eq!(
+			s.party_action(PartyAction::Accept, "01JG3ZKAAA"),
+			Err(PartyError::Busy)
+		);
+		// Answered, the next one is free to be asked for.
+		feed(
+			&mut s,
+			&[
+				"OK cmd=c.party.leave_current_party",
+				"OK cmd=c.party.accept_invite_to_party",
+				"s.party.joined_party 01JG3ZK9ZZ me",
+			],
+		);
+		assert_eq!(
+			party_lines(&mut s, PartyAction::Accept, "01JG3ZKAAA"),
+			[
+				"c.party.leave_current_party",
+				"c.party.accept_invite_to_party 01JG3ZKAAA"
+			]
+		);
+	}
+
+	#[test]
+	fn the_answer_to_leaving_says_we_are_in_none() {
+		let mut s = partying();
+		feed(&mut s, &["s.party.joined_party 01JG3ZK8Q0 me"]);
+		assert!(feed(&mut s, &["OK cmd=c.party.invite_to_party"]).is_empty());
+		assert_eq!(
+			feed(&mut s, &["OK cmd=c.party.leave_current_party"]),
+			vec![Effect::PartyChanged]
+		);
+		assert_eq!(s.state.parties, Some(Parties::default()));
+
+		// Refused, it says the same: the one refusal is "not in a party".
+		// Nothing to warn about, and a party the server no longer has us in
+		// would otherwise stay on screen with no way to clear it.
+		feed(&mut s, &["s.party.joined_party 01JG3ZK8Q0 me"]);
+		assert_eq!(
+			feed(
+				&mut s,
+				&["NO cmd=c.party.leave_current_party\tmsg=not currently in a party"]
+			),
+			vec![Effect::PartyChanged]
+		);
+		assert_eq!(s.state.parties, Some(Parties::default()));
 	}
 
 	#[test]

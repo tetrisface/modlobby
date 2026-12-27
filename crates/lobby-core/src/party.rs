@@ -6,7 +6,7 @@
 //! The lines may repeat (Chobby's `parties.lua` says so of the live server),
 //! so every change here is safe to take twice.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use spring_protocol::PartyChange;
 
@@ -26,10 +26,6 @@ pub struct Parties {
 	pub mine: Option<String>,
 	/// By id: a ULID, so in the order the parties were made.
 	pub known: BTreeMap<String, Party>,
-	/// Who logged off while asked into our party. The server keeps such an
-	/// invitation and sends nothing for a second one (`party_server.ex`
-	/// `create_invite`), so asking them again takes cancelling it first.
-	lapsed: BTreeSet<String>,
 }
 
 impl Parties {
@@ -37,9 +33,6 @@ impl Parties {
 	pub fn apply(&mut self, me: &str, change: PartyChange, id: &str, name: &str) -> bool {
 		let ours = name == me;
 		let mine = self.mine.as_deref() == Some(id);
-		if mine {
-			self.lapsed.remove(name);
-		}
 		match change {
 			// Asked in. Who is in it, and who else is asked, is on the lines
 			// that follow.
@@ -62,14 +55,12 @@ impl Parties {
 				let moved = ours && !mine;
 				if moved && let Some(last) = self.mine.replace(id.to_owned()) {
 					self.known.remove(&last);
-					self.lapsed.clear();
 				}
-				let party = match ours {
-					true => self.known.entry(id.to_owned()).or_default(),
-					false => match self.known.get_mut(id) {
-						Some(party) => party,
-						None => return false,
-					},
+				if ours {
+					self.known.entry(id.to_owned()).or_default();
+				}
+				let Some(party) = self.known.get_mut(id) else {
+					return false;
 				};
 				let answered = remove(&mut party.invited, name);
 				add(&mut party.members, name) || answered || moved
@@ -85,7 +76,6 @@ impl Parties {
 				let known = self.known.remove(id).is_some();
 				if mine {
 					self.mine = None;
-					self.lapsed.clear();
 				}
 				known || mine
 			}
@@ -106,7 +96,6 @@ impl Parties {
 	/// Our own leaving, which only the answer to it tells: the leaver is off
 	/// the party's topic before the party hears of it.
 	pub fn left(&mut self) -> bool {
-		self.lapsed.clear();
 		let Some(id) = self.mine.take() else {
 			return false;
 		};
@@ -116,30 +105,16 @@ impl Parties {
 
 	/// Someone logged off, and an invitation cannot follow them: it is told
 	/// only to the session that was asked. Dropped from the picture, as
-	/// Chobby drops it (`lobby.lua` `_OnRemoveUser`).
+	/// Chobby drops it (`lobby.lua` `_OnRemoveUser`); the server keeps it.
 	pub fn logged_off(&mut self, name: &str) -> bool {
-		let Self {
-			mine,
-			known,
-			lapsed,
-		} = self;
-		let mut changed = false;
-		for (id, party) in known {
-			if !remove(&mut party.invited, name) {
-				continue;
-			}
-			changed = true;
-			if mine.as_ref() == Some(id) {
-				lapsed.insert(name.to_owned());
-			}
-		}
-		changed
+		self.known.values_mut().fold(false, |changed, party| {
+			remove(&mut party.invited, name) || changed
+		})
 	}
 
-	/// Whether the server still holds an invitation `name` can no longer see,
-	/// once: whoever asks sends its cancelling ahead of the new one.
-	pub fn renews(&mut self, name: &str) -> bool {
-		self.lapsed.remove(name)
+	/// Whether the party `id` is asking us in: known here, and not ours.
+	pub fn asks(&self, id: &str) -> bool {
+		self.known.contains_key(id) && self.mine.as_deref() != Some(id)
 	}
 }
 
@@ -268,38 +243,37 @@ mod tests {
 	}
 
 	#[test]
-	fn an_invitee_who_logs_off_is_dropped_and_remembered_once() {
+	fn an_invitee_who_logs_off_is_dropped() {
 		let mut parties = hosting();
 		told(&mut parties, &[(Invited, P, "alice")]);
 		assert!(parties.logged_off("alice"));
 		assert_eq!(parties.known[P], party(&["me"], &[]));
-		assert!(parties.renews("alice"));
-		assert!(!parties.renews("alice"), "spent by the asking");
 		assert!(!parties.logged_off("bob"), "nobody we had asked");
 	}
 
 	#[test]
-	fn what_the_party_hears_of_them_ends_the_remembering() {
-		let lapsed = || {
-			let mut parties = hosting();
-			told(&mut parties, &[(Invited, P, "alice")]);
-			parties.logged_off("alice");
-			parties
-		};
-		assert!(lapsed().renews("alice"));
-		// Another member took the invitation back: nothing is held any more.
-		let mut parties = lapsed();
-		told(&mut parties, &[(InviteCancelled, P, "alice")]);
-		assert!(!parties.renews("alice"));
+	fn only_a_party_asking_us_in_can_be_said_yes_to() {
+		let mut parties = hosting();
+		told(
+			&mut parties,
+			&[(Invited, "01JG3ZK9ZZ", "me"), (Joined, "01JG3ZK9ZZ", "bob")],
+		);
+		assert!(parties.asks("01JG3ZK9ZZ"));
+		assert!(!parties.asks(P), "the one we are in");
+		told(&mut parties, &[(InviteCancelled, "01JG3ZK9ZZ", "me")]);
+		assert!(!parties.asks("01JG3ZK9ZZ"), "taken back");
 	}
 
 	#[test]
-	fn leaving_is_ours_to_say_and_ends_everything_about_the_party() {
+	fn leaving_ends_it_whichever_way_the_server_says_so() {
+		// By the answer to our leaving, which is all the leaver usually hears.
 		let mut parties = hosting();
-		told(&mut parties, &[(Invited, P, "alice")]);
-		parties.logged_off("alice");
 		assert!(parties.left());
 		assert_eq!(parties, Parties::default());
 		assert!(!parties.left(), "in none");
+		// By a line that names us: a party left on the website is told so.
+		let mut parties = hosting();
+		assert_eq!(told(&mut parties, &[(Left, P, "me")]), [true]);
+		assert_eq!(parties, Parties::default());
 	}
 }

@@ -7,8 +7,11 @@
 
 use crate::policy::{Area, Envelope};
 
-/// What the answer to [`leave`] names: the one change only its `OK` tells,
-/// since the leaver is off the party's topic before the party hears of it.
+/// What the answer to each of these names. A start and a yes are on their
+/// way until theirs comes; a leave is told by its answer alone, since the
+/// leaver is off the party's topic before the party hears of it.
+pub const CREATE: &str = "c.party.create_new_party";
+pub const ACCEPT: &str = "c.party.accept_invite_to_party";
 pub const LEAVE: &str = "c.party.leave_current_party";
 
 fn command(line: String) -> Envelope {
@@ -17,7 +20,7 @@ fn command(line: String) -> Envelope {
 
 /// Starts a party of one. Refused while we are in one.
 pub fn create() -> Envelope {
-	command("c.party.create_new_party".into())
+	command(CREATE.into())
 }
 
 /// Asks someone into our party. Any member may; they have to be online.
@@ -31,7 +34,7 @@ pub fn cancel_invite(user: &str) -> Envelope {
 }
 
 pub fn accept(party: &str) -> Envelope {
-	command(format!("c.party.accept_invite_to_party {party}"))
+	command(format!("{ACCEPT} {party}"))
 }
 
 pub fn decline(party: &str) -> Envelope {
