@@ -480,7 +480,7 @@ export function BattleList() {
 						<input
 							ref={completion.ref}
 							class='search'
-							placeholder='Search title, map, host, game'
+							placeholder='Search title, map, player, host, game'
 							value={search()}
 							onInput={completion.typed}
 							onKeyUp={completion.track}
