@@ -20,8 +20,13 @@ export type Insets = {
 }
 export type Size = { width: number; height: number }
 
-/** The card as it is drawn until somebody moves an edge. */
-export const INSETS: Insets = { top: 40, right: 40, bottom: 40, left: 40 }
+/** `x` left on either side of the card, and `y` above and below it. */
+export const padded = (x: number, y: number): Insets => ({
+	top: y,
+	right: x,
+	bottom: y,
+	left: x,
+})
 
 /** The window's own minimum (`tauri.conf.json`), which the page is laid out for. */
 export const SMALLEST: Size = { width: 900, height: 600 }
@@ -77,6 +82,14 @@ export function dragInsets(
 }
 
 /**
+ * The corner that the title bar pulled by `(dx, dy)` pushes in: the one behind
+ * the pull. The sides ahead of it stay, so the card only ever gets smaller.
+ */
+export function behind(dx: number, dy: number): Grip {
+	return `${dy > 0 ? 'n' : 's'}${dx > 0 ? 'w' : 'e'}`
+}
+
+/**
  * Saved insets as they fit `view`: as saved where they leave the card its
  * smallest size, and otherwise shrunk in proportion on both sides, so a card
  * saved on a larger monitor keeps its place relative to the edges.
@@ -129,7 +142,7 @@ export function readInsets(
 	}
 }
 
-/** `null` forgets them, and the card is drawn as it was at first. */
+/** `null` forgets them, and the card is drawn at its padding. */
 export function writeInsets(
 	storage: WidthStore | null,
 	key: string,
@@ -140,6 +153,6 @@ export function writeInsets(
 	try {
 		storage.setItem(key, JSON.stringify(value))
 	} catch {
-		// Forgotten, not broken: the card is drawn as it was at first.
+		// Forgotten, not broken: the card is drawn at its padding.
 	}
 }

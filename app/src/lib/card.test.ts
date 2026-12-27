@@ -1,15 +1,16 @@
 import { describe, expect, test } from 'vitest'
 import {
-	INSETS,
 	type Insets,
 	dragInsets,
 	fitInsets,
+	padded,
 	readInsets,
 	writeInsets,
 } from './card'
 
 const VIEW = { width: 2560, height: 1440 }
 const SMALLEST = { width: 900, height: 600 }
+const INSETS = padded(40, 40)
 
 describe('dragging an edge of the card', () => {
 	test('moves the edge with the pointer, and a corner moves two', () => {

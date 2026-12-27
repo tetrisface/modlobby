@@ -10,6 +10,7 @@ import {
 } from 'solid-js'
 import { createStore, reconcile, unwrap } from 'solid-js/store'
 import { AboutRows } from '../components/AboutRows'
+import { padCard } from '../components/CardGrips'
 import { PlayerFiles } from '../components/PlayerFiles'
 import { SearchBox } from '../components/SearchBox'
 import { Segmented } from '../components/Segmented'
@@ -196,6 +197,14 @@ export function SettingsView() {
 		},
 		line: READ_LINE,
 	})
+
+	/** Drawn as it is typed, so a lobby over a game shows what it will be. */
+	function pad(side: 'paddingX' | 'paddingY', text: string) {
+		const pixels = wholeNumber(text)
+		if (pixels === null) return
+		setDraft('overlay', side, pixels)
+		padCard(draft.overlay.paddingX, draft.overlay.paddingY)
+	}
 
 	/** How far the slider goes here: a bigger screen earns a bigger range. */
 	const limits = () => bounds(window.screen.width, window.screen.height)
@@ -698,9 +707,8 @@ export function SettingsView() {
 							<p class='muted'>
 								A lobby on a monitor of its own covers no game, so there the key
 								only passes the keyboard between the two windows and the lobby
-								keeps its shape. Over a game it can be dragged by its nav: the
-								next press fits it back over the game, or, dragged onto another
-								monitor, leaves it there as an ordinary window.
+								keeps its shape. Moved onto another monitor from over a game, it
+								is an ordinary window there from the next press on.
 							</p>
 							<p class='muted'>
 								Back in the game, the lobby waits behind it and stays on the
@@ -713,6 +721,36 @@ export function SettingsView() {
 								Your <code>springsettings.cfg</code> is never written to — not
 								by modlobby, and not by the game it starts — so Chobby finds it
 								exactly as you left it.
+							</p>
+						</Row>
+						<Row setting='overlayPadding'>
+							<label>
+								Padding left and right, in pixels
+								<input
+									type='number'
+									min='0'
+									step='10'
+									value={draft.overlay.paddingX}
+									disabled={!draft.overlay.enabled}
+									onInput={(e) => pad('paddingX', e.currentTarget.value)}
+								/>
+							</label>
+							<label>
+								Padding above and below, in pixels
+								<input
+									type='number'
+									min='0'
+									step='10'
+									value={draft.overlay.paddingY}
+									disabled={!draft.overlay.enabled}
+									onInput={(e) => pad('paddingY', e.currentTarget.value)}
+								/>
+							</label>
+							<p class='muted'>
+								How much of the game shows around the lobby. Over a game, drag
+								the lobby's edges to size it by hand, or its title bar to make
+								it smaller. Double-click the title bar to come back to this
+								padding.
 							</p>
 						</Row>
 						<Row>
@@ -1140,6 +1178,8 @@ export function blankSettings(): Settings {
 			returnFocusToGame: true,
 			inGameEscape: true,
 			edgeLine: false,
+			paddingX: 40,
+			paddingY: 40,
 		},
 		tweaks: { styluaConfig: null, defaultSlot: 'tweakdefs1' },
 		logging: { filter: 'info' },

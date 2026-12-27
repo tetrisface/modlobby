@@ -101,6 +101,8 @@
         "enabled": true,
         "hotkey": "Alt+Shift+L",
         "inGameEscape": true,
+        "paddingX": 40,
+        "paddingY": 40,
         "returnFocusToGame": true
       }
     },
@@ -714,6 +716,20 @@
           "description": "Whether Escape inside a game should raise the lobby.\n\nThe engine gives an outside program no way to see Escape, so this is\nthe one feature that puts a file of ours in the BAR data directory: a\nsmall widget in `LuaUI/Widgets/`. It draws nothing, it is removed when\nmodlobby exits, and it leaves the key alone unless modlobby answers —\nso a game launched from Chobby behaves exactly as it always did. It is\nstill someone else's directory, which is why it is a setting.",
           "type": "boolean",
           "default": true
+        },
+        "paddingX": {
+          "description": "How much of the game shows on either side of the lobby, in pixels,\nwhere its edges have not been dragged by hand.",
+          "type": "integer",
+          "format": "uint32",
+          "default": 40,
+          "minimum": 0
+        },
+        "paddingY": {
+          "description": "The same, above and below it.",
+          "type": "integer",
+          "format": "uint32",
+          "default": 40,
+          "minimum": 0
         },
         "returnFocusToGame": {
           "description": "Whether hiding the overlay should put the game back in front.",

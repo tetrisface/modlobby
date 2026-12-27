@@ -41,4 +41,13 @@ export type Overlay = {
 	 * switch cleanly, and the edge is a visible line.
 	 */
 	edgeLine: boolean
+	/**
+	 * How much of the game shows on either side of the lobby, in pixels,
+	 * where its edges have not been dragged by hand.
+	 */
+	paddingX: number
+	/**
+	 * The same, above and below it.
+	 */
+	paddingY: number
 }

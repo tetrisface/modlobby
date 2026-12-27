@@ -105,9 +105,8 @@ impl TauriSurface {
 			.get_or_insert(remembered);
 
 		let _ = self.window.set_decorations(false);
-		// Not something to maximize: the nav drags the overlay as it drags
-		// any window, and a double-click there would otherwise shrink the
-		// overlay to the work area, with the taskbar showing under the game.
+		// Not something to maximize: that would shrink the overlay to the work
+		// area, with the taskbar showing under the game.
 		let _ = self.window.set_maximizable(false);
 		// Nor something to resize. The window stays the whole monitor, and what
 		// a person takes for the window is the card drawn inside it, whose

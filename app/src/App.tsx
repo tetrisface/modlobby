@@ -581,15 +581,12 @@ function Layout(props: ParentProps) {
 			</Show>
 			{/* The nav doubles as the title bar, because the transparent window
           has none: empty nav space drags the window, double-click maximizes.
-          Not in fullscreen, which is not a thing to drag around. Over a game
-          it is: dragged partly off the game's monitor, the next Escape or
-          hotkey fits it back over the game; dragged onto another monitor,
-          it is an ordinary window there from the next press on. Rust makes
-          the overlay unmaximizable, so the double-click puts the card back to
-          its first size instead (`CardGrips`). */}
+          Not in fullscreen, which is not a thing to drag around, nor over a
+          game: the window is the scrim there, and the nav sizes the card in
+          it instead (`CardGrips`). */}
 			<nav
 				class='nav'
-				data-tauri-drag-region={!fullscreen() ? true : undefined}
+				data-tauri-drag-region={!fullscreen() && !over() ? true : undefined}
 			>
 				<span class='brand'>
 					modlobby

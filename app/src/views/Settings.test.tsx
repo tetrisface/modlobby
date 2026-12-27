@@ -11,6 +11,7 @@ import {
 	vi,
 } from 'vitest'
 import type { Settings } from '../ipc/bindings/Settings'
+import { CardGrips } from '../components/CardGrips'
 import { languageName } from '../lib/translate/detect'
 import { setBuild } from '../store/build'
 import { applySettings } from '../store/settings'
@@ -111,6 +112,8 @@ function loaded(): Settings {
 			returnFocusToGame: true,
 			inGameEscape: true,
 			edgeLine: false,
+			paddingX: 40,
+			paddingY: 40,
 		},
 		tweaks: { styluaConfig: null, defaultSlot: 'tweakdefs1' },
 		logging: { filter: 'info' },
@@ -382,6 +385,32 @@ describe('a change made elsewhere while the page has one waiting', () => {
 		expect(saves).toHaveLength(1)
 		expect(choiceFor(container, 'Someone says my name').lit()).toEqual(['Off'])
 	})
+})
+
+test("the overlay's padding is drawn as it is typed, over an edge dragged by hand", () => {
+	applySettings(loaded())
+	const grips = render(() => <CardGrips />).container
+	const drawn = (side: string) =>
+		document.documentElement.style.getPropertyValue(`--card-${side}`)
+	const drag = (type: string, clientX: number) =>
+		new MouseEvent(type, { clientX, bubbles: true })
+	grips.querySelector('.card-grip.e')?.dispatchEvent(drag('pointerdown', 90))
+	window.dispatchEvent(drag('pointermove', 80))
+	window.dispatchEvent(drag('pointerup', 80))
+	expect(drawn('right')).toBe('50px')
+
+	const { container } = openAt('/')
+	const field = container.querySelector<HTMLInputElement>(
+		'[data-setting="overlayPadding"] input',
+	)!
+	fireEvent.input(field, { target: { value: '60' } })
+	expect([drawn('left'), drawn('right')]).toEqual(['60px', '60px'])
+	expect(drawn('top')).toBe('40px')
+
+	// Cleared to type another number, it is not a padding of nothing.
+	fireEvent.input(field, { target: { value: '' } })
+	expect(drawn('left')).toBe('60px')
+	cleanup()
 })
 
 describe('about', () => {

@@ -836,6 +836,11 @@ pub struct Overlay {
 	/// hides behind a window that covers it. Off by default: most displays
 	/// switch cleanly, and the edge is a visible line.
 	pub edge_line: bool,
+	/// How much of the game shows on either side of the lobby, in pixels,
+	/// where its edges have not been dragged by hand.
+	pub padding_x: u32,
+	/// The same, above and below it.
+	pub padding_y: u32,
 }
 
 impl Default for Overlay {
@@ -846,6 +851,8 @@ impl Default for Overlay {
 			return_focus_to_game: true,
 			in_game_escape: true,
 			edge_line: false,
+			padding_x: 40,
+			padding_y: 40,
 		}
 	}
 }

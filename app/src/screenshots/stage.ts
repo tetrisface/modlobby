@@ -169,6 +169,8 @@ const settings: Settings = {
 		returnFocusToGame: true,
 		inGameEscape: true,
 		edgeLine: false,
+		paddingX: 40,
+		paddingY: 40,
 	},
 	tweaks: { styluaConfig: null, defaultSlot: 'tweakdefs1' },
 	logging: { filter: 'info' },
