@@ -316,6 +316,20 @@ pub enum ServerEvent {
 		change: FriendChange,
 		user_id: u64,
 	},
+	/// `s.party.<change> <party id> <name>`: teiserver telling a party's
+	/// members, and everyone asked into it, what happened to whom.
+	Party {
+		change: PartyChange,
+		party: String,
+		name: String,
+	},
+	/// `OK cmd=<command>[\t<key>=<value>...]` or `NO cmd=<command>[\tmsg=<why>]`:
+	/// teiserver's answer to one of its own `c.*` commands. `refused` is why
+	/// a `NO` was one, empty where it did not say.
+	Reply {
+		command: String,
+		refused: Option<String>,
+	},
 	/// `s.system.disconnect <reason>`; reason `Flood protection` also blocks re-login for ~10 s.
 	Disconnect {
 		reason: String,
@@ -340,6 +354,20 @@ pub enum FriendChange {
 	Declined,
 	/// `friend_deleted`: the friendship ended, whichever side ended it.
 	Unfriended,
+}
+
+/// What happened in a party, as teiserver's `s.party.*` pushes say it
+/// (`spring_party_out.ex`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PartyChange {
+	/// `invited_to_party`: they were asked in.
+	Invited,
+	/// `joined_party`: they are in it.
+	Joined,
+	/// `invite_cancelled`: their invitation is gone, taken back or declined.
+	InviteCancelled,
+	/// `left_party`: they are out of it.
+	Left,
 }
 
 impl From<RawMessage> for ServerEvent {
@@ -628,6 +656,11 @@ fn parse(raw: &RawMessage) -> Option<ServerEvent> {
 		"s.user.friend_request_accepted" => relationship(FriendChange::Accepted, a)?,
 		"s.user.friend_request_declined" => relationship(FriendChange::Declined, a)?,
 		"s.user.friend_deleted" => relationship(FriendChange::Unfriended, a)?,
+		"s.party.invited_to_party" => party(PartyChange::Invited, a)?,
+		"s.party.joined_party" => party(PartyChange::Joined, a)?,
+		"s.party.invite_cancelled" => party(PartyChange::InviteCancelled, a)?,
+		"s.party.left_party" => party(PartyChange::Left, a)?,
+		"OK" | "NO" => reply(raw).unwrap_or_else(|| ServerEvent::Unknown(raw.clone())),
 		"s.system.disconnect" => ServerEvent::Disconnect { reason: a.into() },
 		"s.system.shutdown" => ServerEvent::Shutdown,
 		_ => ServerEvent::Unknown(raw.clone()),
@@ -639,6 +672,31 @@ fn relationship(change: FriendChange, args: &str) -> Option<ServerEvent> {
 	Some(ServerEvent::Relationship {
 		change,
 		user_id: args.trim().parse().ok()?,
+	})
+}
+
+fn party(change: PartyChange, args: &str) -> Option<ServerEvent> {
+	let f = fields(args, 2)?;
+	Some(ServerEvent::Party {
+		change,
+		party: f[0].into(),
+		name: f[1].into(),
+	})
+}
+
+/// An answer that names the command it answers, as teiserver's all do.
+fn reply(raw: &RawMessage) -> Option<ServerEvent> {
+	let mut tags = raw.args.split('\t');
+	let command = tags.next()?.strip_prefix("cmd=")?.trim();
+	let refused = (raw.command == "NO").then(|| {
+		tags.find_map(|tag| tag.strip_prefix("msg="))
+			.unwrap_or_default()
+			.trim()
+			.to_owned()
+	});
+	Some(ServerEvent::Reply {
+		command: command.into(),
+		refused,
 	})
 }
 
@@ -886,6 +944,63 @@ mod tests {
 			event("s.user.friend_request_declined bob"),
 			ServerEvent::Malformed(_)
 		));
+	}
+
+	#[test]
+	fn party_pushes_name_the_party_and_who_it_is_about() {
+		let party = |change| ServerEvent::Party {
+			change,
+			party: "01JG3ZK8Q0".into(),
+			name: "alice".into(),
+		};
+		assert_eq!(
+			event("s.party.invited_to_party 01JG3ZK8Q0 alice"),
+			party(PartyChange::Invited)
+		);
+		assert_eq!(
+			event("s.party.joined_party 01JG3ZK8Q0 alice"),
+			party(PartyChange::Joined)
+		);
+		assert_eq!(
+			event("s.party.invite_cancelled 01JG3ZK8Q0 alice"),
+			party(PartyChange::InviteCancelled)
+		);
+		assert_eq!(
+			event("s.party.left_party 01JG3ZK8Q0 alice"),
+			party(PartyChange::Left)
+		);
+		assert!(matches!(
+			event("s.party.joined_party 01JG3ZK8Q0"),
+			ServerEvent::Malformed(_)
+		));
+	}
+
+	#[test]
+	fn an_answer_names_its_command_and_a_refusal_its_reason() {
+		assert_eq!(
+			event("OK cmd=c.party.create_new_party\tparty_id=01JG3ZK8Q0"),
+			ServerEvent::Reply {
+				command: "c.party.create_new_party".into(),
+				refused: None
+			}
+		);
+		assert_eq!(
+			event("NO cmd=c.party.invite_to_party\tmsg=user not connected"),
+			ServerEvent::Reply {
+				command: "c.party.invite_to_party".into(),
+				refused: Some("user not connected".into())
+			}
+		);
+		// Refused, with nothing said about why.
+		assert_eq!(
+			event("NO cmd=c.party.leave_current_party"),
+			ServerEvent::Reply {
+				command: "c.party.leave_current_party".into(),
+				refused: Some(String::new())
+			}
+		);
+		// An answer to nothing we can name is nothing to act on.
+		assert!(matches!(event("OK"), ServerEvent::Unknown(_)));
 	}
 
 	#[test]

@@ -13,6 +13,7 @@ pub mod event;
 pub mod friends;
 pub mod hash;
 pub mod login;
+pub mod party;
 pub mod paste;
 pub mod pin;
 pub mod policy;
@@ -22,7 +23,7 @@ pub mod transport;
 
 pub use battle::{BattleStatus, MyBattleStatus, Sync};
 pub use codec::RawMessage;
-pub use event::{BattleOpened, FriendChange, ServerEvent, TeamLayout, UserStatus};
+pub use event::{BattleOpened, FriendChange, PartyChange, ServerEvent, TeamLayout, UserStatus};
 pub use login::LoginRequest;
 pub use pin::Fingerprint;
 pub use policy::{Area, Envelope, Mode, ThrottlePolicy};
