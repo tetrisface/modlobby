@@ -100,7 +100,7 @@ export function NavParty() {
 					title={title()}
 					onClick={() => setOpen(!open())}
 				>
-					<Glyph id='mark-party' />
+					<Glyph id='mark-friends' />
 					<Show when={count() > 0}>
 						<span class='party-count'>{count()}</span>
 					</Show>

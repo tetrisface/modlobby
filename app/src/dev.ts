@@ -12,16 +12,24 @@
  *   dev.vacated('a', 1)  a player gone from the running game: a ghost on team 2
  *                        (`null`: their whole team gone)
  *   dev.party('a', 'b')  a party of ours with them in it; no names ends it
+ *   dev.partyIn('a')     one of our party walks into a lobby we are not in,
+ *                        the fullest or `dev.partyIn('a', 'title')`; nobody
+ *                        named: the first of ours, else a stand-in
  *   dev.partyInvite('a') a party with them in it asks us in
  *   dev.emit(delta)      any delta, to the room's server
  *
  * A fake lasts until the server's next word on the same thing. Reloading the
  * page drops them all: the runtime hands the page its real state again.
+ *
+ * While the console has the focus, a notice goes to the desktop. To see the
+ * lobby's own: `setTimeout(dev.partyIn, 3000)`, and click back into the lobby.
  */
 import type { BattleStatusView } from './ipc/bindings/BattleStatusView'
+import type { BattleView } from './ipc/bindings/BattleView'
 import type { Delta } from './ipc/bindings/Delta'
 import type { PartiesView } from './ipc/bindings/PartiesView'
 import type { UserView } from './ipc/bindings/UserView'
+import { oursAmong } from './lib/party'
 import { freeTeam } from './lib/roster'
 import { applyDelta } from './store/apply'
 import {
@@ -133,7 +141,11 @@ export function standIn(allyTeam = 0, name = STAND_IN, rank = 0): void {
 }
 
 /** A made-up person, not yet seated. */
-const fake = (name: string, rank: number, battleId: number): UserView => ({
+const fake = (
+	name: string,
+	rank: number,
+	battleId: number | null,
+): UserView => ({
 	name,
 	country: 'SE',
 	userId: null,
@@ -228,15 +240,21 @@ export function vacated(name = 'alice', allyTeam: number | null = 0): void {
 	})
 }
 
+/** The server a view means, and our session there. */
+function onMain() {
+	const server = mainServer()
+	const session = server === undefined ? undefined : lobby.servers[server]
+	if (server === undefined || !session) throw new Error('not logged in')
+	return { server, session }
+}
+
 /**
  * The parties on the server a view means, changed as the server would say
  * it. A plain copy: what is held is the store's own, which must not be handed
  * back to it.
  */
 function parties(change: (held: PartiesView, me: string) => PartiesView): void {
-	const server = mainServer()
-	const session = server === undefined ? undefined : lobby.servers[server]
-	if (server === undefined || !session) throw new Error('not logged in')
+	const { server, session } = onMain()
 	const held: PartiesView = JSON.parse(
 		JSON.stringify(session.parties ?? { mine: null, invites: [] }),
 	)
@@ -255,6 +273,43 @@ export function party(...names: string[]): void {
 				? { id: 'dev-ours', members: [me, ...names], invited: [] }
 				: null,
 	}))
+}
+
+/**
+ * One of our party walks into a lobby we are not in: the notice, their place
+ * in the panel and the battle list's mark. Whoever is not in the party joins
+ * it first. A lobby none of ours is in comes before one that holds some, so
+ * each call is news. The lobby is a real one, and so is its Join.
+ */
+export function partyIn(name?: string, title = ''): void {
+	const { server, session } = onMain()
+	const others = (session.parties?.mine?.members ?? []).filter(
+		(member) => member !== session.me,
+	)
+	const who = name ?? others[0] ?? STAND_IN
+	const followed = (room: BattleView) =>
+		oursAmong(session.parties, session.me, room.members).length > 0
+	const [room] = Object.values(session.battles)
+		.filter(
+			(room) =>
+				room.id !== session.myBattle?.id &&
+				room.title.toLowerCase().includes(title.toLowerCase()),
+		)
+		.sort(
+			(a, b) =>
+				Number(followed(a)) - Number(followed(b)) ||
+				b.playerCount - a.playerCount,
+		)
+	if (!room) throw new Error(`no other lobby ${title}`.trim())
+
+	const say = (delta: Delta) => applyDelta(delta, server)
+	const from = session.users[who]?.battleId ?? null
+	if (!session.users[who]) say({ type: 'userAdded', data: fake(who, 0, null) })
+	// Out of their old lobby before they are ours, or that one is news too.
+	if (from !== null)
+		say({ type: 'member', data: { id: from, name: who, joined: false } })
+	if (!others.includes(who)) party(...others, who)
+	say({ type: 'member', data: { id: room.id, name: who, joined: true } })
 }
 
 /** A party holding `names` asks us in; each call is one more. */
@@ -278,6 +333,7 @@ Object.assign(window, {
 		ranks,
 		vacated,
 		party,
+		partyIn,
 		partyInvite,
 	},
 })

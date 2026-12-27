@@ -7,6 +7,7 @@ import {
 	held,
 	inGame,
 	party,
+	partyIn,
 	partyInvite,
 	ranks,
 	vacated,
@@ -136,6 +137,32 @@ describe('the dev console hooks', () => {
 		expect(S().parties?.mine?.members, 'ours stays').toEqual(['me', 'alice'])
 		party()
 		expect(S().parties?.mine).toBeNull()
+	})
+
+	test('one of our party walks into a lobby we are not in, and out of the one they were in', () => {
+		const lobbyCalled = (id: number, title: string, playerCount: number) =>
+			emit({
+				type: 'battleOpened',
+				data: { ...S().battles[5]!, id, title, members: [], playerCount },
+			})
+		const inLobby = (id: number) => S().battles[id]?.members
+		expect(() => partyIn(), 'only our own lobby is open').toThrow(/no other/)
+
+		lobbyCalled(6, 'Raptors', 3)
+		lobbyCalled(7, 'Team 8v8', 16)
+		partyIn()
+		expect(S().parties?.mine?.members).toEqual(['me', 'dev-stand-in'])
+		expect(inLobby(7), 'the fullest').toEqual(['dev-stand-in'])
+		expect(S().users['dev-stand-in']?.battleId).toBe(7)
+
+		partyIn()
+		expect(inLobby(7), 'a second call is news too').toEqual([])
+		expect(inLobby(6)).toEqual(['dev-stand-in'])
+
+		partyIn('alice', 'raptors')
+		expect(S().parties?.mine?.members).toEqual(['me', 'dev-stand-in', 'alice'])
+		expect(inLobby(5)).toEqual(['host', 'me'])
+		expect(inLobby(6)).toEqual(['alice', 'dev-stand-in'])
 	})
 
 	test('the breath readies everyone else and leaves us asked', () => {
