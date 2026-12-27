@@ -15,6 +15,7 @@ import type { LayoutView } from './LayoutView'
 import type { MyBattleView } from './MyBattleView'
 import type { NoticeLevel } from './NoticeLevel'
 import type { OptionChangeView } from './OptionChangeView'
+import type { PartiesView } from './PartiesView'
 import type { PasteStatus } from './PasteStatus'
 import type { Phase } from './Phase'
 import type { SkirmishView } from './SkirmishView'
@@ -78,6 +79,7 @@ export type Delta =
 	| { type: 'channel'; data: { name: string; channel: ChannelView | null } }
 	| { type: 'directory'; data: Array<ChannelSummaryView> }
 	| { type: 'friends'; data: FriendsView }
+	| { type: 'parties'; data: PartiesView }
 	| { type: 'download'; data: DownloadStatus }
 	| { type: 'paste'; data: PasteStatus }
 	| { type: 'ways'; data: { [key in string]: string } }

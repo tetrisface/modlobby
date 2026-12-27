@@ -914,6 +914,9 @@ pub struct Notifications {
 	pub friend_online: Alert,
 	/// Someone asked to be your friend.
 	pub friend_request: Alert,
+	/// Your party: someone asked you into one, someone joined yours, or
+	/// yours went to a lobby you are not in.
+	pub party: Alert,
 	/// A vote opened in your room.
 	pub vote: Alert,
 	/// Your room's game started.
@@ -947,6 +950,9 @@ impl Default for Notifications {
 			friend_online: Alert::Off,
 			// Waits on an answer from you, and the corner holds the button for it.
 			friend_request: Alert::Both,
+			// As a friend request: it waits on you, and the corner holds the
+			// button that answers it.
+			party: Alert::Both,
 			// Off: a lobby that says nothing until it is configured is a
 			// lobby that looks broken.
 			do_not_disturb: false,

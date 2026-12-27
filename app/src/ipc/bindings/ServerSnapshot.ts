@@ -4,6 +4,7 @@ import type { ChannelView } from './ChannelView'
 import type { FriendsView } from './FriendsView'
 import type { GameRunningView } from './GameRunningView'
 import type { MyBattleView } from './MyBattleView'
+import type { PartiesView } from './PartiesView'
 import type { Phase } from './Phase'
 import type { UserView } from './UserView'
 
@@ -35,4 +36,9 @@ export type ServerSnapshot = {
 	 */
 	channels: Array<ChannelView>
 	friends: FriendsView
+	/**
+	 * `None` on a server that has no parties, which is how the window
+	 * knows to offer none there.
+	 */
+	parties: PartiesView | null
 }

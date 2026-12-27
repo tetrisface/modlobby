@@ -86,6 +86,7 @@
         "gameEnded": "desktop",
         "gameStarting": "desktop",
         "mention": "desktop",
+        "party": "both",
         "privateMessage": "desktop",
         "ring": "desktop",
         "vote": "lobby",
@@ -631,6 +632,11 @@
           "description": "Someone said your name in a channel or in your room.",
           "$ref": "#/$defs/Alert",
           "default": "desktop"
+        },
+        "party": {
+          "description": "Your party: someone asked you into one, someone joined yours, or\nyours went to a lobby you are not in.",
+          "$ref": "#/$defs/Alert",
+          "default": "both"
         },
         "privateMessage": {
           "description": "Someone messaged you directly.",

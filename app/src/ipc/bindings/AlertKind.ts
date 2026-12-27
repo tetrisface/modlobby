@@ -12,3 +12,4 @@ export type AlertKind =
 	| 'gameStarting'
 	| 'ring'
 	| 'friendRequest'
+	| 'party'

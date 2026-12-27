@@ -26,6 +26,11 @@ export type Notifications = {
 	 */
 	friendRequest: Alert
 	/**
+	 * Your party: someone asked you into one, someone joined yours, or
+	 * yours went to a lobby you are not in.
+	 */
+	party: Alert
+	/**
 	 * A vote opened in your room.
 	 */
 	vote: Alert
