@@ -1,6 +1,7 @@
 //! Collects deltas between flushes. High-frequency per-entity updates are
 //! coalesced last-wins so a burst of `CLIENTSTATUS` lines costs one delta per
-//! user; everything else keeps its order. Each delta keeps the server it came
+//! user, and so are the parties, which each change replaces whole; everything
+//! else keeps its order. Each delta keeps the server it came
 //! from, since two servers can each have a "bob" and a battle 12.
 
 use std::collections::HashMap;
@@ -12,6 +13,7 @@ enum Key {
 	UserStatus(String),
 	BattleInfo(u32),
 	MemberStatus(String),
+	Parties,
 }
 
 fn key(delta: &Delta) -> Option<Key> {
@@ -19,6 +21,7 @@ fn key(delta: &Delta) -> Option<Key> {
 		Delta::UserStatus { name, .. } => Some(Key::UserStatus(name.clone())),
 		Delta::BattleInfo { id, .. } => Some(Key::BattleInfo(*id)),
 		Delta::MemberStatus { name, .. } => Some(Key::MemberStatus(name.clone())),
+		Delta::Parties(_) => Some(Key::Parties),
 		_ => None,
 	}
 }
@@ -112,6 +115,34 @@ mod tests {
 			server: server.map(str::to_owned),
 			deltas,
 		}
+	}
+
+	#[test]
+	fn an_invitation_and_the_lines_naming_who_asked_arrive_as_one() {
+		use crate::model::{PartiesView, PartyView};
+		// Each line after an invitation replaces the parties whole. Only the
+		// last holds everyone who asked, and that is the one to announce.
+		let asked_by = |members: &[&str]| {
+			Delta::Parties(PartiesView {
+				mine: None,
+				invites: vec![PartyView {
+					id: "01JG3ZK8Q0".into(),
+					members: members.iter().map(|name| (*name).to_owned()).collect(),
+					invited: vec!["me".into()],
+				}],
+			})
+		};
+		let mut b = Batcher::default();
+		b.push_for("a", asked_by(&["alice"]));
+		b.push_for("a", asked_by(&["alice", "bob"]));
+		b.push_for("b", asked_by(&["carol"]));
+		assert_eq!(
+			b.take(),
+			vec![
+				run(Some("a"), vec![asked_by(&["alice", "bob"])]),
+				run(Some("b"), vec![asked_by(&["carol"])]),
+			]
+		);
 	}
 
 	#[test]
