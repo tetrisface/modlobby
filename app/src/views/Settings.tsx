@@ -20,6 +20,7 @@ import type { Alert } from '../ipc/bindings/Alert'
 import type { Settings } from '../ipc/bindings/Settings'
 import { api, describeError } from '../ipc/client'
 import { pushNotice } from '../store/chat'
+import { PADDING } from '../lib/card'
 import { REPO, SUPPORT } from '../lib/links'
 import { createOverview } from '../lib/overview'
 import { languageName } from '../lib/translate/detect'
@@ -1179,8 +1180,8 @@ export function blankSettings(): Settings {
 			returnFocusToGame: true,
 			inGameEscape: true,
 			edgeLine: false,
-			paddingX: 40,
-			paddingY: 40,
+			paddingX: PADDING,
+			paddingY: PADDING,
 		},
 		tweaks: { styluaConfig: null, defaultSlot: 'tweakdefs1' },
 		logging: { filter: 'info' },

@@ -21,7 +21,7 @@ export type Insets = {
 export type Size = { width: number; height: number }
 
 /** The padding as it ships, and how near the window's edge the card is moved. */
-export const PADDING = 40
+export const PADDING = 80
 
 /** `x` left on either side of the card, and `y` above and below it. */
 export const padded = (x: number, y: number): Insets => ({

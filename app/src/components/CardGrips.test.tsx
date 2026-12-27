@@ -1,5 +1,6 @@
 import { cleanup, render } from '@solidjs/testing-library'
 import { beforeEach, describe, expect, test } from 'vitest'
+import { PADDING } from '../lib/card'
 import { clickLeavesOverlay } from '../lib/overlay'
 import { applySettings } from '../store/settings'
 import { blankSettings } from '../views/Settings'
@@ -69,7 +70,7 @@ describe('the card over a game', () => {
 	test('drags in by its edge, stays the lobby, and is kept for next time', () => {
 		storage()
 		const { container } = card()
-		expect(page.getPropertyValue('--card-right')).toBe('40px')
+		expect(edges()).toEqual([PADDING, PADDING, PADDING, PADDING])
 
 		// Pressed on the card's edge and released over the game, it is still a
 		// press in the lobby: otherwise every resize would hand the game back.
@@ -77,36 +78,37 @@ describe('the card over a game', () => {
 			false,
 		)
 		narrowed(container)
-		expect(page.getPropertyValue('--card-right')).toBe('540px')
-		expect(page.getPropertyValue('--card-left')).toBe('40px')
+		const dragged = [PADDING, PADDING + 500, PADDING, PADDING]
+		expect(edges()).toEqual(dragged)
 
 		cleanup()
 		card()
-		expect(page.getPropertyValue('--card-right'), 'the next game').toBe('540px')
+		expect(edges(), 'the next game').toEqual(dragged)
 		cleanup()
 	})
 
 	test('its title bar moves it, and presses it smaller against the padding', () => {
 		storage()
 		const settings = blankSettings()
-		settings.overlay.paddingX = 200
-		settings.overlay.paddingY = 100
+		settings.overlay.paddingX = 300
+		settings.overlay.paddingY = 300
 		applySettings(settings)
 		const { container } = card()
 		const nav = container.querySelector('nav') as HTMLElement
 		nav.dispatchEvent(pointer('mousedown', 500, 160))
 		window.dispatchEvent(pointer('pointermove', 600, 130))
-		expect(edges(), 'moved, as large as it was').toEqual([70, 100, 130, 300])
-		window.dispatchEvent(pointer('pointermove', 700, 60))
-		expect(edges(), 'against two sides').toEqual([40, 40, 200, 400])
+		expect(edges(), 'moved, as large as it was').toEqual([270, 200, 330, 400])
+		window.dispatchEvent(pointer('pointermove', 900, -240))
+		expect(edges(), 'against two sides').toEqual([PADDING, PADDING, 700, 700])
 		window.dispatchEvent(pointer('pointermove', 500, 160))
-		expect(edges(), 'pulled back').toEqual([100, 200, 100, 200])
+		expect(edges(), 'pulled back').toEqual([300, 300, 300, 300])
 		window.dispatchEvent(pointer('pointermove', 9000, 9000))
-		expect(edges(), 'as small as it gets').toEqual([800, 40, 40, 1620])
+		const smallest = [840 - PADDING, PADDING, PADDING, 1660 - PADDING]
+		expect(edges(), 'as small as it gets').toEqual(smallest)
 		window.dispatchEvent(pointer('pointerup', 9000, 9000))
 
 		window.dispatchEvent(pointer('pointermove', 500, 160))
-		expect(edges(), 'let go').toEqual([800, 40, 40, 1620])
+		expect(edges(), 'let go').toEqual(smallest)
 		cleanup()
 	})
 
@@ -114,9 +116,10 @@ describe('the card over a game', () => {
 		storage()
 		const { container } = card()
 		const link = container.querySelector('a') as HTMLElement
+		const before = edges()
 		link.dispatchEvent(pointer('mousedown', 500, 60))
 		window.dispatchEvent(pointer('pointermove', 600, 90))
-		expect(edges()).toEqual([40, 40, 40, 40])
+		expect(edges()).toEqual(before)
 		cleanup()
 	})
 

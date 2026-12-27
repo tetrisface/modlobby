@@ -1,6 +1,8 @@
 import { describe, expect, test } from 'vitest'
+import schema from '../../../crates/settings/schema/settings.schema.json'
 import {
 	type Insets,
+	PADDING,
 	dragInsets,
 	fitInsets,
 	moveInsets,
@@ -33,6 +35,11 @@ describe('dragging an edge of the card', () => {
 		expect(dragInsets(INSETS, 'e', -5000, 0, VIEW, SMALLEST).right).toBe(1620)
 		expect(dragInsets(INSETS, 's', 0, -5000, VIEW, SMALLEST).bottom).toBe(800)
 	})
+})
+
+test('the padding is the one the settings ship with', () => {
+	const { paddingX, paddingY } = schema.properties.overlay.default
+	expect([paddingX, paddingY]).toEqual([PADDING, PADDING])
 })
 
 describe('moving the card', () => {

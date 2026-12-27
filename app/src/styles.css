@@ -7703,8 +7703,7 @@ html.overlay body {
 html.overlay .shell {
 	position: fixed;
 	/* Where `CardGrips` last left the card's edges. */
-	inset: var(--card-top, 40px) var(--card-right, 40px) var(--card-bottom, 40px)
-		var(--card-left, 40px);
+	inset: var(--card-top) var(--card-right) var(--card-bottom) var(--card-left);
 	/* The base rule says 100vh, and an explicit height beats `bottom`. */
 	height: auto;
 	border: 1px solid var(--line);

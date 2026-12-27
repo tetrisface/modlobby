@@ -843,6 +843,10 @@ pub struct Overlay {
 	pub padding_y: u32,
 }
 
+/// The padding on every side as it ships. The page has the same number, as
+/// `PADDING` in `card.ts`, whose test holds it to this one.
+const PADDING: u32 = 80;
+
 impl Default for Overlay {
 	fn default() -> Self {
 		Self {
@@ -851,8 +855,8 @@ impl Default for Overlay {
 			return_focus_to_game: true,
 			in_game_escape: true,
 			edge_line: false,
-			padding_x: 40,
-			padding_y: 40,
+			padding_x: PADDING,
+			padding_y: PADDING,
 		}
 	}
 }
