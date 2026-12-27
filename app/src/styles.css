@@ -5420,42 +5420,44 @@ input[type='checkbox'].v-edit {
 	background: var(--raised);
 }
 
-/* The bonus panel takes the menu's entries' place: one row of controls. */
-.bonus-pick {
-	display: flex;
-	flex-direction: column;
-	gap: 0.5rem;
-	padding: 0.25rem 0;
-}
-
+/* The bonus above the menu's entries: one line, as tall as they are. */
+.bonus-pick,
 .bonus-pick label {
 	display: flex;
 	align-items: center;
 	gap: 0.5rem;
-	padding: 0 0.75rem;
 	font-size: 0.78125rem;
 }
 
+.bonus-pick {
+	padding: 0.125rem 0.75rem;
+}
+
 .bonus-pick input[type='range'] {
-	flex: 1;
-	min-width: 7.5rem;
+	width: 4.5rem;
+	margin: 0;
+	padding: 0;
 }
 
 .bonus-pick input[type='number'] {
-	width: 3.25rem;
+	width: 2.125rem;
+	padding: 0.0625rem 0.25rem;
+	text-align: right;
+	font-size: inherit;
 }
 
-.bonus-pick .sheet-actions {
-	padding: 0 0.75rem;
+/* The slider beside it does what the arrows would, and they hide a digit. */
+.bonus-pick input::-webkit-inner-spin-button {
+	appearance: none;
 }
 
-.bonus-pick .sheet-actions button {
-	padding: 0.25rem 0.625rem;
-	text-align: center;
-	border-radius: 3px;
+.bonus-pick label:has([type='number']) {
+	gap: 0.1875rem;
 }
 
-.bonus-pick .sheet-actions button.primary {
+.bonus-pick button.primary {
+	padding: 0.0625rem 0.5rem;
+	border-radius: 2px;
 	color: var(--bg);
 	background: var(--accent);
 }

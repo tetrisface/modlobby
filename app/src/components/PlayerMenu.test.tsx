@@ -74,6 +74,14 @@ const labels = (container: HTMLElement) =>
 		(b) => b.textContent,
 	)
 
+const button = (container: HTMLElement, label: string) =>
+	[...container.querySelectorAll('.player-menu button')].find(
+		(b) => b.textContent === label,
+	) as HTMLElement
+
+const slider = (container: HTMLElement) =>
+	container.querySelector('.bonus-pick input[type=range]') as HTMLInputElement
+
 /** Presses Escape on the page; answers whether something claimed it. */
 function escapeClaimed(): boolean {
 	const event = new KeyboardEvent('keydown', {
@@ -110,7 +118,7 @@ describe('Escape and the row menu', () => {
 })
 
 describe('the bonus, from the row menu', () => {
-	test('an AI of ours offers it, and the panel sets it', async () => {
+	test('an AI of ours has the slider in its menu, and Set sends it', async () => {
 		const given: number[] = []
 		const { container } = render(() => <PlayerMenu />)
 		showBotMenu(BOT, () => Promise.resolve(), press(), {
@@ -118,23 +126,13 @@ describe('the bonus, from the row menu', () => {
 			bonus: bonus(given),
 		})
 		await settle()
-		expect(labels(container)).toEqual(['Bonus', 'Move to team 1', 'Remove'])
+		expect(labels(container)).toEqual(['Set', 'Move to team 1', 'Remove'])
+		expect(slider(container).value, 'opens on what it has').toBe('25')
 
-		click(
-			[...container.querySelectorAll('button')].find(
-				(b) => b.textContent === 'Bonus',
-			) as HTMLElement,
-		)
+		fireEvent.input(slider(container), { target: { value: '40' } })
 		await settle()
-		const panel = container.querySelector('.bonus-pick')
-		expect(panel, 'the panel opens in the menu').toBeTruthy()
-		const number = panel?.querySelector(
-			'input[type=number]',
-		) as HTMLInputElement
-		expect(number.value).toBe('25')
-
-		fireEvent.input(number, { target: { value: '40' } })
-		fireEvent.submit(panel as HTMLFormElement)
+		expect(given, 'a drag alone says nothing to the host').toEqual([])
+		click(button(container, 'Set'))
 		await settle()
 		expect(given).toEqual([40])
 		expect(container.querySelector('.player-menu')).toBeNull()
@@ -152,7 +150,7 @@ describe('the bonus, from the row menu', () => {
 		})
 		await settle()
 		expect(labels(container)).toEqual([
-			'Bonus',
+			'Set',
 			'Edit',
 			'Move to team 1',
 			'Remove',
@@ -183,8 +181,8 @@ describe('the bonus, from the row menu', () => {
 		})
 		await settle()
 		expect(labels(container)).toEqual([
+			'Set',
 			'Add AI',
-			'Bonus',
 			'Move to team 1',
 			'Remove the AIs',
 		])
@@ -203,14 +201,26 @@ describe('the bonus, from the row menu', () => {
 		await settle()
 		expect(cleared).toEqual(['all'])
 		expect(added, 'the entries left alone did not run').toEqual([])
+		expect(given, 'nor did the slider').toEqual([])
 	})
 
-	test('a person offers it too, where the room lets us', async () => {
+	test('a drag on a person survives the lobby changing around it', async () => {
 		const given: number[] = []
+		setLobby(emptyLobby())
+		seedSession({ me: 'me', users: { me: user('me'), alice: user('alice') } })
 		const { container } = render(() => <PlayerMenu />)
 		showPlayerMenu('alice', press(), { moves: MOVES, bonus: bonus(given) })
 		await settle()
-		expect(labels(container)).toContain('Bonus')
+		const held = slider(container)
+		fireEvent.input(held, { target: { value: '40' } })
+
+		setLobby('servers', TEST_SERVER, 'friends', 'friends', ['alice'])
+		await settle()
+		expect(labels(container)).toContain('Remove friend')
+		expect(slider(container), 'the same slider, still held').toBe(held)
+		click(button(container, 'Set'))
+		await settle()
+		expect(given).toEqual([40])
 	})
 })
 

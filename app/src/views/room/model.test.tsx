@@ -572,15 +572,8 @@ describe('the bonus, from a row to the host', () => {
 		expect(cell, `a row for ${name}`).toBeTruthy()
 		fireEvent.contextMenu(cell, { clientX: 5, clientY: 5 })
 		await settle()
-		const entry = [...container.querySelectorAll('.player-menu button')].find(
-			(b) => b.textContent === 'Bonus',
-		) as HTMLElement
-		expect(entry, `a Bonus entry for ${name}`).toBeTruthy()
-		fireEvent.mouseDown(entry)
-		fireEvent.click(entry)
-		await settle()
 		const panel = container.querySelector('.bonus-pick') as HTMLFormElement
-		expect(panel, 'the panel').toBeTruthy()
+		expect(panel, `a bonus slider for ${name}`).toBeTruthy()
 		fireEvent.input(panel.querySelector('input[type=number]') as HTMLElement, {
 			target: { value: '40' },
 		})
@@ -617,22 +610,21 @@ describe('the bonus, from a row to the host', () => {
 
 	test("a whole team's bonus is the boss's alone", async () => {
 		// Anyone else's would be a vote per row, and SPADS holds one at a time.
-		const teamMenuOf = async (room: RoomModel) => {
+		const teamOffersBonus = async (room: RoomModel) => {
 			const { container } = await openWithMenu(room)
 			const head = container.querySelector('.team-head') as HTMLElement
 			fireEvent.contextMenu(head, { clientX: 5, clientY: 5 })
 			await settle()
-			const shown = [...container.querySelectorAll('.player-menu button')].map(
-				(button) => button.textContent,
-			)
+			expect(container.querySelector('.player-menu')).toBeTruthy()
+			const offered = container.querySelector('.bonus-pick') !== null
 			cleanup()
-			return shown
+			return offered
 		}
 		const room = bossed([])
-		expect(await teamMenuOf(room)).toContain('Bonus')
+		expect(await teamOffersBonus(room)).toBe(true)
 		expect(
-			await teamMenuOf({ ...room, my: () => myBattle({ boss: 'alice' }) }),
-		).not.toContain('Bonus')
+			await teamOffersBonus({ ...room, my: () => myBattle({ boss: 'alice' }) }),
+		).toBe(false)
 	})
 
 	test('a seated player asks too, in a room somebody else bosses', async () => {

@@ -40,7 +40,7 @@ export type Moves = {
  */
 export type Bonus = {
 	set: (percent: number) => Promise<void>
-	/** What the row has now, which the panel opens on. */
+	/** What the row has now, which the slider opens on. */
 	now: number
 }
 
@@ -162,12 +162,7 @@ export function showTeamMenu(
 }
 
 export function PlayerMenu() {
-	/** Whether the menu shows the bonus panel in place of its entries. */
-	const [picking, setPicking] = createSignal(false)
-	const close = () => {
-		setOpenFor(null)
-		setPicking(false)
-	}
+	const close = () => setOpenFor(null)
 
 	let root: HTMLDivElement | undefined
 
@@ -290,7 +285,6 @@ export function PlayerMenu() {
 				}
 
 				/**
-				 * `stay`: the entry opens something in the menu, so it stays.
 				 * `title`: what it does, on hover, where the label cannot say.
 				 * `waiting`: why it cannot be pressed yet, greyed with that on hover.
 				 */
@@ -298,7 +292,7 @@ export function PlayerMenu() {
 					string,
 					() => Promise<void> | void,
 					/** `after`: drawn right under that entry, where the menu has it. */
-					{ stay?: boolean; title?: string; after?: string; waiting?: string }?,
+					{ title?: string; after?: string; waiting?: string }?,
 				]
 
 				/** Where a friendship with them stands, as the one thing to do next. */
@@ -362,20 +356,6 @@ export function PlayerMenu() {
 						.map((ally) => [`Move to team ${ally + 1}`, () => moves.to(ally)])
 				}
 
-				/** Where the room handed over a bonus, the way into its panel. */
-				const bonusing = (): Entry[] =>
-					openFor()?.bonus
-						? [
-								[
-									'Bonus',
-									() => {
-										setPicking(true)
-									},
-									{ stay: true },
-								],
-							]
-						: []
-
 				const items = () => {
 					const whole = team()
 					if (whole) {
@@ -383,7 +363,6 @@ export function PlayerMenu() {
 						const clear = whole.removeBots
 						return [
 							...placings(openFor()?.moves),
-							...bonusing(),
 							...(add ? [['Add AI', add] as Entry] : []),
 							...(clear ? [['Remove the AIs', clear] as Entry] : []),
 						]
@@ -393,7 +372,6 @@ export function PlayerMenu() {
 						const edit = ai.edit
 						return [
 							...placings(openFor()?.moves),
-							...bonusing(),
 							...(edit ? [['Edit', edit] as Entry] : []),
 							['Remove', ai.remove] as Entry,
 						]
@@ -418,8 +396,6 @@ export function PlayerMenu() {
 						entries.push(['Ring', () => say(`!ring ${name()}`)])
 						entries.push(...placings(openFor()?.moves))
 					}
-					// Our own row too: the room hands one over only where it may be asked.
-					entries.push(...bonusing())
 					if (alongside && bossing()) {
 						entries.push(['Move to spectators', () => say(`!spec ${name()}`)])
 						entries.push(['Kick from the room', () => say(`!kick ${name()}`)])
@@ -555,42 +531,34 @@ export function PlayerMenu() {
 								</div>
 							)}
 						</Show>
-						<Show
-							when={!picking()}
-							fallback={
-								<BonusPanel
-									now={target().bonus?.now ?? 0}
-									apply={(percent) => {
-										// Taken before `act` closes the menu: once it has, the
-										// target is gone and there is nothing to read it off.
-										const bonus = target().bonus
-										void act('bonus', async () => {
-											await bonus?.set(percent)
-										})
-									}}
-									cancel={close}
+						{/* Apart from the entries, which are drawn again whenever the lobby
+                changes: a drag has to outlive that. */}
+						<Show when={target().bonus} keyed>
+							{(bonus) => (
+								<BonusSlider
+									now={bonus.now}
+									apply={(percent) =>
+										void act('bonus', () => bonus.set(percent))
+									}
 								/>
-							}
-						>
-							<For each={sorted()}>
-								{([label, run, how]) => (
-									<button
-										title={how?.waiting ?? how?.title}
-										disabled={how?.waiting !== undefined}
-										onClick={() =>
-											how?.stay
-												? void run()
-												: void act(
-														label.toLowerCase(),
-														async () => void (await run()),
-													)
-										}
-									>
-										{label}
-									</button>
-								)}
-							</For>
+							)}
 						</Show>
+						<For each={sorted()}>
+							{([label, run, how]) => (
+								<button
+									title={how?.waiting ?? how?.title}
+									disabled={how?.waiting !== undefined}
+									onClick={() =>
+										void act(
+											label.toLowerCase(),
+											async () => void (await run()),
+										)
+									}
+								>
+									{label}
+								</button>
+							)}
+						</For>
 					</div>
 				)
 			}}
@@ -599,14 +567,11 @@ export function PlayerMenu() {
 }
 
 /**
- * A resource bonus, to the percent, in the menu's place: 100% is double the
- * normal income, and SPADS takes nothing higher.
+ * A resource bonus, to the percent: 100% is double the normal income, and
+ * SPADS takes nothing higher. Sent by Set and not by the drag, since each one
+ * is a line of chat and may call a vote.
  */
-function BonusPanel(props: {
-	now: number
-	apply: (percent: number) => void
-	cancel: () => void
-}) {
+function BonusSlider(props: { now: number; apply: (percent: number) => void }) {
 	const [value, setValue] = createSignal(props.now)
 	const take = (text: string) => {
 		const n = Number(text)
@@ -630,8 +595,11 @@ function BonusPanel(props: {
 					value={value()}
 					onInput={(e) => take(e.currentTarget.value)}
 				/>
+			</label>
+			<label>
 				<input
 					type='number'
+					aria-label='Bonus in percent'
 					min={0}
 					max={100}
 					value={value()}
@@ -639,14 +607,9 @@ function BonusPanel(props: {
 				/>
 				%
 			</label>
-			<div class='sheet-actions'>
-				<button type='button' onClick={props.cancel}>
-					Cancel
-				</button>
-				<button type='submit' class='primary'>
-					Set
-				</button>
-			</div>
+			<button type='submit' class='primary'>
+				Set
+			</button>
 		</form>
 	)
 }
