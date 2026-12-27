@@ -845,7 +845,7 @@ pub struct Overlay {
 
 /// The padding on every side as it ships. The page has the same number, as
 /// `PADDING` in `card.ts`, whose test holds it to this one.
-const PADDING: u32 = 80;
+const PADDING: u32 = 65;
 
 impl Default for Overlay {
 	fn default() -> Self {
