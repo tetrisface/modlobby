@@ -159,6 +159,7 @@ describe('the party panel', () => {
 		expect(container.querySelector('.party-asks')?.textContent).toContain(
 			'dave and bob',
 		)
+		expect(container.querySelector('.party-note')).toBeNull()
 		fireEvent.click(button(container, 'Accept'))
 		fireEvent.click(button(container, 'Decline'))
 		await settle()
@@ -195,6 +196,28 @@ describe('the party panel', () => {
 			],
 		])
 		expect(field.value, 'the field is ready for the next name').toBe('')
+	})
+})
+
+describe('the panel across servers', () => {
+	const sections = (container: HTMLElement) =>
+		[...container.querySelectorAll('.party-on')].map(
+			(section) => section.querySelector('.party-server')?.textContent,
+		)
+
+	test('shows the server with a party and leaves an idle one out', async () => {
+		seeded(NONE)
+		seedSession({ phase: 'ready', me: 'me', parties: OURS }, 'other')
+		expect(sections(await opened())).toEqual(['other'])
+	})
+
+	test('offers to start one on the server the lobby means, with none anywhere', async () => {
+		// Our lobby is on the test server, so that is the one meant.
+		seeded(NONE)
+		seedSession({ phase: 'ready', me: 'me', parties: NONE }, 'other')
+		const container = await opened()
+		expect(sections(container)).toEqual([TEST_SERVER])
+		expect(container.querySelector('.party-note')).toBeTruthy()
 	})
 })
 

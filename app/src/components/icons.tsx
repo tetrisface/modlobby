@@ -525,25 +525,18 @@ export function IconSprite() {
 						stroke-width='1.7'
 					/>
 				</symbol>
-				{/* Two rings linked: a party, the people the balance keeps on our
+				{/* Two links of a chain: a party, the people the balance keeps on our
 				    team. */}
 				<symbol id='mark-party' viewBox='0 0 20 20'>
-					<circle
-						cx='7.2'
-						cy='10'
-						r='4.4'
+					<g
+						transform='rotate(-45 10 10)'
 						fill='none'
 						stroke='currentColor'
 						stroke-width='1.7'
-					/>
-					<circle
-						cx='12.8'
-						cy='10'
-						r='4.4'
-						fill='none'
-						stroke='currentColor'
-						stroke-width='1.7'
-					/>
+					>
+						<rect x='1.4' y='7' width='10' height='6' rx='3' />
+						<rect x='8.6' y='7' width='10' height='6' rx='3' />
+					</g>
 				</symbol>
 				{/* A question block: a rounded square with a question mark in it.
 				    Drawn a touch smaller than the other marks, and the mark a touch

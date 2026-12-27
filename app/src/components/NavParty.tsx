@@ -9,7 +9,7 @@ import {
 	placeOf,
 	whereabouts,
 } from '../lib/party'
-import { lobby, sessions } from '../store/lobby'
+import { lobby, mainServer, sessions } from '../store/lobby'
 import { partyAct, visit } from '../store/party'
 import { serverLabel } from '../store/settings'
 import { dismiss } from './dismiss'
@@ -56,6 +56,23 @@ export function NavParty() {
 		return (names.length > 0 ? `Your party: ${listed(names)}` : 'Party') + asks
 	}
 
+	/**
+	 * The servers the panel is about: each with a party of ours or one asking
+	 * us in. With none anywhere, the one the lobby means, which is where a
+	 * party would start; another server's starts from a name on it.
+	 */
+	const shown = () => {
+		const busy = held().filter((server) => {
+			const there = lobby.servers[server]?.parties
+			return there?.mine || there?.invites.length
+		})
+		if (busy.length > 0) return busy
+		const main = mainServer()
+		return held().filter((server, at) =>
+			main !== undefined && held().includes(main) ? server === main : at === 0,
+		)
+	}
+
 	const [open, setOpen] = createSignal(false)
 	let root: HTMLDivElement | undefined
 	createEffect(() => {
@@ -89,7 +106,7 @@ export function NavParty() {
 				</button>
 				<Show when={open()}>
 					<div class='popover party-panel'>
-						<For each={held()}>
+						<For each={shown()}>
 							{(server) => (
 								<PartyOn server={server} tagged={held().length > 1} />
 							)}
@@ -200,14 +217,12 @@ function PartyOn(props: { server: string; tagged: boolean }) {
 				)}
 			</For>
 
-			<Show
-				when={mine()}
-				fallback={
-					<p class='party-note'>
-						Party up, and the balance tries to keep you on one team.
-					</p>
-				}
-			>
+			<Show when={!mine() && !parties()?.invites.length}>
+				<p class='party-note'>
+					Party up, and the balance tries to keep you on one team.
+				</p>
+			</Show>
+			<Show when={mine()}>
 				{(party) => (
 					<>
 						<div class='party-head'>
@@ -311,6 +326,7 @@ function Member(props: { server: string; name: string; invited?: boolean }) {
 		const at = place()
 		return at.kind === 'lobby' ? at.battle : undefined
 	}
+	const playing = () => !props.invited && (user()?.status.inGame ?? false)
 	const where = () => {
 		if (props.invited) return 'invited'
 		if (isMe()) return 'you'
@@ -351,14 +367,16 @@ function Member(props: { server: string; name: string; invited?: boolean }) {
 			>
 				{props.name}
 			</button>
-			<Show when={!props.invited && user()?.status.inGame}>
-				<svg class='icon playing' role='img'>
-					<title>In a game</title>
-					<use href='#st-swords' />
-				</svg>
-			</Show>
-			<span class='party-where' title={elsewhere()?.title}>
-				{where()}
+			<span
+				class='party-where'
+				title={playing() ? `${where()} · in a game` : elsewhere()?.title}
+			>
+				<Show when={playing()}>
+					<svg class='icon status ingame' aria-hidden='true'>
+						<use href='#st-swords' />
+					</svg>
+				</Show>
+				<span class='party-place'>{where()}</span>
 			</span>
 			<Show when={props.invited}>
 				<button

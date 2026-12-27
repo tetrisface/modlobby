@@ -21,6 +21,16 @@ export const partied = (parties: Held, name: string, me: string | null) =>
 export const asked = (parties: Held, name: string) =>
 	parties?.mine?.invited.includes(name) ?? false
 
+/** Which of our party, other than us, are among `members`: a lobby's, say. */
+export const oursAmong = (
+	parties: Held,
+	me: string | null,
+	members: readonly string[],
+) =>
+	(parties?.mine?.members ?? []).filter(
+		(name) => name !== me && members.includes(name),
+	)
+
 /** The party asking us in that `name` is in, where there is one. */
 export const askedBy = (parties: Held, name: string) =>
 	parties?.invites.find((party) => party.members.includes(name))

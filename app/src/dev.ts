@@ -11,6 +11,8 @@
  *                        skirmish on its page, else in the server room
  *   dev.vacated('a', 1)  a player gone from the running game: a ghost on team 2
  *                        (`null`: their whole team gone)
+ *   dev.party('a', 'b')  a party of ours with them in it; no names ends it
+ *   dev.partyInvite('a') a party with them in it asks us in
  *   dev.emit(delta)      any delta, to the room's server
  *
  * A fake lasts until the server's next word on the same thing. Reloading the
@@ -18,10 +20,17 @@
  */
 import type { BattleStatusView } from './ipc/bindings/BattleStatusView'
 import type { Delta } from './ipc/bindings/Delta'
+import type { PartiesView } from './ipc/bindings/PartiesView'
 import type { UserView } from './ipc/bindings/UserView'
 import { freeTeam } from './lib/roster'
 import { applyDelta } from './store/apply'
-import { lobby, myRoom, roomServer, roomSession } from './store/lobby'
+import {
+	lobby,
+	mainServer,
+	myRoom,
+	roomServer,
+	roomSession,
+} from './store/lobby'
 
 /** Applies `deltas` as the runtime's own, filed under the room's server. */
 export function emit(...deltas: Delta[]): void {
@@ -219,6 +228,56 @@ export function vacated(name = 'alice', allyTeam: number | null = 0): void {
 	})
 }
 
+/**
+ * The parties on the server a view means, changed as the server would say
+ * it. A plain copy: what is held is the store's own, which must not be handed
+ * back to it.
+ */
+function parties(change: (held: PartiesView, me: string) => PartiesView): void {
+	const server = mainServer()
+	const session = server === undefined ? undefined : lobby.servers[server]
+	if (server === undefined || !session) throw new Error('not logged in')
+	const held: PartiesView = JSON.parse(
+		JSON.stringify(session.parties ?? { mine: null, invites: [] }),
+	)
+	applyDelta({ type: 'parties', data: change(held, session.me ?? '') }, server)
+}
+
+/**
+ * A party of ours holding `names`; with none, no party. The names of people
+ * who are online read best: the panel says where each of them is.
+ */
+export function party(...names: string[]): void {
+	parties((held, me) => ({
+		...held,
+		mine:
+			names.length > 0
+				? { id: 'dev-ours', members: [me, ...names], invited: [] }
+				: null,
+	}))
+}
+
+/** A party holding `names` asks us in; each call is one more. */
+export function partyInvite(...names: string[]): void {
+	parties((held, me) => ({
+		...held,
+		invites: [
+			...held.invites,
+			{ id: `dev-${held.invites.length}`, members: names, invited: [me] },
+		],
+	}))
+}
+
 Object.assign(window, {
-	dev: { emit, held, breath, inGame, standIn, ranks, vacated },
+	dev: {
+		emit,
+		held,
+		breath,
+		inGame,
+		standIn,
+		ranks,
+		vacated,
+		party,
+		partyInvite,
+	},
 })

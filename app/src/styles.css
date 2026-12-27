@@ -9612,19 +9612,27 @@ button.link:hover {
 	color: var(--accent);
 }
 
-.party-row .playing {
-	width: 0.9375rem;
-	height: 0.9375rem;
-	color: var(--warn);
+/* Where they are, with the roster's crossed swords before it while they
+   are in a game. */
+.party-where {
+	display: flex;
+	align-items: center;
+	gap: 0.25rem;
+	max-width: 11.5rem;
+	font-size: 0.78125rem;
+	color: var(--muted);
 }
 
-.party-where {
-	max-width: 10.5rem;
+.party-where .icon {
+	flex: none;
+	width: 0.9375rem;
+	height: 0.9375rem;
+}
+
+.party-place {
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
-	font-size: 0.78125rem;
-	color: var(--muted);
 }
 
 /* Asked in and yet to answer: there, but not with us yet. */
@@ -9644,6 +9652,21 @@ button.link:hover {
 
 .party-row button:not(.pname):not(.link) {
 	padding: 0.125rem 0.5rem;
+}
+
+/* In the battle list, on the lobby some of ours are in: the mark alone, and
+   who it is on hover. */
+.party-here {
+	display: inline-flex;
+	vertical-align: middle;
+	margin-right: 0.3125rem;
+	color: var(--me);
+	cursor: help;
+}
+
+.party-here .icon {
+	width: 1rem;
+	height: 1rem;
 }
 
 /* A party asking you in: the corner notice's shape, kept here until answered. */

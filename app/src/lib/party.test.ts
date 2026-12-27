@@ -7,6 +7,7 @@ import {
 	friendsToAsk,
 	listed,
 	matchesToAsk,
+	oursAmong,
 	news,
 	partied,
 	placeOf,
@@ -29,6 +30,11 @@ describe('who a name is to our party', () => {
 	it('tells someone asked in from someone in', () => {
 		expect(asked(parties, 'carol')).toBe(true)
 		expect(asked(parties, 'alice')).toBe(false)
+	})
+
+	it('finds ours among the people of a lobby, never ourselves', () => {
+		expect(oursAmong(parties, 'me', ['alice', 'me', 'zed'])).toEqual(['alice'])
+		expect(oursAmong(null, 'me', ['alice'])).toEqual([])
 	})
 
 	it('finds the party asking us in by anyone in it', () => {

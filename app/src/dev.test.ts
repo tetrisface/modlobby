@@ -1,7 +1,16 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import type { BattleStatusView } from './ipc/bindings/BattleStatusView'
 import type { UserView } from './ipc/bindings/UserView'
-import { breath, emit, held, inGame, ranks, vacated } from './dev'
+import {
+	breath,
+	emit,
+	held,
+	inGame,
+	party,
+	partyInvite,
+	ranks,
+	vacated,
+} from './dev'
 import { applyDelta, applySnapshot } from './store/apply'
 import { lobby } from './store/lobby'
 import * as fixture from './views/room/fixture'
@@ -115,6 +124,18 @@ describe('the dev console hooks', () => {
 		expect(S().myBattle?.readyOnItsWay).toBe(true)
 		vi.advanceTimersByTime(400)
 		expect(S().myBattle?.readyOnItsWay).toBeNull()
+	})
+
+	test('a party of ours, and one asking us in, are staged without a second account', () => {
+		party('alice')
+		expect(S().parties?.mine?.members).toEqual(['me', 'alice'])
+		partyInvite('bob', 'carol')
+		expect(S().parties?.invites.map((asking) => asking.members)).toEqual([
+			['bob', 'carol'],
+		])
+		expect(S().parties?.mine?.members, 'ours stays').toEqual(['me', 'alice'])
+		party()
+		expect(S().parties?.mine).toBeNull()
 	})
 
 	test('the breath readies everyone else and leaves us asked', () => {

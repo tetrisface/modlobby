@@ -54,6 +54,7 @@ import {
 } from '../lib/battles'
 import { searchSuggestions } from '../lib/compose'
 import { LIST_TILE, shownMapNames, warmMapPictures } from '../lib/maps'
+import { listed as named, oursAmong } from '../lib/party'
 import { remPx } from '../lib/rem'
 import { move, ordered } from '../lib/reorder'
 import { sticky } from '../lib/sticky'
@@ -146,6 +147,19 @@ export function BattleList() {
 	const barServer = () => {
 		const entry = settings()?.servers.find((held) => held.builtin === 'bar')
 		return entry ? serverId(entry.host) : null
+	}
+
+	/** Who of our party is in a room, said in words; nothing where nobody is. */
+	const ours = (row: Row): string | undefined => {
+		const session = lobby.servers[row.server]
+		const names = oursAmong(
+			session?.parties,
+			session?.me ?? null,
+			row.battle.members,
+		)
+		if (names.length === 0) return undefined
+		const are = names.length > 1 ? 'are' : 'is'
+		return `${named(names)} of your party ${are} here`
 	}
 
 	/** Every server's rooms, each read against its own server's people. */
@@ -816,6 +830,13 @@ export function BattleList() {
 													</Show>
 												</span>
 												<span class='col-flags'>
+													<Show when={ours(r())}>
+														{(names) => (
+															<span class='party-here' title={names()}>
+																<Glyph id='mark-party' />
+															</span>
+														)}
+													</Show>
 													{/* The host is being asked how long its game has
                               been going; without this the answer arrives out
                               of nowhere a second later. */}
