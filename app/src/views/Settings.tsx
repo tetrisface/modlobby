@@ -449,7 +449,7 @@ export function SettingsView() {
 									],
 									[
 										'party',
-										'My party has news',
+										'Party invitations and news',
 										'Someone invites you to a party, someone joins yours, or yours goes to a lobby you are not in.',
 									],
 									[

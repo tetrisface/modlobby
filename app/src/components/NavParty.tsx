@@ -44,15 +44,18 @@ export function NavParty() {
 	)
 	const parties = () => held().map((server) => lobby.servers[server]?.parties)
 	const count = () =>
-		parties().reduce((sum, held) => sum + (held?.mine?.members.length ?? 0), 0)
+		parties().reduce(
+			(sum, there) => sum + (there?.mine?.members.length ?? 0),
+			0,
+		)
 	const waiting = () =>
-		parties().reduce((sum, held) => sum + (held?.invites.length ?? 0), 0)
+		parties().reduce((sum, there) => sum + (there?.invites.length ?? 0), 0)
 	const title = () => {
 		const asks =
 			waiting() > 0
 				? ` · ${waiting()} invitation${waiting() > 1 ? 's' : ''}`
 				: ''
-		const names = parties().flatMap((held) => held?.mine?.members ?? [])
+		const names = parties().flatMap((there) => there?.mine?.members ?? [])
 		return (names.length > 0 ? `Your party: ${listed(names)}` : 'Party') + asks
 	}
 
@@ -68,9 +71,9 @@ export function NavParty() {
 		})
 		if (busy.length > 0) return busy
 		const main = mainServer()
-		return held().filter((server, at) =>
-			main !== undefined && held().includes(main) ? server === main : at === 0,
-		)
+		return main !== undefined && held().includes(main)
+			? [main]
+			: held().slice(0, 1)
 	}
 
 	const [open, setOpen] = createSignal(false)
