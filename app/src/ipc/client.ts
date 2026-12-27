@@ -363,6 +363,15 @@ export const api = {
 		action: 'request' | 'accept' | 'decline' | 'remove' | 'ignore' | 'unignore',
 		user: string,
 	) => invoke<void>('friend_action', { server, action, user }),
+	/**
+	 * `target` is who, to invite or to take an invitation back from; the
+	 * party's id, to accept or decline one; nothing, to leave.
+	 */
+	partyAction: (
+		server: string,
+		action: 'invite' | 'cancel' | 'accept' | 'decline' | 'leave',
+		target: string,
+	) => invoke<void>('party_action', { server, action, target }),
 	getSettings: () => invoke<Settings>('get_settings'),
 	settingsRecovered: () => invoke<string | null>('settings_recovered'),
 	updateSettings: (settings: Settings) =>

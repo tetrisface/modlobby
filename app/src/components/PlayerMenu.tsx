@@ -2,10 +2,11 @@ import { For, Show, createEffect, createSignal } from 'solid-js'
 import type { BotView } from '../ipc/bindings/BotView'
 import { api, describeError } from '../ipc/client'
 import { ensureRoom, privateRoom, pushNotice } from '../store/chat'
-import { joinRoom } from '../store/gates'
 import { lobby, mainServer, roomServer, roomSession } from '../store/lobby'
+import { partyAct, visit } from '../store/party'
 import { hideLeavers, showsLeavers } from '../store/settings'
 import { isVsAi } from '../lib/battles'
+import { asked, askedBy, partied } from '../lib/party'
 import { isBoss } from '../lib/roster'
 import { dismiss } from './dismiss'
 
@@ -323,6 +324,32 @@ export function PlayerMenu() {
 				}
 
 				/**
+				 * What can be done about a party with them. Nothing where the
+				 * server has no parties, and nothing an invitation cannot reach:
+				 * the server asks only people who are online, never an autohost.
+				 */
+				const partying = (on: string): Entry[] => {
+					const parties = session()?.parties
+					const them = user()
+					if (!parties || !them || them.status.bot) return []
+					const theirs = askedBy(parties, name())
+					const entries: Entry[] = theirs
+						? [['Accept party invite', () => partyAct(on, 'accept', theirs.id)]]
+						: []
+					if (asked(parties, name()))
+						entries.push([
+							'Cancel party invite',
+							() => partyAct(on, 'cancel', name()),
+						])
+					else if (!partied(parties, name(), session()?.me ?? null))
+						entries.push([
+							'Invite to party',
+							() => partyAct(on, 'invite', name()),
+						])
+					return entries
+				}
+
+				/**
 				 * Where this row can be sent, as words.
 				 *
 				 * The same rows a drag produces, said out loud: dragging is quicker
@@ -447,17 +474,8 @@ export function PlayerMenu() {
 						entries.push([
 							'Go to their room',
 							async () => {
-								// Passworded rooms are the host's business; the list is where
-								// you get asked for one.
-								if (room.passworded) {
-									pushNotice('info', `${room.title} needs a password`)
-									location.hash = '#/battles'
-									return
-								}
 								const at = server()
-								if (at === undefined) return
-								await joinRoom(at, room.id, null)
-								location.hash = '#/room'
+								if (at !== undefined) await visit(at, room)
 							},
 						])
 					}
@@ -465,6 +483,7 @@ export function PlayerMenu() {
 					const on = server()
 					if (on === undefined) return entries
 					entries.push(friendship(on))
+					entries.push(...partying(on))
 					entries.push(
 						isIgnored()
 							? [

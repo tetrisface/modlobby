@@ -152,5 +152,6 @@ export function session(
 		gameRunning: null,
 		channels: [],
 		friends: { friends: [], requests: [], sent: [], ignored: [] },
+		parties: { mine: null, invites: [] },
 	}
 }

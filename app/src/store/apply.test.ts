@@ -85,6 +85,7 @@ const session: ServerSnapshot = {
 	gameRunning: null,
 	channels: [],
 	friends: { friends: [], requests: [], sent: [], ignored: [] },
+	parties: null,
 }
 
 const snapshot: Snapshot = {

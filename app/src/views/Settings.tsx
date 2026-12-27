@@ -448,6 +448,11 @@ export function SettingsView() {
 										'Someone sends you a friend request, or one is waiting when you log in. Said once per request each time modlobby starts.',
 									],
 									[
+										'party',
+										'My party has news',
+										'Someone invites you to a party, someone joins yours, or yours goes to a lobby you are not in.',
+									],
+									[
 										'vote',
 										'A vote opens in my room',
 										'A vote is called in the room you are in — a map change, a balance, a start.',
@@ -1050,6 +1055,7 @@ export function blankSettings(): Settings {
 			ring: 'desktop',
 			friendOnline: 'off',
 			friendRequest: 'both',
+			party: 'both',
 			vote: 'lobby',
 			gameStarting: 'desktop',
 			gameEnded: 'desktop',

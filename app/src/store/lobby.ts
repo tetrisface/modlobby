@@ -9,6 +9,7 @@ import type { SkirmishView } from '../ipc/bindings/SkirmishView'
 import type { DownloadStatus } from '../ipc/bindings/DownloadStatus'
 import type { PasteStatus } from '../ipc/bindings/PasteStatus'
 import type { FriendsView } from '../ipc/bindings/FriendsView'
+import type { PartiesView } from '../ipc/bindings/PartiesView'
 import type { UserView } from '../ipc/bindings/UserView'
 import { serverId } from '../lib/servers'
 import { settings } from './settings'
@@ -28,6 +29,8 @@ export type ServerState = {
 	myBattle: MyBattleView | null
 	gameRunning: GameRunningView | null
 	friends: FriendsView
+	/** Our party and the ones asking us in; `null` where the server has none. */
+	parties: PartiesView | null
 }
 
 /** A dumb mirror of the runtime's state; only `apply.ts` writes to it. */
@@ -68,6 +71,7 @@ export function emptyServer(): ServerState {
 		myBattle: null,
 		gameRunning: null,
 		friends: { friends: [], requests: [], sent: [], ignored: [] },
+		parties: null,
 	}
 }
 

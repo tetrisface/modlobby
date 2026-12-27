@@ -2,11 +2,12 @@ import { cleanup, fireEvent, render } from '@solidjs/testing-library'
 import { invoke } from '@tauri-apps/api/core'
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import type { BotView } from '../ipc/bindings/BotView'
+import type { PartiesView } from '../ipc/bindings/PartiesView'
 import type { Settings } from '../ipc/bindings/Settings'
 import type { VacancyView } from '../ipc/bindings/VacancyView'
 import { emptyLobby, setLobby } from '../store/lobby'
 import { setSettingsSignal } from '../store/settings'
-import { seedSession } from '../store/testing'
+import { TEST_SERVER, seedSession } from '../store/testing'
 import { battle, bot, myBattle, status, user } from '../views/room/fixture'
 import {
 	PlayerMenu,
@@ -386,5 +387,110 @@ describe('sharing an ID in a running game', () => {
 		expect(labels(await menuFor('alice'))).not.toContain(
 			'joinas - share their ID',
 		)
+	})
+})
+
+describe('a party, from the row menu', () => {
+	/** `me` beside alice, bob and an autohost, none of them in a lobby. */
+	function seeded(parties: PartiesView | null) {
+		setLobby(emptyLobby())
+		const idle = { battleId: null, battleStatus: null }
+		const host = user('Host[1]', idle)
+		seedSession({
+			phase: 'ready',
+			me: 'me',
+			users: {
+				me: user('me', idle),
+				alice: user('alice', idle),
+				bob: user('bob', idle),
+				'Host[1]': { ...host, status: { ...host.status, bot: true } },
+			},
+			parties,
+		})
+	}
+
+	async function menuFor(name: string) {
+		const { container } = render(() => <PlayerMenu />)
+		showPlayerMenu(name, press())
+		await settle()
+		return container
+	}
+
+	async function choose(container: HTMLElement, label: string) {
+		vi.mocked(invoke).mockClear()
+		click(
+			[...container.querySelectorAll('button')].find(
+				(b) => b.textContent === label,
+			) as HTMLElement,
+		)
+		await settle()
+	}
+
+	const about = (shown: (string | null)[]) =>
+		shown.filter((label) => label?.includes('party'))
+
+	test('asks someone in, which is how a party starts', async () => {
+		seeded({ mine: null, invites: [] })
+		const container = await menuFor('alice')
+		expect(about(labels(container))).toEqual(['Invite to party'])
+		await choose(container, 'Invite to party')
+		expect(invoke).toHaveBeenCalledWith('party_action', {
+			server: TEST_SERVER,
+			action: 'invite',
+			target: 'alice',
+		})
+	})
+
+	test('takes an invitation back while it waits on an answer', async () => {
+		seeded({
+			mine: { id: 'P1', members: ['me'], invited: ['alice'] },
+			invites: [],
+		})
+		const container = await menuFor('alice')
+		expect(about(labels(container))).toEqual(['Cancel party invite'])
+		await choose(container, 'Cancel party invite')
+		expect(invoke).toHaveBeenCalledWith('party_action', {
+			server: TEST_SERVER,
+			action: 'cancel',
+			target: 'alice',
+		})
+	})
+
+	test('accepts the party someone is in that asked us in', async () => {
+		seeded({
+			mine: null,
+			invites: [{ id: 'P2', members: ['alice'], invited: ['me'] }],
+		})
+		const container = await menuFor('alice')
+		expect(about(labels(container))).toEqual([
+			'Accept party invite',
+			'Invite to party',
+		])
+		await choose(container, 'Accept party invite')
+		expect(invoke).toHaveBeenCalledWith('party_action', {
+			server: TEST_SERVER,
+			action: 'accept',
+			target: 'P2',
+		})
+	})
+
+	test('offers nothing that could not work', async () => {
+		// Someone already in ours, ourselves, and an autohost.
+		seeded({
+			mine: { id: 'P1', members: ['me', 'alice'], invited: [] },
+			invites: [],
+		})
+		expect(about(labels(await menuFor('alice')))).toEqual([])
+		cleanup()
+		expect(about(labels(await menuFor('me')))).toEqual([])
+		cleanup()
+		expect(about(labels(await menuFor('Host[1]')))).toEqual([])
+		cleanup()
+		// Someone who is not online: an invitation cannot reach them.
+		expect(about(labels(await menuFor('carol')))).toEqual([])
+		cleanup()
+		// A server with no parties.
+		seeded(null)
+		expect(about(labels(await menuFor('bob')))).toEqual([])
 	})
 })

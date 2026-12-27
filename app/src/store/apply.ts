@@ -21,6 +21,7 @@ import {
 	roomKey,
 } from './chat'
 import { announceRequests } from './friendRequests'
+import { announce as announceParty } from './party'
 import { leftRoom } from './join'
 import { raise } from '../ipc/alerts'
 import { offerRunOutside } from '../lib/sandbox'
@@ -62,6 +63,7 @@ function serverState(snapshot: ServerSnapshot): ServerState {
 		myBattle: snapshot.myBattle,
 		gameRunning: snapshot.gameRunning,
 		friends: snapshot.friends,
+		parties: snapshot.parties,
 	}
 	for (const user of snapshot.users) state.users[user.name] = user
 	for (const battle of snapshot.battles) state.battles[battle.id] = battle
@@ -490,6 +492,10 @@ function applySessionDelta(delta: SessionDelta, server: string): void {
 		case 'friends':
 			setLobby('servers', server, 'friends', delta.data)
 			announceRequests(server, delta.data.requests)
+			return
+		case 'parties':
+			announceParty(server, session.parties, delta.data, session.me)
+			setLobby('servers', server, 'parties', reconcile(delta.data))
 			return
 		default:
 			// A change the runtime added and nothing here applies fails to build.

@@ -74,6 +74,7 @@ function loaded(): Settings {
 			ring: 'desktop',
 			friendOnline: 'off',
 			friendRequest: 'both',
+			party: 'both',
 			vote: 'lobby',
 			gameStarting: 'desktop',
 			gameEnded: 'desktop',

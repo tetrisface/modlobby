@@ -81,6 +81,8 @@ export function wanted(kind: AlertKind): Alert {
 			return notifications.ring
 		case 'friendRequest':
 			return notifications.friendRequest
+		case 'party':
+			return notifications.party
 	}
 }
 
@@ -93,6 +95,7 @@ const TITLES: Record<AlertKind, string> = {
 	gameEnded: 'modlobby — game finished',
 	ring: 'modlobby — someone wants you',
 	friendRequest: 'modlobby — friend request',
+	party: 'modlobby — party',
 }
 
 /** Alerts about the game itself, which is the window you would rather see. */
