@@ -68,11 +68,12 @@ export const AT_MOST_EVERY = 1000
 export const DOTS_AFTER = 1000
 /**
  * How long to wait before asking again about figures that leave the room's
- * tweaks out, one wait per ask. The service reads tweaks it has not met in
- * 8 to 122 seconds, half of them within 14 (103 bundles, 2026-12-24). Few and
- * far apart, because everyone in the room asks and all share its allowance.
+ * tweaks out, one wait per ask. The service reads tweaks it has not met in 2 to
+ * 4 seconds, 6 after a pause, and longer when several rooms bring new ones
+ * (2026-12-27). Few, because everyone in the room asks and all share its
+ * allowance.
  */
-export const TWEAKS_AGAIN = [15_000, 30_000, 60_000]
+export const TWEAKS_AGAIN = [4_000, 6_000, 15_000, 45_000]
 
 /** The battle status of every member seated as a player, spectators left out. */
 function seatedStatuses(room: RoomModel) {
