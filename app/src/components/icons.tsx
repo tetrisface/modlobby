@@ -499,7 +499,7 @@ export function IconSprite() {
 						stroke-linecap='round'
 					/>
 				</symbol>
-				{/* Two heads: the rooms a friend is in. */}
+				{/* Two heads: the rooms a friend is in, and the party we are in. */}
 				<symbol id='mark-friends' viewBox='0 0 20 20'>
 					<path
 						d='M1.8 17 c0 -3.2 2.3 -5.2 5.3 -5.2 s5.3 2 5.3 5.2 M14.8 12.2 c2.2 0 3.6 1.7 3.6 4.2'
@@ -524,19 +524,6 @@ export function IconSprite() {
 						stroke='currentColor'
 						stroke-width='1.7'
 					/>
-				</symbol>
-				{/* Two links of a chain: a party, the people the balance keeps on our
-				    team. */}
-				<symbol id='mark-party' viewBox='0 0 20 20'>
-					<g
-						transform='rotate(-45 10 10)'
-						fill='none'
-						stroke='currentColor'
-						stroke-width='1.7'
-					>
-						<rect x='1.4' y='7' width='10' height='6' rx='3' />
-						<rect x='8.6' y='7' width='10' height='6' rx='3' />
-					</g>
 				</symbol>
 				{/* A question block: a rounded square with a question mark in it.
 				    Drawn a touch smaller than the other marks, and the mark a touch
@@ -755,7 +742,7 @@ export function Marks(props: {
 				<Icon id='mark-away' class='mark away' label='Away' />
 			</Show>
 			<Show when={props.party}>
-				<Icon id='mark-party' class='mark party' label='In your party' />
+				<Icon id='mark-friends' class='mark party' label='In your party' />
 			</Show>
 		</span>
 	)

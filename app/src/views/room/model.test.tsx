@@ -1663,7 +1663,7 @@ describe('our party in the roster', () => {
 			}),
 		)
 		const marked = [
-			...container.querySelectorAll('use[href="#mark-party"]'),
+			...container.querySelectorAll('use[href="#mark-friends"]'),
 		].map(
 			(use) =>
 				use.closest('.player, .watcher')?.querySelector('.pname')?.textContent,

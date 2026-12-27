@@ -220,10 +220,10 @@ describe('a player row', () => {
 		expect(icons(row(true).container).slice(3)).toEqual([
 			'#mark-boss',
 			'#mark-away',
-			'#mark-party',
+			'#mark-friends',
 		])
 		cleanup()
-		expect(icons(row(false).container)).not.toContain('#mark-party')
+		expect(icons(row(false).container)).not.toContain('#mark-friends')
 	})
 
 	test('a bonus a host forced on a player reads after the name', () => {
@@ -439,7 +439,7 @@ describe('a spectator row', () => {
 				party={true}
 			/>
 		))
-		expect(icons(container)).toEqual(['#chev1', '#mark-party'])
+		expect(icons(container)).toEqual(['#chev1', '#mark-friends'])
 	})
 
 	test('an autohost gets the bot mark instead of a rank', () => {

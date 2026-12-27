@@ -838,7 +838,7 @@ export function BattleList() {
 																aria-label={names()}
 																title={names()}
 															>
-																<Glyph id='mark-party' />
+																<Glyph id='mark-friends' />
 															</span>
 														)}
 													</Show>
