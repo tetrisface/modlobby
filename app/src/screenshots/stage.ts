@@ -159,6 +159,7 @@ const settings: Settings = {
 		muted: [],
 		translate: false,
 		translateInto: 'en',
+		translateFrom: [],
 		alwaysTranslate: [],
 		neverTranslate: [],
 	},

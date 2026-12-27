@@ -994,6 +994,9 @@ pub struct Chat {
 	/// (`en`, `sv`). A line in a language with no model straight into it goes
 	/// through English, as Firefox does.
 	pub translate_into: String,
+	/// The only languages offered a translation, by the model registry's code
+	/// (`zh-Hans`). Empty, every language is.
+	pub translate_from: Vec<String>,
 	/// Languages whose lines arrive translated, by the model registry's code
 	/// (`de`, `zh-Hans`).
 	pub always_translate: Vec<String>,
@@ -1012,6 +1015,7 @@ impl Default for Chat {
 			muted: vec!["main".into()],
 			translate: true,
 			translate_into: "en".into(),
+			translate_from: Vec::new(),
 			always_translate: Vec::new(),
 			never_translate: Vec::new(),
 		}

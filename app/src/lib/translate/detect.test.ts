@@ -54,3 +54,20 @@ test('a shortcode is a picture, not a word of any language', () => {
 			expect(detect(line, usual), `${line} from ${usual}`).toBeNull()
 	expect(detect(':facepalm: кто хочет играть :pray:')).toBe('ru')
 })
+
+test('lobby English the detector reads as another language is named nothing', () => {
+	for (const line of [
+		'let noob do noob', // Czech
+		'Pls dont sell me', // French
+		'yeah im dead lol', // German, English not scored at all
+		'sry i cant save u :(', // Croatian
+	])
+		expect(detect(line), line).toBeNull()
+})
+
+test('a short line with a letter English does not write is told alone', () => {
+	expect(detect('tack så mycket')).toBe('sv')
+	expect(detect('einheiten bitte zurück')).toBe('de')
+	expect(detect('wir sprengen einfach nichts')).toBeNull()
+	expect(detect('wir sprengen einfach nichts', 'de')).toBe('de')
+})

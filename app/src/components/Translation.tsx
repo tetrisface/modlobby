@@ -18,7 +18,7 @@ import {
 	alwaysTranslated,
 	heard,
 	lineKey,
-	neverOffered,
+	offered,
 	route,
 	setAlwaysTranslate,
 	setNeverTranslate,
@@ -58,14 +58,14 @@ export function Translation(props: { line: ChatLine; mine?: boolean }) {
 	)
 	/**
 	 * The language to offer: one with a way into the target, which the
-	 * target's own has not, and not refused.
+	 * target's own has not, and that the settings let through.
 	 */
 	const language = () => {
 		// Read first: a line detected before translating was turned off
 		// keeps its answer.
 		if (!translating()) return null
 		const code = detected()
-		if (!code || !route(code) || neverOffered(code)) return null
+		if (!code || !route(code) || !offered(code)) return null
 		return code
 	}
 	const state = () => translations[lineKey(props.line)]

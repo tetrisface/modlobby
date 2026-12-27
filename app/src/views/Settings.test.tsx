@@ -1,5 +1,5 @@
 import { MemoryRouter, Route, createMemoryHistory } from '@solidjs/router'
-import { cleanup, fireEvent, render } from '@solidjs/testing-library'
+import { cleanup, fireEvent, render, waitFor } from '@solidjs/testing-library'
 import { invoke } from '@tauri-apps/api/core'
 import {
 	afterEach,
@@ -11,15 +11,19 @@ import {
 	vi,
 } from 'vitest'
 import type { Settings } from '../ipc/bindings/Settings'
+import { languageName } from '../lib/translate/detect'
 import { setBuild } from '../store/build'
 import { applySettings } from '../store/settings'
 import { SettingsView } from './Settings'
 
 // The view talks to Rust when it saves. Nothing here waits for that, but the
-// call must not be a missing import.
+// call must not be a missing import. The models are asked for once a run, by
+// whichever test draws the view first.
 vi.mock('@tauri-apps/api/core', () => ({
-	invoke: vi.fn(async () => {
-		throw new Error('not in this test')
+	invoke: vi.fn(async (command: string) => {
+		if (command !== 'translation_models') throw new Error('not in this test')
+		const pairs = ['zh-Hans', 'ru'].map((from) => ({ from, to: 'en', size: 1 }))
+		return { engine: 1, pairs }
 	}),
 }))
 
@@ -97,6 +101,7 @@ function loaded(): Settings {
 			muted: ['main'],
 			translate: true,
 			translateInto: 'en',
+			translateFrom: [],
 			alwaysTranslate: [],
 			neverTranslate: [],
 		},
@@ -412,4 +417,25 @@ describe('about', () => {
 		)
 		expect(labels).toContain('Support modlobby')
 	})
+})
+
+test('a language chosen to translate from is saved, and a click on it takes it out', async () => {
+	applySettings(loaded())
+	const view = openAt('/')
+	const chinese = languageName('zh-Hans')
+	await view.findByText(chinese)
+	const saved: string[][] = []
+	vi.mocked(invoke).mockImplementation(async (_command, args) => {
+		const { settings } = args as { settings: Settings }
+		saved.push(settings.chat.translateFrom)
+		return settings
+	})
+
+	fireEvent.change(view.getByLabelText('Language to translate chat from'), {
+		target: { value: 'zh-Hans' },
+	})
+	await waitFor(() => expect(saved.at(-1)).toEqual(['zh-Hans']))
+
+	fireEvent.click(view.getByText(`${chinese} ✕`))
+	await waitFor(() => expect(saved.at(-1)).toEqual([]))
 })

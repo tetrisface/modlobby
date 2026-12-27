@@ -207,24 +207,31 @@ export function route(from: string): { hops: Hop[]; size: number } | undefined {
 	}
 }
 
-/** The languages chat can be translated into, by name. */
-export function targets(): string[] {
+/** The languages at one end of the models, by name. */
+function languages(end: 0 | 1): string[] {
 	const all = known()
 	if (!all) return []
-	const into = new Set(
-		Object.keys(all.pairs).map((pair) => pair.split(' ')[1]!),
+	const codes = new Set(
+		Object.keys(all.pairs).map((pair) => pair.split(' ')[end]!),
 	)
-	return [...into].sort((a, b) =>
+	return [...codes].sort((a, b) =>
 		languageName(a).localeCompare(languageName(b)),
 	)
 }
+/** The languages chat can be translated from, by name. */
+export const sources = () => languages(0)
+/** The languages chat can be translated into, by name. */
+export const targets = () => languages(1)
 
 /** Whether lines in `code` arrive translated. */
 export const alwaysTranslated = (code: string) =>
 	settings()?.chat.alwaysTranslate.includes(code) ?? false
-/** Whether lines in `code` offer nothing. */
-export const neverOffered = (code: string) =>
-	settings()?.chat.neverTranslate.includes(code) ?? false
+/** Whether lines in `code` offer a translation: chosen, if any are, and not refused. */
+export function offered(code: string): boolean {
+	const chat = settings()?.chat
+	if (!chat || chat.neverTranslate.includes(code)) return false
+	return chat.translateFrom.length === 0 || chat.translateFrom.includes(code)
+}
 
 /** Lines in `code` arrive translated, or go back to offering. */
 export function setAlwaysTranslate(code: string, on: boolean) {

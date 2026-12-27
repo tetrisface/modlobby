@@ -41,6 +41,7 @@
         ],
         "neverTranslate": [],
         "translate": true,
+        "translateFrom": [],
         "translateInto": "en"
       }
     },
@@ -327,6 +328,14 @@
           "description": "Whether chat is translated at all. Off, no line is read for its\nlanguage and nothing is fetched.",
           "type": "boolean",
           "default": true
+        },
+        "translateFrom": {
+          "description": "The only languages offered a translation, by the model registry's code\n(`zh-Hans`). Empty, every language is.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
         },
         "translateInto": {
           "description": "The language chat is translated into, by the model registry's code\n(`en`, `sv`). A line in a language with no model straight into it goes\nthrough English, as Firefox does.",

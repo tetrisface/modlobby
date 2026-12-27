@@ -103,6 +103,21 @@ test('a language set to always translate needs no click, and one never offered s
 	expect(never.queryByText(`${CHINESE} ▾`)).toBeNull()
 })
 
+test('with languages chosen, a line in any other offers nothing', async () => {
+	const [chinese, russian] = [said('再来一局吗'), said('кто хочет играть')]
+	setSettingsSignal(withChat({ translateFrom: ['zh-Hans'] }))
+	const view = render(() => (
+		<>
+			<Translation line={russian} />
+			<Translation line={chinese} />
+		</>
+	))
+
+	// The Chinese line's offer is drawn once detection is done for both.
+	await view.findByText(`${CHINESE} ▾`)
+	expect(view.queryByText(`${languageName('ru')} ▾`)).toBeNull()
+})
+
 test("the tag's menu sets the language to always translate, and the line on screen follows", async () => {
 	const line = said('有没有人会说中文')
 	const view = render(() => (

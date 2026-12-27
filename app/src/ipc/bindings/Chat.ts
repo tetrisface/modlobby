@@ -34,6 +34,11 @@ export type Chat = {
 	 */
 	translateInto: string
 	/**
+	 * The only languages offered a translation, by the model registry's code
+	 * (`zh-Hans`). Empty, every language is.
+	 */
+	translateFrom: Array<string>
+	/**
 	 * Languages whose lines arrive translated, by the model registry's code
 	 * (`de`, `zh-Hans`).
 	 */

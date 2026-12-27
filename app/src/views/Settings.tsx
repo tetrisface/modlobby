@@ -32,7 +32,7 @@ import {
 	settings,
 	uiScale,
 } from '../store/settings'
-import { targets } from '../store/translation'
+import { sources, targets } from '../store/translation'
 import { busy as updating, checkUpdate, checking } from '../store/update'
 import { GameOverrideRows } from './Games'
 import { ModdedGamesRows } from './ModdedGames'
@@ -143,6 +143,28 @@ function Section(props: ParentProps<{ id: SectionId }>) {
 				<div class='set-rows'>{props.children}</div>
 			</section>
 		</Heading.Provider>
+	)
+}
+
+/** Languages by name, each a chip that a click takes out of its list. */
+function LanguageChips(props: {
+	codes: string[]
+	title: (name: string) => string
+	onRemove: (code: string) => void
+}) {
+	return (
+		<For each={props.codes}>
+			{(code) => (
+				<button
+					type='button'
+					class='chip-choice on'
+					title={props.title(languageName(code))}
+					onClick={() => props.onRemove(code)}
+				>
+					{languageName(code)} ✕
+				</button>
+			)}
+		</For>
 	)
 }
 
@@ -953,26 +975,63 @@ export function SettingsView() {
 								fetched.
 							</p>
 						</Row>
+						<Row>
+							<div class='row'>
+								Translate only from
+								<LanguageChips
+									codes={draft.chat.translateFrom}
+									title={(name) => `Leave ${name} lines alone`}
+									onRemove={(code) =>
+										setDraft('chat', 'translateFrom', (list) =>
+											list.filter((one) => one !== code),
+										)
+									}
+								/>
+								<Select
+									aria-label='Language to translate chat from'
+									disabled={!draft.chat.translate}
+									value=''
+									onChange={(e) => {
+										const code = e.currentTarget.value
+										e.currentTarget.value = ''
+										setDraft('chat', 'translateFrom', (list) => [...list, code])
+									}}
+								>
+									<option value=''>
+										{draft.chat.translateFrom.length > 0
+											? 'Another language'
+											: 'Any language'}
+									</option>
+									<For
+										each={sources().filter(
+											(code) => !draft.chat.translateFrom.includes(code),
+										)}
+									>
+										{(code) => (
+											<option value={code}>{languageName(code)}</option>
+										)}
+									</For>
+								</Select>
+							</div>
+							<p class='muted'>
+								Choose the languages to look for, and a line in any other offers
+								nothing. Lobby slang is sometimes taken for another language;
+								Chinese, Japanese and Korean are told by their script.
+							</p>
+						</Row>
 						<Show when={draft.chat.alwaysTranslate.length > 0}>
 							<Row>
 								<div class='row'>
 									Always translated
-									<For each={draft.chat.alwaysTranslate}>
-										{(code) => (
-											<button
-												type='button'
-												class='chip-choice on'
-												title={`Offer ${languageName(code)} line by line again`}
-												onClick={() =>
-													setDraft('chat', 'alwaysTranslate', (list) =>
-														list.filter((one) => one !== code),
-													)
-												}
-											>
-												{languageName(code)} ✕
-											</button>
-										)}
-									</For>
+									<LanguageChips
+										codes={draft.chat.alwaysTranslate}
+										title={(name) => `Offer ${name} line by line again`}
+										onRemove={(code) =>
+											setDraft('chat', 'alwaysTranslate', (list) =>
+												list.filter((one) => one !== code),
+											)
+										}
+									/>
 								</div>
 								<p class='muted'>
 									Lines in these languages arrive translated. The language's tag
@@ -984,22 +1043,15 @@ export function SettingsView() {
 							<Row>
 								<div class='row'>
 									Never offered
-									<For each={draft.chat.neverTranslate}>
-										{(code) => (
-											<button
-												type='button'
-												class='chip-choice on'
-												title={`Offer to translate ${languageName(code)} again`}
-												onClick={() =>
-													setDraft('chat', 'neverTranslate', (list) =>
-														list.filter((one) => one !== code),
-													)
-												}
-											>
-												{languageName(code)} ✕
-											</button>
-										)}
-									</For>
+									<LanguageChips
+										codes={draft.chat.neverTranslate}
+										title={(name) => `Offer to translate ${name} again`}
+										onRemove={(code) =>
+											setDraft('chat', 'neverTranslate', (list) =>
+												list.filter((one) => one !== code),
+											)
+										}
+									/>
 								</div>
 								<p class='muted'>
 									Lines in these languages show no Translate? beside them.
@@ -1078,6 +1130,7 @@ export function blankSettings(): Settings {
 			muted: ['main'],
 			translate: true,
 			translateInto: 'en',
+			translateFrom: [],
 			alwaysTranslate: [],
 			neverTranslate: [],
 		},
