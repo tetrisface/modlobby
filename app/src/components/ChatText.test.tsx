@@ -1,6 +1,7 @@
 import { cleanup, render } from '@solidjs/testing-library'
 import { afterEach, expect, test, vi } from 'vitest'
 import type { ChatLine } from '../ipc/bindings/ChatLine'
+import { fontDraws } from '../lib/emoji/font.fixture'
 import { ChatText } from './ChatText'
 
 const said = (text: string): ChatLine => ({
@@ -12,16 +13,6 @@ const said = (text: string): ChatLine => ({
 	mention: false,
 	at: 0,
 })
-
-/** A canvas on which every emoji comes out in this one colour. */
-function fontDraws(red: number, green: number, blue: number) {
-	vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({
-		fillText: () => {},
-		getImageData: () => ({
-			data: new Uint8ClampedArray([0, 0, 0, 0, red, green, blue, 255]),
-		}),
-	} as unknown as RenderingContext)
-}
 
 afterEach(() => {
 	cleanup()

@@ -1,4 +1,9 @@
+import {
+	isPermissionGranted,
+	sendNotification,
+} from '@tauri-apps/plugin-notification'
 import { describe, expect, test, vi } from 'vitest'
+import { fontDraws } from '../lib/emoji/font.fixture'
 
 // The module reaches for the notification plugin at import time; nothing here
 // calls it, but it has to resolve.
@@ -13,7 +18,7 @@ vi.mock('@tauri-apps/api/window', () => ({
 	getCurrentWindow: () => ({ requestUserAttention: vi.fn(async () => {}) }),
 }))
 
-const { plan, flashTarget, keepTrying, onScreen, wanted } = await import(
+const { plan, flashTarget, keepTrying, onScreen, raise, wanted } = await import(
 	'./alerts'
 )
 const { applySettings } = await import('../store/settings')
@@ -137,4 +142,24 @@ describe('do not disturb', () => {
 		withNotifications({ doNotDisturb: false, mention: 'desktop' })
 		expect(wanted('mention')).toBe('desktop')
 	})
+})
+
+test('a desktop alert has emoji where the font does, and else the shortcode', async () => {
+	const blank = blankSettings()
+	applySettings({
+		...blank,
+		notifications: { ...blank.notifications, privateMessage: 'desktop' },
+	})
+	vi.spyOn(document, 'hasFocus').mockReturnValue(false)
+	vi.mocked(isPermissionGranted).mockResolvedValue(true)
+	const toast = () => vi.mocked(sendNotification).mock.lastCall?.[0]
+
+	fontDraws(255, 200, 60)
+	await raise('privateMessage', 'bob: hi :wave: :foo:')
+	expect(toast()).toMatchObject({ body: 'bob: hi 👋 :foo:' })
+
+	fontDraws(0, 0, 0)
+	await raise('privateMessage', 'bob: ty :pray:')
+	expect(toast()).toMatchObject({ body: 'bob: ty :pray:' })
+	vi.restoreAllMocks()
 })

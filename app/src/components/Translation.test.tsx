@@ -178,3 +178,16 @@ test('with translating off, no line offers or arrives translated, and turning it
 	set(false)
 	expect(view.queryByText('[zh-Hans>en] 有没有人在线')).toBeNull()
 })
+
+test('a shortcode is kept from the translator, which would translate it, and drawn', async () => {
+	const line = said(':facepalm: кто хочет играть :pray: !!')
+	const view = render(() => <Translation line={line} />)
+
+	fireEvent.click(await view.findByText('Translate?'))
+
+	await view.findByAltText(':facepalm:')
+	view.getByAltText(':pray:')
+	expect(view.container.querySelector('.translated')?.textContent).toBe(
+		' [ru>en] кто хочет играть  !!',
+	)
+})

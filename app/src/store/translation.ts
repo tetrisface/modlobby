@@ -2,6 +2,7 @@ import { createSignal } from 'solid-js'
 import { createStore } from 'solid-js/store'
 import type { ChatLine } from '../ipc/bindings/ChatLine'
 import { api, describeError } from '../ipc/client'
+import { split } from '../lib/emoji/emoji'
 import { languageName } from '../lib/translate/detect'
 import { type Translator, workerTranslator } from '../lib/translate/engine'
 import { pushNotice } from './chat'
@@ -102,8 +103,7 @@ async function drain() {
 			await prepare(job)
 			setTranslations(job.key, { phase: 'waiting' })
 			let text = job.text
-			for (const hop of job.hops)
-				text = await translator.translate(hop.from, hop.to, text)
+			for (const hop of job.hops) text = await translateWords(hop, text)
 			setTranslations(job.key, { phase: 'done', text })
 		} catch (error) {
 			setTranslations(job.key, {
@@ -113,6 +113,25 @@ async function drain() {
 		}
 	}
 	running = false
+}
+
+/**
+ * One hop of a line, around its shortcodes: the engine takes `:pensive:` for
+ * a word, and answers `:pensiv:`.
+ */
+async function translateWords({ from, to }: Hop, line: string) {
+	let translated = ''
+	for (const { text, name } of split(line)) {
+		if (name || !/\p{L}/u.test(text)) {
+			translated += text
+			continue
+		}
+		const words = text.trim()
+		const into = await translator.translate(from, to, words)
+		// A function, as `$&` in a replacement string would mean something.
+		translated += text.replace(words, () => into)
+	}
+	return translated
 }
 
 /** Readies a job's models in turn, its line showing one download across them. */

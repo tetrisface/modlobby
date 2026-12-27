@@ -7,6 +7,7 @@ import {
 import type { Alert } from './bindings/Alert'
 import type { AlertKind } from './bindings/AlertKind'
 import { api } from './client'
+import { plainEmoji } from '../lib/emoji/font'
 import { type NoticeAction, pushNotice } from '../store/chat'
 import { settings } from '../store/settings'
 
@@ -170,7 +171,7 @@ export async function raise(
 	void flash(kind)
 	if (!(await allowed())) return cannot()
 	try {
-		sendNotification({ title: TITLES[kind], body })
+		sendNotification({ title: TITLES[kind], body: plainEmoji(body) })
 	} catch {
 		cannot()
 	}

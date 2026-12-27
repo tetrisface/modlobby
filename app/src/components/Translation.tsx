@@ -30,6 +30,7 @@ import {
 	usualFor,
 } from '../store/translation'
 import { dismiss } from './dismiss'
+import { Emojis } from './Emojis'
 
 /** What people say; the server's, the host's and our own words are English. */
 const SAID = new Set(['chat', 'private', 'emote'])
@@ -128,7 +129,11 @@ export function Translation(props: { line: ChatLine; mine?: boolean }) {
 								)}
 							</Match>
 							<Match when={phase('done')}>
-								{(now) => <span class='translated'>{now().text}</span>}
+								{(now) => (
+									<span class='translated'>
+										<Emojis text={now().text} />
+									</span>
+								)}
 							</Match>
 							<Match when={phase('failed')}>
 								{(now) => (

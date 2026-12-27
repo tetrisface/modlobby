@@ -14,6 +14,7 @@ import {
 } from 'solid-js'
 import { AccountMenu } from './components/AccountMenu'
 import { CardGrips } from './components/CardGrips'
+import { Emojis } from './components/Emojis'
 import { GameActions } from './components/GameActions'
 import { Glyph, IconSprite } from './components/icons'
 import { Thinking } from './components/Thinking'
@@ -766,7 +767,7 @@ function Notices() {
 							<Show when={severalServers() && notice.server}>
 								{(server) => <b>{serverLabel(server())}: </b>}
 							</Show>
-							{notice.text}
+							<Emojis text={notice.text} />
 							<Show when={notice.action}>
 								{(action) => (
 									<span class='notice-actions'>
