@@ -2,7 +2,7 @@ import { cleanup, fireEvent, render } from '@solidjs/testing-library'
 import { invoke } from '@tauri-apps/api/core'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import type { PartiesView } from '../ipc/bindings/PartiesView'
-import { emptyLobby, setLobby } from '../store/lobby'
+import { emptyLobby, lobby, setLobby } from '../store/lobby'
 import { TEST_SERVER, seedSession } from '../store/testing'
 import { battle, user } from '../views/room/fixture'
 import { IconSprite } from './icons'
@@ -258,5 +258,60 @@ describe('following the party', () => {
 			id: 7,
 			password: null,
 		})
+	})
+
+	test('the way there is offered while it leads to someone of ours', async () => {
+		seeded({
+			mine: { id: 'P1', members: ['me', 'carol'], invited: [] },
+			invites: [],
+		})
+		drawn()
+		await settle()
+		const inLobby = (name: string, id: number | null) => {
+			setLobby('servers', TEST_SERVER, 'users', name, 'battleId', id)
+			setLobby('servers', TEST_SERVER, 'battles', 7, 'members', (members) =>
+				id === 7 ? [...members, name] : members.filter((m) => m !== name),
+			)
+		}
+		inLobby('carol', 7)
+		await settle()
+		const still = () =>
+			(
+				raise.mock.calls[0] as unknown as [
+					string,
+					string,
+					{ action: { still: () => boolean } },
+				]
+			)[2].action.still()
+		expect(still()).toBe(true)
+		// She moved on: the button would lead to a lobby with nobody of ours.
+		inLobby('carol', null)
+		expect(still()).toBe(false)
+		// She is back, and we went there another way: nothing left to offer.
+		inLobby('carol', 7)
+		expect(still()).toBe(true)
+		setLobby('servers', TEST_SERVER, 'myBattle', { id: 7 } as never)
+		expect(still()).toBe(false)
+	})
+
+	test('what was so when the page opened is not news later', async () => {
+		// A reloaded page finds the party where it is: bob in lobby 7.
+		seeded({
+			mine: { id: 'P1', members: ['me', 'bob', 'carol'], invited: [] },
+			invites: [],
+		})
+		seedSession({
+			battles: {
+				...lobby.servers[TEST_SERVER]!.battles,
+				9: battle({ id: 9, title: 'Sea battle 4v4', members: [] }),
+			},
+		})
+		drawn()
+		await settle()
+		setLobby('servers', TEST_SERVER, 'users', 'carol', 'battleId', 9)
+		await settle()
+		expect(raise.mock.calls.map((call) => (call as unknown[])[1])).toEqual([
+			'carol is in Sea battle 4v4',
+		])
 	})
 })

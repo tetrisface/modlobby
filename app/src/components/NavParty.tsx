@@ -6,6 +6,7 @@ import {
 	friendsToAsk,
 	listed,
 	matchesToAsk,
+	oursAmong,
 	placeOf,
 	whereabouts,
 } from '../lib/party'
@@ -88,13 +89,13 @@ export function NavParty() {
 
 	return (
 		<Show when={held().length > 0}>
-			<div class='party' ref={root}>
+			<div class='nav-party' ref={root}>
 				<For each={held()}>{(server) => <Following server={server} />}</For>
 				<button
 					type='button'
 					class='party-chip'
 					classList={{ on: count() > 0 }}
-					aria-label='Party'
+					aria-label={title()}
 					aria-expanded={open()}
 					title={title()}
 					onClick={() => setOpen(!open())}
@@ -123,8 +124,9 @@ export function NavParty() {
 
 /**
  * Says where the party went: the first of ours to walk into a lobby we are
- * not in, with the way there. Not what was so when the page opened, which
- * is on the panel; only what changes while it is.
+ * not in, with the way there for as long as it leads to someone of ours. Not
+ * what was so when the page opened, which is on the panel; only what changes
+ * while it is.
  */
 function Following(props: { server: string }) {
 	const session = () => lobby.servers[props.server]
@@ -139,29 +141,38 @@ function Following(props: { server: string }) {
 		{ equals: (a, b) => JSON.stringify(a) === JSON.stringify(b) },
 	)
 	createEffect(
-		on(
-			where,
-			(now, before) => {
-				const held = session()
-				if (!held) return
-				const mine = held.myBattle?.id ?? null
-				for (const { battle, names } of arrivals(before ?? {}, now, mine)) {
-					const room = held.battles[battle]
-					if (!room) continue
-					const are = names.length > 1 ? 'are' : 'is'
-					void raise('party', `${listed(names)} ${are} in ${room.title}`, {
-						server: props.server,
-						action: {
-							label: 'Join',
-							run: () => void visit(props.server, room),
-						},
-					})
-				}
-			},
-			{ defer: true },
-		),
+		on(where, (now, before) => {
+			const held = session()
+			// The first look has nothing before it to have changed from.
+			if (!held || before === undefined) return
+			const mine = held.myBattle?.id ?? null
+			for (const { battle, names } of arrivals(before, now, mine)) {
+				const room = held.battles[battle]
+				if (!room) continue
+				const are = names.length > 1 ? 'are' : 'is'
+				void raise('party', `${listed(names)} ${are} in ${room.title}`, {
+					server: props.server,
+					action: {
+						label: 'Join',
+						run: () => void visit(props.server, room),
+						still: () => leadsToOurs(props.server, battle),
+					},
+				})
+			}
+		}),
 	)
 	return null
+}
+
+/** Whether a lobby holds someone of ours and not us: worth a way there. */
+function leadsToOurs(server: string, battle: number): boolean {
+	const session = lobby.servers[server]
+	const room = session?.battles[battle]
+	return (
+		room !== undefined &&
+		session?.myBattle?.id !== battle &&
+		oursAmong(session?.parties, session?.me ?? null, room.members).length > 0
+	)
 }
 
 /** One server's parties: who asks us in, ours, and who else to ask. */

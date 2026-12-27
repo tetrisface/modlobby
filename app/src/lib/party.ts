@@ -71,7 +71,7 @@ const TYPED = 2
 
 /**
  * Everyone online an invitation could go to whose name holds what was
- * typed, friends first, capped so it stays a list.
+ * typed: that very name first, then friends, capped so it stays a list.
  */
 export function matchesToAsk(
 	typed: string,
@@ -92,7 +92,11 @@ export function matchesToAsk(
 		)
 		.sort(
 			(a, b) =>
-				Number(known.has(b)) - Number(known.has(a)) || a.localeCompare(b),
+				// The name typed whole is who was meant, friend or not.
+				Number(b.toLowerCase() === needle) -
+					Number(a.toLowerCase() === needle) ||
+				Number(known.has(b)) - Number(known.has(a)) ||
+				a.localeCompare(b),
 		)
 		.slice(0, cap)
 }

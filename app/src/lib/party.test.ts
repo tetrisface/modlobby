@@ -47,12 +47,11 @@ describe('what is worth saying about a change', () => {
 	const invite = { id: 'P2', members: ['dave', 'erin'], invited: ['me'] }
 	const none: PartiesView = { mine: null, invites: [] }
 
-	it('says a party that starts asking us in, and again if it asks anew', () => {
+	it('says a party when it starts asking us in, not while it keeps asking', () => {
 		const asking = { mine: null, invites: [invite] }
 		expect(news(none, asking, 'me').invited).toEqual([invite])
 		expect(news(asking, asking, 'me').invited).toEqual([])
-		// Taken back, then asked again: the same party is news once more.
-		expect(news(none, asking, 'me').invited).toEqual([invite])
+		expect(news(asking, none, 'me').invited, 'taken back').toEqual([])
 	})
 
 	it('says who joined ours, not who was in it when we did', () => {
@@ -157,6 +156,16 @@ describe('who an invitation could go to', () => {
 			'albert',
 		])
 		expect(matchesToAsk('al', users, friends, null, 'me', 1)).toEqual(['alice'])
+	})
+
+	it('puts the name typed whole before a friend whose name only holds it', () => {
+		// Enter asks the first: `bob` must not ask the friend `bobcat`.
+		const online = { bob: person(), bobcat: person(), Bobby: person() }
+		expect(matchesToAsk('BOB', online, ['bobcat'], null, 'me')).toEqual([
+			'bob',
+			'bobcat',
+			'Bobby',
+		])
 	})
 })
 

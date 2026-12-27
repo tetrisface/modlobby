@@ -21,12 +21,15 @@ export type Notice = {
  * A button on a notice. One that has it stays until it is pressed or put
  * away: a way out that leaves on a timer is gone before some can reach it.
  * Pressed, the notice goes, and `run` is what it was for. `later` is what
- * "Not now" does besides putting it away.
+ * "Not now" does besides putting it away. `still` says whether the button
+ * holds: an invitation taken back takes its notice with it, since a button
+ * for something gone does nothing or does harm.
  */
 export type NoticeAction = {
 	label: string
 	run: () => void
 	later?: () => void
+	still?: () => boolean
 }
 
 /**
@@ -349,7 +352,9 @@ function sweep(): void {
 	if (heldSince !== null) return
 	const now = Date.now()
 	setChat('notices', (notices) =>
-		notices.filter((notice) => notice.expiresAt > now),
+		notices.filter(
+			(notice) => notice.expiresAt > now && notice.action?.still?.() !== false,
+		),
 	)
 	if (chat.notices.length === 0) {
 		clearInterval(sweeping)

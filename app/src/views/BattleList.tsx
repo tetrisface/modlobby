@@ -832,7 +832,12 @@ export function BattleList() {
 												<span class='col-flags'>
 													<Show when={ours(r())}>
 														{(names) => (
-															<span class='party-here' title={names()}>
+															<span
+																class='party-here'
+																role='img'
+																aria-label={names()}
+																title={names()}
+															>
 																<Glyph id='mark-party' />
 															</span>
 														)}

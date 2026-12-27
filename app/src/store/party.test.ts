@@ -8,7 +8,9 @@ const invoke = vi.hoisted(() => vi.fn(async () => {}))
 vi.mock('../ipc/invoke', () => ({ invoke }))
 
 import { chat } from './chat'
+import { emptyLobby, setLobby } from './lobby'
 import { announce, partyAct, visit } from './party'
+import { seedSession } from './testing'
 
 afterEach(() => {
 	raise.mockClear()
@@ -24,14 +26,26 @@ describe('party news', () => {
 			mine: null,
 			invites: [{ id: 'P2', members: ['dave', 'erin'], invited: ['me'] }],
 		}
-		announce('bar', none, asking, 'me')
+		setLobby(emptyLobby())
+		seedSession({ parties: asking }, 'bar')
+		announce('bar', none, asking, 'me', [])
 
 		expect(raise).toHaveBeenCalledTimes(1)
 		const [kind, text, corner] = raise.mock.calls[0] as unknown as [
 			string,
 			string,
-			{ server: string; action: { label: string; run: () => void } },
+			{
+				server: string
+				action: { label: string; run: () => void; still: () => boolean }
+			},
 		]
+		// The notice lasts as long as the invitation: taken back, answered
+		// elsewhere, or gone with the session, its button would do harm.
+		expect(corner.action.still()).toBe(true)
+		seedSession({ parties: none }, 'bar')
+		expect(corner.action.still()).toBe(false)
+		setLobby(emptyLobby())
+		expect(corner.action.still()).toBe(false)
 		expect([kind, text, corner.server]).toEqual([
 			'party',
 			'dave and erin invited you to a party',
@@ -57,10 +71,27 @@ describe('party news', () => {
 			mine: { id: 'P1', members: ['me', 'alice'], invited: [] },
 			invites: [],
 		}
-		announce('bar', alone, joined, 'me')
+		announce('bar', alone, joined, 'me', [])
 		expect(raise).toHaveBeenCalledWith('party', 'alice joined your party', {
 			server: 'bar',
 		})
+	})
+})
+
+describe('an invitation from someone ignored', () => {
+	const from = (members: string[]): PartiesView => ({
+		mine: null,
+		invites: [{ id: 'P2', members, invited: ['me'] }],
+	})
+
+	it('rings nobody: asking and taking back in a loop would be a way to pester', () => {
+		announce('bar', none, from(['troll']), 'me', ['troll'])
+		expect(raise).not.toHaveBeenCalled()
+	})
+
+	it('still rings when anyone in the party is not ignored', () => {
+		announce('bar', none, from(['troll', 'erin']), 'me', ['troll'])
+		expect(raise).toHaveBeenCalledTimes(1)
 	})
 })
 

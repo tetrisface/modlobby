@@ -212,6 +212,21 @@ describe('the corner notices', () => {
 		vi.useRealTimers()
 	})
 
+	it('takes back one whose button no longer holds', () => {
+		let asked = true
+		pushNotice('info', 'alice invited you to a party', null, {
+			label: 'Accept',
+			run: () => {},
+			still: () => asked,
+		})
+		vi.advanceTimersByTime(60_000)
+		expect(chat.notices.length, 'it waits on an answer').toBe(1)
+
+		asked = false
+		vi.advanceTimersByTime(300)
+		expect(chat.notices.length).toBe(0)
+	})
+
 	it('leaves on its own, so the corner is not a log', () => {
 		pushNotice('info', 'something happened')
 		expect(chat.notices.length).toBe(1)

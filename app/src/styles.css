@@ -9492,7 +9492,7 @@ button.link:hover {
 
 /* In the corner beside your name, and as quiet: a mark while there is no
    party, a count while there is one, a badge while one asks you in. */
-.party {
+.nav-party {
 	position: relative;
 }
 
@@ -9537,11 +9537,15 @@ button.link:hover {
 	margin-left: 0;
 }
 
+/* Never taller than the window under the nav: a large party with its
+   friends and matches scrolls, so Leave is always in reach. */
 .party-panel {
 	display: flex;
 	flex-direction: column;
 	gap: 0.875rem;
 	width: 21rem;
+	max-height: calc(100vh - 4.5rem);
+	overflow-y: auto;
 	padding: 0.625rem 0.75rem 0.75rem;
 	white-space: normal;
 }
@@ -9588,10 +9592,12 @@ button.link:hover {
 	font-size: 0.75rem;
 }
 
-/* A roster row's flag, rank and name, then where they are and the way there. */
+/* A roster row's flag, rank and name, then where they are and the way there.
+   The name keeps its width, up to a cap, and the place takes what is left:
+   a long lobby title gives way, never the name. */
 .party-row {
 	display: grid;
-	grid-template-columns: 1rem 1.125rem minmax(0, 1fr) auto auto;
+	grid-template-columns: 1rem 1.125rem auto minmax(0, 1fr) auto;
 	align-items: center;
 	gap: 0.4375rem;
 	min-height: 1.625rem;
@@ -9599,8 +9605,7 @@ button.link:hover {
 }
 
 .party-row .pname {
-	justify-self: start;
-	max-width: 100%;
+	max-width: 11rem;
 	padding: 0;
 	border: 0;
 	background: none;
@@ -9612,13 +9617,15 @@ button.link:hover {
 	color: var(--accent);
 }
 
-/* Where they are, with the roster's crossed swords before it while they
-   are in a game. */
+/* Where they are, at the row's far end, with the roster's crossed swords
+   before it while they are in a game. */
 .party-where {
 	display: flex;
 	align-items: center;
+	justify-self: end;
 	gap: 0.25rem;
-	max-width: 11.5rem;
+	min-width: 0;
+	max-width: 100%;
 	font-size: 0.78125rem;
 	color: var(--muted);
 }

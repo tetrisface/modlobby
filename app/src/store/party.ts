@@ -5,6 +5,7 @@ import { api, describeError } from '../ipc/client'
 import { listed, news } from '../lib/party'
 import { pushNotice } from './chat'
 import { joinRoom } from './gates'
+import { lobby } from './lobby'
 
 type Action = Parameters<typeof api.partyAction>[1]
 
@@ -48,23 +49,31 @@ export async function visit(server: string, room: BattleView): Promise<void> {
 /**
  * Says what a change to the parties holds that is news, as loudly as the
  * settings ask: an invitation, with the button that accepts it, and whoever
- * joined ours. An invitation left alone stays where the nav shows it.
+ * joined ours. An invitation left alone stays where the nav shows it, and
+ * so does one from people who are all `ignored`: they do not get to ring.
  */
 export function announce(
 	server: string,
 	before: PartiesView | null,
 	after: PartiesView | null,
 	me: string | null,
+	ignored: readonly string[],
 ): void {
 	const { invited, joined } = news(before, after, me)
-	for (const party of invited)
+	for (const party of invited) {
+		if (party.members.every((name) => ignored.includes(name))) continue
 		void raise('party', `${listed(party.members)} invited you to a party`, {
 			server,
 			action: {
 				label: 'Accept',
 				run: () => void partyAct(server, 'accept', party.id),
+				still: () =>
+					lobby.servers[server]?.parties?.invites.some(
+						(asking) => asking.id === party.id,
+					) ?? false,
 			},
 		})
+	}
 	for (const name of joined)
 		void raise('party', `${name} joined your party`, { server })
 }

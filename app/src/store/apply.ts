@@ -494,7 +494,13 @@ function applySessionDelta(delta: SessionDelta, server: string): void {
 			announceRequests(server, delta.data.requests)
 			return
 		case 'parties':
-			announceParty(server, session.parties, delta.data, session.me)
+			announceParty(
+				server,
+				session.parties,
+				delta.data,
+				session.me,
+				session.friends.ignored,
+			)
 			setLobby('servers', server, 'parties', reconcile(delta.data))
 			return
 		default:

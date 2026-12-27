@@ -1639,3 +1639,35 @@ describe('readying up', () => {
 		)
 	})
 })
+
+describe('our party in the roster', () => {
+	test('marks who is in it with us, seated or watching, and nobody else', async () => {
+		seedSession({
+			me: 'me',
+			myBattle: myBattle(),
+			parties: {
+				mine: { id: 'P1', members: ['me', 'alice', 'dave'], invited: [] },
+				invites: [],
+			},
+		})
+		const { container } = await open(
+			fakeRoom({
+				caps: SERVED,
+				battle: () => battle({ members: ['me', 'alice', 'bob', 'dave'] }),
+				users: () => ({
+					me: user('me'),
+					alice: user('alice', { battleStatus: status({ team: 1 }) }),
+					bob: user('bob', { battleStatus: status({ team: 2 }) }),
+					dave: user('dave', { battleStatus: status({ player: false }) }),
+				}),
+			}),
+		)
+		const marked = [
+			...container.querySelectorAll('use[href="#mark-party"]'),
+		].map(
+			(use) =>
+				use.closest('.player, .watcher')?.querySelector('.pname')?.textContent,
+		)
+		expect(marked).toEqual(['alice', 'dave'])
+	})
+})
