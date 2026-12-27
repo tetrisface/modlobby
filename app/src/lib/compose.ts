@@ -11,6 +11,7 @@
  */
 
 import type { ModOption } from '../ipc/bindings/ModOption'
+import { EMOJI } from './emoji/emoji'
 import { TWEAK_SLOTS } from './setup'
 
 /** How many sent lines are worth keeping. Beyond this nobody is scrolling. */
@@ -170,6 +171,8 @@ function place(text: string, caret: number) {
  * after `!bSet` it is a modoption; anywhere else it is a name. A command
  * anywhere but the start of a line is just text, so it gets nothing.
  *
+ * A word that opens with a colon is a shortcode, wherever it stands.
+ *
  * A modoption is finished as `!key` where the room takes that shortcut, and
  * as `!bSet key` where it does not or the value is one of `LONG_VALUES`.
  *
@@ -184,8 +187,11 @@ export function suggestions(
 	caret: number,
 	vocabulary: Vocabulary,
 ): Completion[] {
-	const { before, bang, setting, needle } = place(text, caret)
+	const { word, before, bang, setting, needle } = place(text, caret)
 	if (!needle) return []
+	// From the second letter, so `:p` and `:D` stay smileys.
+	if (word.startsWith(':'))
+		return needle.length > 2 ? ranked(needle, EMOJI_NAMES) : []
 	return ranked(needle, candidates(before, bang, setting, vocabulary))
 }
 
@@ -233,6 +239,13 @@ const offer = (
 		.map((key) => ({ lead: lead(key), key, tail }))
 
 const bare = () => ''
+
+/** In the table's order, where `:joy:` leads `:joy_cat:`; sorted, `_` is first. */
+const EMOJI_NAMES: Completion[] = Object.keys(EMOJI).map((name) => ({
+	lead: '',
+	key: `:${name}:`,
+	tail: ' ',
+}))
 
 /** What the word could be, given the words before it on its line. */
 function candidates(

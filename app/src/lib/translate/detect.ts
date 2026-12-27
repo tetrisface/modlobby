@@ -10,6 +10,8 @@
  * `!cv start` are offered nothing.
  */
 
+import { SHORTCODES } from '../emoji/emoji'
+
 /** The detector this takes, so a test can hand it the same one. */
 export type Detector = {
 	detect(text: string): {
@@ -59,7 +61,7 @@ export function detectLanguage(
 	detector: Detector,
 	usual: string | null = null,
 ): Detected | null {
-	const said = text.trim()
+	const said = text.replace(SHORTCODES, ' ').trim()
 	// A host command reads as a word or two of something.
 	if (said.startsWith('!') || said.startsWith('$')) return null
 	if (KANA.test(said)) return { code: 'ja', sure: true }

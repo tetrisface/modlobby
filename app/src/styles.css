@@ -1934,6 +1934,17 @@ body.resizing-y {
 	overflow-wrap: anywhere;
 }
 
+/* As tall as the line it is in, so a line with one is no taller. */
+.emoji {
+	font-style: normal;
+	line-height: 1;
+}
+
+img.emoji {
+	height: 1.2em;
+	vertical-align: -0.22em;
+}
+
 .line.announcement .text {
 	color: var(--warn);
 }

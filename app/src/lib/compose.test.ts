@@ -270,3 +270,37 @@ describe('putting the completion into the line', () => {
 		).toEqual({ text: 'Skywalker:  and rest', caret: 11 })
 	})
 })
+
+describe('finishing a shortcode', () => {
+	const vocabulary: Vocabulary = {
+		names: ['pensioner', 'Wavey'],
+		commands: ['promote'],
+		settings: [],
+		shortcut: true,
+	}
+	const keys = (text: string) =>
+		suggestions(text, text.length, vocabulary).map(({ key }) => key)
+
+	test('two letters after a colon offer emoji, and nobody by name', () => {
+		expect(keys(':pen')[0]).toBe(':pensive:')
+		expect(keys('gg :wa')[0]).toBe(':wave:')
+		expect(keys(':pen').filter((key) => !key.startsWith(':'))).toEqual([])
+	})
+
+	test('a smiley is not the start of one', () => {
+		for (const smiley of [':', ':p', ':D', ':x'])
+			expect(keys(smiley), smiley).toEqual([])
+	})
+
+	test('the shorter of two names comes first', () => {
+		expect(keys(':joy').slice(0, 2)).toEqual([':joy:', ':joy_cat:'])
+	})
+
+	test('the ghost closes it, and Tab puts it in whole', () => {
+		const first = suggestions('gg :pen', 7, vocabulary)[0]!
+		expect(preview('gg :pen', 7, first)?.tail).toEqual([
+			{ text: 'sive:', ghost: true },
+		])
+		expect(complete('gg :pen', 7, first).text).toBe('gg :pensive: ')
+	})
+})

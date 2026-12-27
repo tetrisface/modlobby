@@ -1,6 +1,7 @@
 import { Show, createMemo } from 'solid-js'
 import type { ChatLine } from '../ipc/bindings/ChatLine'
 import { type Entry, keep, segment } from '../lib/hostTable'
+import { Emojis } from './Emojis'
 import { Linkify } from './Linkify'
 import { Translation } from './Translation'
 
@@ -26,7 +27,10 @@ export function ChatText(props: {
 			fallback={
 				<>
 					<span class='text'>
-						<Linkify text={props.line.text} />
+						<Linkify
+							text={props.line.text}
+							plain={(text) => <Emojis text={text} />}
+						/>
 					</span>
 					<Translation line={props.line} mine={props.mine} />
 				</>

@@ -1,4 +1,4 @@
-import { For } from 'solid-js'
+import { For, type JSX } from 'solid-js'
 import { api, describeError } from '../ipc/client'
 import { pushNotice } from '../store/chat'
 
@@ -55,7 +55,11 @@ export async function openExternal(href: string): Promise<void> {
 	}
 }
 
-export function Linkify(props: { text: string }) {
+export function Linkify(props: {
+	text: string
+	/** Draws what is not a link; as it stands without one. */
+	plain?: (text: string) => JSX.Element
+}) {
 	return (
 		<For each={split(props.text)}>
 			{(piece) =>
@@ -72,7 +76,7 @@ export function Linkify(props: { text: string }) {
 						{piece.text}
 					</a>
 				) : (
-					piece.text
+					(props.plain?.(piece.text) ?? piece.text)
 				)
 			}
 		</For>

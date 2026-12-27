@@ -47,3 +47,10 @@ test("a line too short to tell alone is read in its speaker's language, when tha
 	// A line plainly in another language stays in it.
 	expect(detect('Ich brauche Hilfe auf der linken Seite', 'en')).toBe('de')
 })
+
+test('a shortcode is a picture, not a word of any language', () => {
+	for (const usual of ['fr', 'de', 'ru', 'zh-Hans'])
+		for (const line of [':pensive:', ':facepalm: :salute:', ':joy_cat:'])
+			expect(detect(line, usual), `${line} from ${usual}`).toBeNull()
+	expect(detect(':facepalm: кто хочет играть :pray:')).toBe('ru')
+})
