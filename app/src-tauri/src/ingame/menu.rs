@@ -115,7 +115,12 @@ const UNREAD_PATIENCE_SECS: u64 = 1;
 /// LoadUnsyncedReadFunctions`), but it can read a key's state, which works
 /// wherever the engine does and from the load screen on (`CLoadScreen::Draw`
 /// updates it). So it can tell a press, and not what the press would do.
-fn main_lua(socket: Option<(u16, &str)>, file_token: &str, escape_wanted: bool) -> String {
+fn main_lua(
+	socket: Option<(u16, &str)>,
+	file_token: &str,
+	escape_wanted: bool,
+	edge_line: bool,
+) -> String {
 	let (port, token) = socket.unwrap_or((0, ""));
 	format!(
 		r#"-- modlobby: BAR's in-game Lobby button.
@@ -143,6 +148,7 @@ local FILE = "{file}"
 local FILE_TOKEN = "{file_token}"
 local PATIENCE = {patience}
 local ESCAPE_WANTED = {escape_wanted}
+local EDGE_LINE = {edge_line}
 
 local KEY_ESCAPE = 27
 -- In seconds. Two presses this close mean the lobby where one might not.
@@ -270,6 +276,30 @@ local function button_down()
 	return left or middle or right
 end
 
+-- The window covers its display and was already asked to leave a column free.
+local column_asked = false
+
+-- modlobby's edge line: on some displays every switch away from a window that
+-- covers the display exactly goes black, so modlobby launches the game one pixel
+-- column short of it. A window that comes to cover it during the game is put
+-- back to that. Asked once each time it does, so a window that does not take it
+-- is not asked every frame. Exclusive full screen is the player's own choice.
+local function keep_a_column_free()
+	local width, height = Spring.GetWindowGeometry()
+	local screen_width, screen_height, left, top = Spring.GetScreenGeometry()
+	local covers = width == screen_width
+		and height == screen_height
+		and Spring.GetConfigInt("WindowBorderless", 0) ~= 0
+	if covers and not column_asked then
+		Spring.SetConfigInt("Fullscreen", 0)
+		Spring.SetConfigInt("WindowPosX", left)
+		Spring.SetConfigInt("WindowPosY", top)
+		Spring.SetConfigInt("XResolutionWindowed", width - 1)
+		Spring.SetConfigInt("YResolutionWindowed", height)
+	end
+	column_asked = covers
+end
+
 -- The top bar asks on the press. Waiting for the release keeps the game's
 -- window in front until the game has seen it, or the next clicks on that
 -- button are lost.
@@ -277,6 +307,8 @@ function Update()
 	if ESCAPE_WANTED and escape_pressed() and means_lobby() then
 		ask("raise")
 	end
+	-- Until the game has loaded, the window is as modlobby launched it.
+	if EDGE_LINE and game_active then keep_a_column_free() end
 	if not asked or button_down() then return end
 	asked = false
 	if ask("raise") then return end
@@ -328,18 +360,20 @@ pub fn main_file(archive: &Path) -> PathBuf {
 /// that must not carry them: the one a game in the mods sandbox reads, where
 /// any mod can read the file and no connection could be made anyway.
 /// `escape_wanted` is whether Escape should raise the lobby: the menu is there
-/// for BAR's Lobby button either way.
+/// for BAR's Lobby button either way. `edge_line` is whether a window that
+/// comes to cover its display is put back one column short of it.
 pub fn files(
 	socket: Option<(u16, &str)>,
 	file_token: &str,
 	escape_wanted: bool,
+	edge_line: bool,
 ) -> Vec<(PathBuf, String)> {
 	let root = dir(Path::new(""));
 	vec![
 		(root.join("modinfo.lua"), modinfo()),
 		(
 			main_file(&root),
-			main_lua(socket, file_token, escape_wanted),
+			main_lua(socket, file_token, escape_wanted, edge_line),
 		),
 	]
 }
@@ -461,7 +495,7 @@ mod tests {
 	#[test]
 	fn a_copy_without_a_socket_carries_no_port_or_token() {
 		let archive = dir(Path::new(""));
-		let files = files(None, "filesecret", true);
+		let files = files(None, "filesecret", true, false);
 		let lua = the_file(&files, &archive.join("LuaMenu").join("main.lua"));
 		assert!(lua.contains("local PORT = 0"));
 		assert!(lua.contains(r#"local TOKEN = """#));
@@ -472,7 +506,7 @@ mod tests {
 	#[test]
 	fn it_is_written_where_the_scanner_looks() {
 		let archive = dir(Path::new(""));
-		let files = files(Some((1234, "secret")), "filesecret", true);
+		let files = files(Some((1234, "secret")), "filesecret", true, false);
 
 		// `games/` is one of the four roots `GetDataDirRoots` returns.
 		assert_eq!(archive.parent().unwrap().file_name().unwrap(), "games");
@@ -501,7 +535,7 @@ mod tests {
 	/// `CLoadScreen`'s destructor hands the game the keyboard and calls this.
 	#[test]
 	fn the_game_taking_the_keyboard_is_told_to_the_lobby() {
-		let lua = main_lua(Some((1234, "secret")), "filesecret", true);
+		let lua = main_lua(Some((1234, "secret")), "filesecret", true, false);
 		let ask = lua.find("local function ask(verb)").unwrap();
 		let told = lua
 			.find("function ActivateGame()\n\tgame_active = true\n\task(\"loaded\")")
@@ -512,15 +546,30 @@ mod tests {
 	/// What a lobby taking a game over reads, since the game asks under it.
 	#[test]
 	fn the_menu_on_disk_says_which_token_its_game_asks_under() {
-		let lua = main_lua(None, "filesecret", true);
+		let lua = main_lua(None, "filesecret", true, false);
 		assert_eq!(file_token_in(&lua), Some("filesecret"));
 		assert_eq!(file_token_in("-- nothing of ours"), None);
 	}
 
 	#[test]
 	fn the_menu_leaves_the_key_alone_where_escape_is_switched_off() {
-		assert!(main_lua(None, "x", true).contains("local ESCAPE_WANTED = true"));
-		assert!(main_lua(None, "x", false).contains("local ESCAPE_WANTED = false"));
+		assert!(main_lua(None, "x", true, false).contains("local ESCAPE_WANTED = true"));
+		assert!(main_lua(None, "x", false, false).contains("local ESCAPE_WANTED = false"));
+	}
+
+	/// Whether the engine takes the new size needs an engine to run. These are
+	/// the rules: only with the setting on, only once the game has loaded, once
+	/// for each time the window comes to cover its display, and never an
+	/// exclusive full screen, which is not `WindowBorderless`.
+	#[test]
+	fn a_window_that_comes_to_cover_its_display_is_put_a_column_short() {
+		assert!(main_lua(None, "x", true, false).contains("local EDGE_LINE = false"));
+		let lua = main_lua(None, "x", true, true);
+		assert!(lua.contains("local EDGE_LINE = true"));
+		assert!(lua.contains("if EDGE_LINE and game_active then keep_a_column_free() end"));
+		assert!(lua.contains(r#"Spring.GetConfigInt("WindowBorderless", 0) ~= 0"#));
+		assert!(lua.contains("if covers and not column_asked then"));
+		assert!(lua.contains(r#"Spring.SetConfigInt("XResolutionWindowed", width - 1)"#));
 	}
 
 	/// How a press plays out takes an engine to run. These are the rules it
@@ -528,7 +577,7 @@ mod tests {
 	/// and two quick ones where there is no widget to make that call.
 	#[test]
 	fn a_press_means_the_lobby_by_what_can_judge_it() {
-		let lua = main_lua(None, "x", true);
+		let lua = main_lua(None, "x", true, false);
 		assert!(lua.contains("Spring.GetKeyState(KEY_ESCAPE)"));
 		assert!(lua.contains("Spring.GetModKeyState()"));
 		let loading = lua.find("if not game_active then return true end").unwrap();
@@ -556,7 +605,7 @@ mod tests {
 	/// three clicks.
 	#[test]
 	fn the_lobby_comes_up_once_the_game_has_seen_the_release() {
-		let lua = main_lua(Some((1234, "secret")), "filesecret", true);
+		let lua = main_lua(Some((1234, "secret")), "filesecret", true, false);
 		let message = lua.find("function RecvLuaMsg").unwrap();
 		let update = lua.find("function Update").unwrap();
 		assert!(message < update);
@@ -577,7 +626,7 @@ mod tests {
 	/// behind the overlay.
 	#[test]
 	fn a_line_of_ours_from_moments_ago_is_not_a_lobby_gone() {
-		let lua = main_lua(Some((1234, "secret")), "filesecret", true);
+		let lua = main_lua(Some((1234, "secret")), "filesecret", true, false);
 		assert!(lua.contains(&format!("local PATIENCE = {UNREAD_PATIENCE_SECS}")));
 		assert!(lua.contains("wrote_at = Spring.GetTimer()"));
 		assert!(lua.contains("Spring.DiffTimers(Spring.GetTimer(), wrote_at) < PATIENCE"));
@@ -593,7 +642,7 @@ mod tests {
 	/// answer, and never falls through to the file.
 	#[test]
 	fn without_an_answer_over_the_port_the_lobby_button_writes_the_file() {
-		let lua = main_lua(Some((1234, "secret")), "filesecret", true);
+		let lua = main_lua(Some((1234, "secret")), "filesecret", true, false);
 		assert!(lua.contains(&format!(
 			r#"local FILE = "{}""#,
 			crate::ingame::widget::FILE

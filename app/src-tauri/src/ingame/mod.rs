@@ -130,6 +130,7 @@ impl InGame {
 		data_dir: &Path,
 		widget_wanted: bool,
 		menu_wanted: bool,
+		edge_line: bool,
 	) -> LaunchFiles {
 		let socket = Some((self.port, self.token.as_str()));
 		let relative = Path::new("");
@@ -154,12 +155,18 @@ impl InGame {
 		}
 		if menu_wanted {
 			self.menu = Some(menu::dir(data_dir));
-			files
-				.open
-				.extend(menu::files(socket, &self.file_token, widget_wanted));
-			files
-				.confined
-				.extend(menu::files(None, &self.file_token, widget_wanted));
+			files.open.extend(menu::files(
+				socket,
+				&self.file_token,
+				widget_wanted,
+				edge_line,
+			));
+			files.confined.extend(menu::files(
+				None,
+				&self.file_token,
+				widget_wanted,
+				edge_line,
+			));
 		}
 		files
 	}
@@ -454,10 +461,10 @@ mod tests {
 				.any(|(_, text)| text.contains(&format!("local ESCAPE_WANTED = {wanted}")))
 		};
 
-		let off = ingame.launch_files(home.path(), false, true);
+		let off = ingame.launch_files(home.path(), false, true, false);
 		assert!(says(&off.open, "false") && says(&off.confined, "false"));
 
-		let on = ingame.launch_files(home.path(), true, true);
+		let on = ingame.launch_files(home.path(), true, true, false);
 		assert!(says(&on.open, "true") && says(&on.confined, "true"));
 	}
 
@@ -468,7 +475,7 @@ mod tests {
 		let home = tempfile::tempdir().unwrap();
 		let path = file_in(home.path());
 		let menu_file = home.path().join("main.lua");
-		let (_, lua) = menu::files(None, "lastrun", true).pop().unwrap();
+		let (_, lua) = menu::files(None, "lastrun", true, false).pop().unwrap();
 		std::fs::write(&menu_file, lua).unwrap();
 		let spy = spy(true);
 		let watcher = watch_file(path.clone(), "8f3c1d9e".into(), menu_file, spy.clone());
@@ -617,7 +624,7 @@ mod tests {
 
 	/// What a launch of this run leaves on disk: the widget and the archive.
 	pub(super) fn launch_from(ingame: &mut InGame, home: &Path) -> (PathBuf, PathBuf) {
-		let files = ingame.launch_files(home, true, true);
+		let files = ingame.launch_files(home, true, true, false);
 		lobby_runtime::launch::write_files(home, &files.open).unwrap();
 		(widget::path(home), menu::dir(home))
 	}
@@ -627,7 +634,7 @@ mod tests {
 		let home = tempfile::tempdir().unwrap();
 		let mut ingame = a_run(4242, "abc", "filesecret");
 
-		let files = ingame.launch_files(home.path(), true, true);
+		let files = ingame.launch_files(home.path(), true, true, false);
 
 		assert!(
 			!files.open.is_empty(),
@@ -671,7 +678,7 @@ mod tests {
 	fn files_taken_out_for_an_update_are_still_taken_back_after_it_fails() {
 		let home = tempfile::tempdir().unwrap();
 		let mut ingame = a_run(4242, "abc", "filesecret");
-		let files = ingame.launch_files(home.path(), true, true);
+		let files = ingame.launch_files(home.path(), true, true, false);
 		lobby_runtime::launch::write_files(home.path(), &files.open).unwrap();
 
 		ingame.take_out_with(|| false);
@@ -691,7 +698,7 @@ mod tests {
 		let (path, menu) = launch_from(&mut ours, home.path());
 
 		// Beside us and never launching, its exit touches nothing.
-		theirs.launch_files(home.path(), true, true);
+		theirs.launch_files(home.path(), true, true, false);
 		theirs.uninstall_with(|| false);
 		assert!(path.is_file());
 		assert!(menu.join("modinfo.lua").is_file());
@@ -715,7 +722,7 @@ mod tests {
 		let home = tempfile::tempdir().unwrap();
 		let mut ingame = a_run(4242, "sockettoken", "filesecret");
 
-		let files = ingame.launch_files(home.path(), true, true);
+		let files = ingame.launch_files(home.path(), true, true, false);
 
 		for (path, text) in files.confined.iter().chain(&files.mods) {
 			assert!(!text.contains("sockettoken"), "{path:?}");
@@ -750,17 +757,17 @@ mod tests {
 		};
 
 		assert_eq!(
-			ingame.launch_files(home.path(), false, false),
+			ingame.launch_files(home.path(), false, false, false),
 			LaunchFiles::default()
 		);
 
-		let widget_only = ingame.launch_files(home.path(), true, false);
+		let widget_only = ingame.launch_files(home.path(), true, false, false);
 		assert!(names(&widget_only.open).contains(&"modlobby_escape.lua".to_owned()));
 		assert!(!names(&widget_only.open).contains(&"main.lua".to_owned()));
 		assert!(widget_only.confined.is_empty());
 
 		// The menu falls back on the same file, so its directory goes in too.
-		let menu_only = ingame.launch_files(home.path(), false, true);
+		let menu_only = ingame.launch_files(home.path(), false, true, false);
 		assert!(!names(&menu_only.open).contains(&"modlobby_escape.lua".to_owned()));
 		assert!(names(&menu_only.open).contains(&"main.lua".to_owned()));
 		assert!(names(&menu_only.open).contains(&"modlobby-ingame.txt".to_owned()));

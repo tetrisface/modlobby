@@ -242,14 +242,6 @@ fn placement(window: HWND) -> Option<windows_sys::Win32::UI::WindowsAndMessaging
 	(unsafe { GetWindowPlacement(window, &mut placement) } != 0).then_some(placement)
 }
 
-/// Whether `window`, another process's, has a thin frame (`WS_BORDER`).
-pub fn has_thin_frame(window: HWND) -> bool {
-	use windows_sys::Win32::UI::WindowsAndMessaging::{GWL_STYLE, GetWindowLongPtrW, WS_BORDER};
-
-	// SAFETY: any handle is accepted; a dead one answers zero.
-	unsafe { GetWindowLongPtrW(window, GWL_STYLE) as u32 & WS_BORDER != 0 }
-}
-
 /// Gives `window`, another process's, a thin frame and sets its rectangle,
 /// frame included, to `area`. Who has the keyboard does not change. Whether
 /// it took.

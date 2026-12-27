@@ -252,17 +252,14 @@ pub fn edge_line(copy: &str, displays: &[Display]) -> String {
 	}
 	// The saved place goes stale (another main display, a window put back a
 	// pixel off), so a window of a display's size, or a column narrower, is
-	// that display's, the one under the saved place first.
-	let holds = |display: &&Display| {
-		(display.x..display.x + display.width).contains(&x)
-			&& (display.y..display.y + display.height).contains(&y)
-	};
+	// that display's, the one whose corner is nearest the saved place first.
+	let off = |display: &&Display| display.x.abs_diff(x).max(display.y.abs_diff(y));
 	let sized = displays
 		.iter()
 		.filter(|display| {
 			(width == display.width || width + 1 == display.width) && height == display.height
 		})
-		.min_by_key(|display| !holds(display));
+		.min_by_key(off);
 	// A size of 0 is the display's own (`GetCfgWinRes`).
 	let covers = |display: &&Display| {
 		width <= 0 || height <= 0 || (width >= display.width && height >= display.height)
@@ -270,7 +267,7 @@ pub fn edge_line(copy: &str, displays: &[Display]) -> String {
 	let Some(display) = sized.or_else(|| {
 		displays
 			.iter()
-			.find(|display| display.x == x && display.y == y && covers(display))
+			.find(|display| off(display) <= 1 && covers(display))
 	}) else {
 		return copy.to_owned();
 	};
@@ -664,6 +661,44 @@ mod tests {
 			let fitted = edge_line(&saved(x), &[PRIMARY, FOUR_K_RIGHT]);
 			assert!(fitted.contains("WindowPosX = 2560\n"), "{fitted}");
 			assert!(fitted.contains("XResolutionWindowed = 3839"), "{fitted}");
+		}
+	}
+
+	/// Moved to another display with Win+Shift+Arrow, a stretched window is
+	/// saved a pixel up and left of that display's corner. It covers the display
+	/// all the same, and belongs to the one whose corner is nearest: a pixel off
+	/// can be on the display beside it, or on none.
+	#[test]
+	fn the_edge_line_takes_a_place_a_pixel_off_a_corner_for_that_corner() {
+		let left = Display {
+			x: -2560,
+			..PRIMARY
+		};
+		let full_screen = |x: i32| {
+			config_text_over(
+				&format!("Fullscreen = 1\nWindowPosX = {x}\nWindowPosY = -1\n"),
+				&[],
+			)
+		};
+		let sized = |x: i32| {
+			set_keys(
+				&full_screen(x),
+				&[
+					("XResolutionWindowed", "2560"),
+					("YResolutionWindowed", "1440"),
+				],
+			)
+		};
+		for (saved, corner) in [(-2561, -2560), (-1, 0)] {
+			for copy in [full_screen(saved), sized(saved)] {
+				let fitted = edge_line(&copy, &[left, PRIMARY]);
+				assert!(
+					fitted.contains(&format!("WindowPosX = {corner}\n")),
+					"{fitted}"
+				);
+				assert!(fitted.contains("WindowPosY = 0\n"), "{fitted}");
+				assert!(fitted.contains("XResolutionWindowed = 2559"), "{fitted}");
+			}
 		}
 	}
 

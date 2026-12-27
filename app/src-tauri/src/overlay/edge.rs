@@ -59,7 +59,7 @@ impl Edge {
 		) else {
 			return LOOK;
 		};
-		if !waiting(area, display, win::has_thin_frame(window)) {
+		if !waiting(area, display) {
 			return LOOK;
 		}
 		if win::frame_colour() != BLACK {
@@ -88,10 +88,11 @@ fn give_colour_back() {
 /// The shape a game launched for the edge line opens in: borderless, its
 /// display's height and one column narrower. Where on the display does not
 /// matter: a window that size belongs in the corner, and one opened with the
-/// edge line off may sit a pixel beside it. No other size is touched, so a
-/// window the player sized never is.
-fn waiting(window: Rect, display: Rect, thin_frame: bool) -> bool {
-	!thin_frame && window.width + 1 == display.width && window.height == display.height
+/// edge line off may sit a pixel beside it. Nor does a frame: one stretched
+/// before keeps its frame when the game goes back to this shape. No other size
+/// is touched, so a window the player sized never is.
+fn waiting(window: Rect, display: Rect) -> bool {
+	window.width + 1 == display.width && window.height == display.height
 }
 
 #[cfg(test)]
@@ -111,24 +112,20 @@ mod tests {
 			width: 3839,
 			..FOUR_K
 		};
-		assert!(waiting(launched, FOUR_K, false));
-		assert!(!waiting(launched, FOUR_K, true), "already stretched");
-		assert!(
-			!waiting(FOUR_K, FOUR_K, false),
-			"covering: not launched for it"
-		);
+		assert!(waiting(launched, FOUR_K));
+		assert!(!waiting(FOUR_K, FOUR_K), "stretched, or covering");
 		let sized = Rect {
 			width: 1920,
 			height: 1080,
 			..FOUR_K
 		};
-		assert!(!waiting(sized, FOUR_K, false), "a window they sized");
+		assert!(!waiting(sized, FOUR_K), "a window they sized");
 		let a_pixel_off = Rect {
 			left: 2561,
 			..launched
 		};
 		assert!(
-			waiting(a_pixel_off, FOUR_K, false),
+			waiting(a_pixel_off, FOUR_K),
 			"the edge line switched on during a game that opened off the corner"
 		);
 	}

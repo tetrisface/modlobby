@@ -20,6 +20,9 @@ pub struct Wanted {
 	pub widget: bool,
 	/// The menu archive, for BAR's in-game "Lobby" button.
 	pub menu: bool,
+	/// The edge line, which the menu keeps during a game. Windows only, as the
+	/// line is.
+	pub edge_line: bool,
 }
 
 impl Wanted {
@@ -37,6 +40,7 @@ impl Wanted {
 				.map(|dirs| dirs.write),
 			widget: overlay && settings.overlay.in_game_escape,
 			menu: overlay,
+			edge_line: cfg!(windows) && overlay && settings.overlay.edge_line,
 		}
 	}
 
@@ -128,7 +132,7 @@ fn rearm(ingame: &mut InGame, wanted: &Wanted, engine_running: impl Fn() -> bool
 	ingame.uninstall_with(engine_running);
 	wanted
 		.armed_dir()
-		.map(|dir| ingame.launch_files(dir, wanted.widget, wanted.menu))
+		.map(|dir| ingame.launch_files(dir, wanted.widget, wanted.menu, wanted.edge_line))
 		.unwrap_or_default()
 }
 
@@ -166,6 +170,7 @@ mod tests {
 			dir: Some(dir.to_owned()),
 			widget,
 			menu,
+			edge_line: false,
 		}
 	}
 
