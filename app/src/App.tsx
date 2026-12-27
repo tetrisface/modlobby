@@ -18,6 +18,7 @@ import { Emojis } from './components/Emojis'
 import { GameActions } from './components/GameActions'
 import { Glyph, IconSprite } from './components/icons'
 import { Thinking } from './components/Thinking'
+import { NavParty } from './components/NavParty'
 import { NavTabs } from './components/NavTabs'
 import { PlayerMenu } from './components/PlayerMenu'
 import { TranslationMenu } from './components/Translation'
@@ -656,6 +657,7 @@ function Layout(props: ParentProps) {
 					</Show>
 				</span>
 				<Show when={mainSession()?.me} fallback={<Reconnect />}>
+					<NavParty />
 					<AccountMenu name={mainSession()?.me ?? ''} />
 					{/* The server keeps this bit, so what it says is what everyone else
               sees — no local guess to drift out of step with it. */}

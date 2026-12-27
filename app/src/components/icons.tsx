@@ -525,6 +525,26 @@ export function IconSprite() {
 						stroke-width='1.7'
 					/>
 				</symbol>
+				{/* Two rings linked: a party, the people the balance keeps on our
+				    team. */}
+				<symbol id='mark-party' viewBox='0 0 20 20'>
+					<circle
+						cx='7.2'
+						cy='10'
+						r='4.4'
+						fill='none'
+						stroke='currentColor'
+						stroke-width='1.7'
+					/>
+					<circle
+						cx='12.8'
+						cy='10'
+						r='4.4'
+						fill='none'
+						stroke='currentColor'
+						stroke-width='1.7'
+					/>
+				</symbol>
 				{/* A question block: a rounded square with a question mark in it.
 				    Drawn a touch smaller than the other marks, and the mark a touch
 				    smaller than its box, so it reads as light as they do. */}
@@ -725,9 +745,14 @@ function StatusMark(props: {
 
 /**
  * What Chobby stacks after the name (`GetUserStatusImages`): the room's boss
- * and anyone marked away. Both may show at once; neither is a column.
+ * and anyone marked away. Both may show at once; neither is a column. Ours
+ * comes after them: whoever is in our party.
  */
-export function Marks(props: { status: UserStatusView; boss: boolean }) {
+export function Marks(props: {
+	status: UserStatusView
+	boss: boolean
+	party?: boolean
+}) {
 	return (
 		<span class='marks'>
 			<Show when={props.boss}>
@@ -735,6 +760,9 @@ export function Marks(props: { status: UserStatusView; boss: boolean }) {
 			</Show>
 			<Show when={props.status.away}>
 				<Icon id='mark-away' class='mark away' label='Away' />
+			</Show>
+			<Show when={props.party}>
+				<Icon id='mark-party' class='mark party' label='In your party' />
 			</Show>
 		</span>
 	)

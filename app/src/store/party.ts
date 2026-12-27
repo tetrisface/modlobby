@@ -27,7 +27,8 @@ export async function partyAct(
 
 /**
  * Goes to the lobby somebody is in. One with a password is the host's
- * business: the list is where a password is asked for.
+ * business: the list is where a password is asked for. A join the server
+ * refuses is said, and leaves the page where it was.
  */
 export async function visit(server: string, room: BattleView): Promise<void> {
 	if (room.passworded) {
@@ -35,7 +36,12 @@ export async function visit(server: string, room: BattleView): Promise<void> {
 		location.hash = '#/battles'
 		return
 	}
-	await joinRoom(server, room.id, null)
+	try {
+		await joinRoom(server, room.id, null)
+	} catch (error) {
+		pushNotice('warning', `cannot join ${room.title}: ${describeError(error)}`)
+		return
+	}
 	location.hash = '#/room'
 }
 

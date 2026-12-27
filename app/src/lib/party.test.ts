@@ -4,7 +4,9 @@ import {
 	arrivals,
 	asked,
 	askedBy,
+	friendsToAsk,
 	listed,
+	matchesToAsk,
 	news,
 	partied,
 	placeOf,
@@ -117,6 +119,38 @@ describe('where one of ours is, in words', () => {
 	it('is nowhere for a lobby or a person the list does not have', () => {
 		expect(placeOf(at(9), battles, null)).toEqual({ kind: 'idle' })
 		expect(placeOf(undefined, battles, null)).toEqual({ kind: 'idle' })
+	})
+})
+
+describe('who an invitation could go to', () => {
+	const person = (bot = false) => ({ status: { bot } })
+	const users = {
+		me: person(),
+		alice: person(),
+		bob: person(),
+		carol: person(),
+		Zed: person(),
+		albert: person(),
+		'Host[1]': person(true),
+	}
+	// Ours holds alice and bob; carol is asked. `gone` is a friend offline.
+	const friends = ['Zed', 'alice', 'gone', 'me']
+
+	it('offers the friends who are online and not with us yet', () => {
+		expect(friendsToAsk(friends, users, parties, 'me')).toEqual(['Zed'])
+		expect(friendsToAsk(friends, users, null, 'me')).toEqual(['alice', 'Zed'])
+	})
+
+	it('finds anyone online by part of a name, friends first, never an autohost', () => {
+		const found = (typed: string) =>
+			matchesToAsk(typed, users, friends, null, 'me')
+		expect(found('AL')).toEqual(['alice', 'albert'])
+		expect(found('host')).toEqual([])
+		expect(found('a')).toEqual([])
+		expect(matchesToAsk('al', users, friends, parties, 'me')).toEqual([
+			'albert',
+		])
+		expect(matchesToAsk('al', users, friends, null, 'me', 1)).toEqual(['alice'])
 	})
 })
 

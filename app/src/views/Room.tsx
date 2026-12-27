@@ -61,6 +61,7 @@ import { downloadFraction } from '../lib/download'
 import { followLog } from '../lib/follow'
 import { isTable } from '../lib/hostTable'
 import { TILES, mapFacts, mapSiteName } from '../lib/maps'
+import { partied } from '../lib/party'
 import {
 	type Roster,
 	arrange,
@@ -150,6 +151,9 @@ export function Room() {
 
 	const friends = createMemo(() => new Set(roomSession()?.friends.friends))
 	const isFriend = (name: string) => friends().has(name)
+	/** Whether they are in our party with us: a server's room only has any. */
+	const isPartied = (name: string) =>
+		partied(roomSession()?.parties, name, room.me())
 
 	/** SPADS keys its player tags by lowercased name. */
 	const skills = createMemo(() => readSkills(room.my()?.scriptTags))
@@ -1219,6 +1223,7 @@ export function Room() {
 																me={user.name === room.me()}
 																friend={isFriend(user.name)}
 																boss={isBoss(room.my()?.boss, user.name)}
+																party={isPartied(user.name)}
 																download={
 																	user.name === room.me()
 																		? lobby.download
@@ -1350,6 +1355,7 @@ export function Room() {
 										lavaOf={lavaOf}
 										me={room.me()}
 										isFriend={isFriend}
+										isPartied={isPartied}
 										boss={room.my()?.boss ?? null}
 									/>
 								</div>

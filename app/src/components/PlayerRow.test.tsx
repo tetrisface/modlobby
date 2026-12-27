@@ -206,6 +206,26 @@ describe('a player row', () => {
 		])
 	})
 
+	test('someone in our party wears its mark last, after the two Chobby stacks', () => {
+		const row = (party: boolean) =>
+			render(() => (
+				<PlayerRow
+					user={user({ status: status({ away: true }) })}
+					skill={null}
+					me={false}
+					boss={true}
+					party={party}
+				/>
+			))
+		expect(icons(row(true).container).slice(3)).toEqual([
+			'#mark-boss',
+			'#mark-away',
+			'#mark-party',
+		])
+		cleanup()
+		expect(icons(row(false).container)).not.toContain('#mark-party')
+	})
+
 	test('a bonus a host forced on a player reads after the name', () => {
 		const bonused = render(() => (
 			<PlayerRow
@@ -408,6 +428,18 @@ describe('a spectator row', () => {
 			/>
 		))
 		expect(icons(container)).toEqual(['#chev1', '#mark-boss'])
+	})
+
+	test('someone of ours who is watching wears the party mark too', () => {
+		const { container } = render(() => (
+			<WatcherRow
+				skill={null}
+				user={user({ battleStatus: battle({ player: false }) })}
+				me={false}
+				party={true}
+			/>
+		))
+		expect(icons(container)).toEqual(['#chev1', '#mark-party'])
 	})
 
 	test('an autohost gets the bot mark instead of a rank', () => {

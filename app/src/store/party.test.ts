@@ -91,6 +91,17 @@ describe('going to a lobby one of ours is in', () => {
 		expect(location.hash).toBe('#/room')
 	})
 
+	it('says a refusal as a warning and stays where it was', async () => {
+		location.hash = '#/chat'
+		invoke.mockRejectedValue({ code: 'refused', message: 'Battle is locked' })
+		const before = chat.notices.length
+		await visit('bar', lobby(false))
+		expect(
+			chat.notices.slice(before).map((notice) => [notice.level, notice.text]),
+		).toEqual([['warning', 'cannot join 8v8 | all welcome: Battle is locked']])
+		expect(location.hash).toBe('#/chat')
+	})
+
 	it('sends a passworded one to the list, where its password is asked for', async () => {
 		location.hash = '#/chat'
 		await visit('bar', lobby(true))

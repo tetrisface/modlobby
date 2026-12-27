@@ -9487,3 +9487,223 @@ button.link:hover {
 .lava-apply {
 	align-self: flex-start;
 }
+
+/* ---- your party: who the balance keeps on your team, and where they are ---- */
+
+/* In the corner beside your name, and as quiet: a mark while there is no
+   party, a count while there is one, a badge while one asks you in. */
+.party {
+	position: relative;
+}
+
+.party-chip {
+	display: inline-flex;
+	align-items: center;
+	gap: 0.3125rem;
+	padding: 0.1875rem 0.4375rem;
+	font-family: var(--mono);
+	font-size: 0.78125rem;
+	font-weight: 400;
+	letter-spacing: 0;
+	color: var(--faint);
+	background: transparent;
+	border: 1px solid transparent;
+}
+
+.party-chip:hover,
+.party-chip[aria-expanded='true'] {
+	color: var(--text);
+	border-color: var(--line);
+}
+
+.party-chip .icon {
+	width: 1rem;
+	height: 1rem;
+}
+
+/* In one, the mark wears your own name's colour: these are the people with
+   you. The same mark, the same colour, sits after each of their names. */
+.party-chip.on .icon,
+.mark.party {
+	color: var(--me);
+}
+
+.party-count {
+	color: var(--text);
+	font-variant-numeric: tabular-nums;
+}
+
+.party-chip .badge {
+	margin-left: 0;
+}
+
+.party-panel {
+	display: flex;
+	flex-direction: column;
+	gap: 0.875rem;
+	width: 21rem;
+	padding: 0.625rem 0.75rem 0.75rem;
+	white-space: normal;
+}
+
+.party-on {
+	display: flex;
+	flex-direction: column;
+	gap: 0.3125rem;
+}
+
+/* Which server, where more than one has parties. */
+.party-server {
+	font-family: var(--display);
+	font-size: 0.75rem;
+	font-weight: 600;
+	color: var(--muted);
+}
+
+.party-note {
+	margin: 0;
+	font-size: 0.78125rem;
+	color: var(--muted);
+}
+
+/* A heading over its rows, as a team's is: the name, a count, and at the far
+   end the one thing to do about the lot. */
+.party-head {
+	display: flex;
+	align-items: baseline;
+	gap: 0.5rem;
+	margin-top: 0.3125rem;
+	padding-bottom: 0.3125rem;
+	border-bottom: 1px solid var(--line);
+}
+
+.party-size {
+	font-family: var(--mono);
+	font-size: 0.71875rem;
+	color: var(--faint);
+}
+
+.party-head button {
+	margin-left: auto;
+	font-size: 0.75rem;
+}
+
+/* A roster row's flag, rank and name, then where they are and the way there. */
+.party-row {
+	display: grid;
+	grid-template-columns: 1rem 1.125rem minmax(0, 1fr) auto auto;
+	align-items: center;
+	gap: 0.4375rem;
+	min-height: 1.625rem;
+	font-size: 0.9375rem;
+}
+
+.party-row .pname {
+	justify-self: start;
+	max-width: 100%;
+	padding: 0;
+	border: 0;
+	background: none;
+	font: inherit;
+	letter-spacing: 0;
+}
+
+.party-row .pname:hover {
+	color: var(--accent);
+}
+
+.party-row .playing {
+	width: 0.9375rem;
+	height: 0.9375rem;
+	color: var(--warn);
+}
+
+.party-where {
+	max-width: 10.5rem;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	font-size: 0.78125rem;
+	color: var(--muted);
+}
+
+/* Asked in and yet to answer: there, but not with us yet. */
+.party-row.asked .pname,
+.party-row.asked .icon {
+	opacity: 0.6;
+}
+
+.party-row.asked .party-where {
+	font-style: italic;
+	color: var(--faint);
+}
+
+.party-row button:not(.pname) {
+	font-size: 0.6875rem;
+}
+
+.party-row button:not(.pname):not(.link) {
+	padding: 0.125rem 0.5rem;
+}
+
+/* A party asking you in: the corner notice's shape, kept here until answered. */
+.party-asks {
+	display: flex;
+	align-items: center;
+	gap: 0.4375rem;
+	padding: 0.4375rem 0.5625rem;
+	background: var(--sunken);
+	border-left: 3px solid var(--me);
+	border-radius: 3px;
+}
+
+.party-asks-who {
+	flex: 1;
+	min-width: 0;
+	font-size: 0.84375rem;
+}
+
+.party-asks button {
+	flex: none;
+	padding: 0.1875rem 0.5625rem;
+	font-size: 0.6875rem;
+}
+
+.party-friends {
+	margin-top: 0.125rem;
+}
+
+.party-ask {
+	display: flex;
+	flex-direction: column;
+	margin-top: 0.125rem;
+}
+
+.party-find {
+	width: 100%;
+}
+
+/* Who the typed part of a name finds: a menu's rows, under the field. */
+.party-found {
+	display: flex;
+	flex-direction: column;
+	margin-top: 0.1875rem;
+	border: 1px solid var(--line-soft);
+	border-radius: 2px;
+}
+
+.party-found button {
+	padding: 0.25rem 0.5rem;
+	text-align: left;
+	font-family: var(--body);
+	font-size: 0.8125rem;
+	font-weight: 400;
+	letter-spacing: 0;
+	background: transparent;
+	border: 0;
+	border-radius: 0;
+}
+
+.party-found button:hover {
+	background: var(--raised);
+}

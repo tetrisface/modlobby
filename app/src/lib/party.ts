@@ -25,6 +25,68 @@ export const asked = (parties: Held, name: string) =>
 export const askedBy = (parties: Held, name: string) =>
 	parties?.invites.find((party) => party.members.includes(name))
 
+type People = Record<string, { status: Pick<UserView['status'], 'bot'> }>
+
+/**
+ * Whether an invitation could reach `name`: the server asks only someone who
+ * is online, an autohost is nobody to play beside, and whoever is in ours or
+ * asked already needs no asking.
+ */
+const askable = (
+	name: string,
+	users: People,
+	parties: Held,
+	me: string | null,
+) =>
+	name !== me &&
+	users[name] !== undefined &&
+	!users[name].status.bot &&
+	!partied(parties, name, me) &&
+	!asked(parties, name)
+
+/** The friends an invitation could go to now, by name. */
+export function friendsToAsk(
+	friends: readonly string[],
+	users: People,
+	parties: Held,
+	me: string | null,
+): string[] {
+	return friends
+		.filter((name) => askable(name, users, parties, me))
+		.sort((a, b) => a.localeCompare(b))
+}
+
+/** Typing less than this finds nobody: one letter matches half the server. */
+const TYPED = 2
+
+/**
+ * Everyone online an invitation could go to whose name holds what was
+ * typed, friends first, capped so it stays a list.
+ */
+export function matchesToAsk(
+	typed: string,
+	users: People,
+	friends: readonly string[],
+	parties: Held,
+	me: string | null,
+	cap = 8,
+): string[] {
+	const needle = typed.trim().toLowerCase()
+	if (needle.length < TYPED) return []
+	const known = new Set(friends)
+	return Object.keys(users)
+		.filter(
+			(name) =>
+				name.toLowerCase().includes(needle) &&
+				askable(name, users, parties, me),
+		)
+		.sort(
+			(a, b) =>
+				Number(known.has(b)) - Number(known.has(a)) || a.localeCompare(b),
+		)
+		.slice(0, cap)
+}
+
 /**
  * What a change holds that is worth saying: each party that started asking
  * us in, and each person who joined the party we were already in. Ours as we

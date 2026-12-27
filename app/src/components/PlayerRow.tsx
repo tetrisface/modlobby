@@ -38,6 +38,8 @@ export function PlayerRow(props: {
 	me: boolean
 	friend?: boolean
 	boss?: boolean
+	/** In our party with us. */
+	party?: boolean
 	download?: DownloadStatus
 	/** Where this row may be sent. Absent outside a room, or where it may not. */
 	moves?: Moves
@@ -95,7 +97,11 @@ export function PlayerRow(props: {
 						>
 							{props.user.name}
 						</span>
-						<Marks status={props.user.status} boss={props.boss ?? false} />
+						<Marks
+							status={props.user.status}
+							boss={props.boss ?? false}
+							party={props.party}
+						/>
 						<BonusMark handicap={battle().handicap} />
 					</span>
 				</div>
@@ -304,6 +310,8 @@ export function WatcherRow(props: {
 	me: boolean
 	friend?: boolean
 	boss?: boolean
+	/** In our party with us. */
+	party?: boolean
 	pending?: boolean
 	place?: number
 }) {
@@ -332,7 +340,11 @@ export function WatcherRow(props: {
 				>
 					{props.user.name}
 				</span>
-				<Marks status={props.user.status} boss={props.boss ?? false} />
+				<Marks
+					status={props.user.status}
+					boss={props.boss ?? false}
+					party={props.party}
+				/>
 			</span>
 		</div>
 	)

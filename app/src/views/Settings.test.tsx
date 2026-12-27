@@ -300,9 +300,9 @@ describe('choosing where a notification goes', () => {
 			label.textContent?.includes('Do not disturb'),
 		)!
 		fireEvent.click(dnd.querySelector('input')!)
-		// The eight kinds, the line saying what their places mean and the widget
+		// The nine kinds, the line saying what their places mean and the widget
 		// update count; not the switch itself.
-		expect(silenced()).toBe(10)
+		expect(silenced()).toBe(11)
 		expect(dnd.closest('.set-row')?.classList.contains('silenced')).toBe(false)
 		expect(section.querySelector('.silenced button:disabled')).toBeNull()
 	})

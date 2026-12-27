@@ -20,6 +20,8 @@ type People = {
 	lavaOf?: (name: string) => LavaMark | null | undefined
 	me: string | null
 	isFriend: (name: string) => boolean
+	/** Whether they are in our party with us; nobody is, where not said. */
+	isPartied?: (name: string) => boolean
 	boss: string | null
 }
 
@@ -176,6 +178,7 @@ const people = (p: People): People => ({
 	lavaOf: p.lavaOf,
 	me: p.me,
 	isFriend: p.isFriend,
+	isPartied: p.isPartied,
 	boss: p.boss,
 })
 
@@ -224,6 +227,7 @@ export function WatcherCard(
 			me={user.name === props.me}
 			friend={props.isFriend(user.name)}
 			boss={isBoss(props.boss, user.name)}
+			party={props.isPartied?.(user.name)}
 			pending={pending}
 			place={place}
 		/>
