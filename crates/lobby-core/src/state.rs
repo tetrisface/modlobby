@@ -2,6 +2,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use spring_protocol::{BattleOpened, BattleStatus, TeamLayout, UserStatus};
 
+use crate::party::Parties;
 use crate::spads::VoteState;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -602,6 +603,9 @@ pub struct LobbyState {
 	pub friend_requests_sent: BTreeSet<String>,
 	/// Who the server no longer relays anything from.
 	pub ignored: BTreeSet<String>,
+	/// Our party and the ones asking us in. `None` on a server that has no
+	/// parties: they are teiserver's.
+	pub parties: Option<Parties>,
 }
 
 /// A channel we have joined.

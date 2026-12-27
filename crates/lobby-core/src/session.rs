@@ -4,10 +4,11 @@ use std::time::Duration;
 
 use spring_protocol::{
 	Area, Envelope, FriendChange, LoginRequest, MyBattleStatus, ServerEvent, Sync, battle, chat,
-	friends, login, status, telemetry,
+	friends, login, party, status, telemetry,
 };
 
 use crate::hosting::{self, Rtts, SpareRoom};
+use crate::party::Parties;
 use crate::spads::{self, Announcement, VoteState};
 use crate::state::{Bot, Channel, Intent, LobbyState, MyBattle, Phase, SeatOnItsWay, StartRect};
 use crate::welcome;
@@ -96,6 +97,12 @@ pub enum Effect {
 	ChannelsListed,
 	/// The friend list or the pending requests changed.
 	FriendsChanged,
+	/// Our party, or one asking us in, changed.
+	PartyChanged,
+	/// The server refused something we asked of a party, in its own words.
+	PartyRefused {
+		reason: String,
+	},
 	/// Who is bossing our room changed.
 	BossChanged,
 	/// Something else the room view shows about our own part in it changed:
@@ -297,6 +304,50 @@ impl std::str::FromStr for FriendAction {
 			other => Err(UnknownFriendAction(other.to_owned())),
 		}
 	}
+}
+
+/// What to do about a party.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PartyAction {
+	/// Ask someone into ours, starting one if we are in none.
+	Invite,
+	/// Take back an invitation into ours.
+	CancelInvite,
+	/// Join one that asked us in, by its id.
+	Accept,
+	/// Turn one that asked us in down, by its id.
+	Decline,
+	Leave,
+}
+
+#[derive(Debug, thiserror::Error)]
+#[error("no such party action: {0}")]
+pub struct UnknownPartyAction(String);
+
+impl std::str::FromStr for PartyAction {
+	type Err = UnknownPartyAction;
+
+	fn from_str(text: &str) -> Result<Self, Self::Err> {
+		match text {
+			"invite" => Ok(Self::Invite),
+			"cancel" => Ok(Self::CancelInvite),
+			"accept" => Ok(Self::Accept),
+			"decline" => Ok(Self::Decline),
+			"leave" => Ok(Self::Leave),
+			other => Err(UnknownPartyAction(other.to_owned())),
+		}
+	}
+}
+
+/// Why nothing was sent about a party.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum PartyError {
+	#[error("this server has no parties")]
+	NoParties,
+	/// A name or a party's id is one word. Anything else is refused here: a
+	/// line break in it would be a second command of its own.
+	#[error("not a name: {0:?}")]
+	NotAName(String),
 }
 
 /// Why taking a player slot was refused.
@@ -1101,6 +1152,49 @@ impl Session {
 		}
 	}
 
+	/// Acts on a party. `target` is who, for an invitation of ours, and the
+	/// party's id for one of theirs. Nothing is taken as done here: the
+	/// server says what changed, to us as to everyone else in the party.
+	pub fn party_action(
+		&mut self,
+		action: PartyAction,
+		target: &str,
+	) -> Result<Vec<Effect>, PartyError> {
+		let parties = self.state.parties.as_mut().ok_or(PartyError::NoParties)?;
+		let one_word = !target.is_empty() && !target.contains(char::is_whitespace);
+		if action != PartyAction::Leave && !one_word {
+			return Err(PartyError::NotAName(target.to_owned()));
+		}
+		let lines: Vec<Envelope> = match action {
+			// A party starts with its first invitation.
+			PartyAction::Invite => (parties.mine.is_none().then(party::create).into_iter())
+				.chain(parties.renews(target).then(|| party::cancel_invite(target)))
+				.chain([party::invite(target)])
+				.collect(),
+			PartyAction::CancelInvite => vec![party::cancel_invite(target)],
+			// One party at a time, and the server does not take us out of
+			// the last one itself (`party_server.ex` `add_member`).
+			PartyAction::Accept => {
+				let elsewhere = parties.mine.as_deref().is_some_and(|mine| mine != target);
+				(elsewhere.then(party::leave).into_iter())
+					.chain([party::accept(target)])
+					.collect()
+			}
+			PartyAction::Decline => vec![party::decline(target)],
+			PartyAction::Leave => vec![party::leave()],
+		};
+		Ok(lines.into_iter().map(Effect::Send).collect())
+	}
+
+	/// Runs `change` on the parties, where the server has any, and says so
+	/// when something moved.
+	fn party_changed(&mut self, change: impl FnOnce(&mut Parties) -> bool) -> Vec<Effect> {
+		match self.state.parties.as_mut().map(change) {
+			Some(true) => vec![Effect::PartyChanged],
+			_ => vec![],
+		}
+	}
+
 	/// Asks for the server's channel directory, which replaces the last one.
 	pub fn list_channels(&mut self) -> Vec<Effect> {
 		self.state.directory.clear();
@@ -1187,6 +1281,7 @@ impl Session {
 				tracing::info!(server_version, "connected");
 				state.phase = Some(Phase::AwaitingLogin);
 				self.teiserver = server_version == login::TEISERVER_VERSION;
+				state.parties = self.teiserver.then(Parties::default);
 				let line = match &self.purpose {
 					Purpose::Login => self.login.line_for(&server_version),
 					Purpose::Register { email, password } => {
@@ -1275,7 +1370,7 @@ impl Session {
 			}
 			E::RemoveUser { name } => {
 				state.remove_user(&name);
-				vec![]
+				self.party_changed(|parties| parties.logged_off(&name))
 			}
 			E::ClientStatus { name, status } => {
 				let was_in_game = state.users.get(&name).is_some_and(|u| u.status.in_game);
@@ -1849,6 +1944,27 @@ impl Session {
 				flood: false,
 			}],
 			E::Pong => vec![],
+			E::Party {
+				change,
+				party: id,
+				name,
+			} => {
+				let Some(me) = state.me.clone() else {
+					return vec![];
+				};
+				self.party_changed(|parties| parties.apply(&me, change, &id, &name))
+			}
+			// The one answer that is news: every other change to a party is
+			// told to us as it is to everyone else in it.
+			E::Reply { command, refused } if command.starts_with("c.party.") => match refused {
+				Some(reason) => vec![Effect::PartyRefused { reason }],
+				None if command == party::LEAVE => self.party_changed(Parties::left),
+				None => vec![],
+			},
+			E::Reply { command, .. } => {
+				tracing::debug!(command, "unhandled answer");
+				vec![]
+			}
 			E::Unknown(raw) => {
 				tracing::debug!(command = raw.command, "unhandled command");
 				vec![]
@@ -2626,6 +2742,154 @@ mod tests {
 		);
 		s.friend_action(FriendAction::Request, "carol");
 		assert!(s.state.friend_requests_sent.is_empty());
+	}
+
+	/// Logged in as `me` on teiserver, which is where parties are.
+	fn partying() -> Session {
+		let mut s = joined_session();
+		let greeting = format!("TASSERVER {} * 8201 0", login::TEISERVER_VERSION);
+		feed(&mut s, &[greeting.as_str()]);
+		s
+	}
+
+	fn party_lines(s: &mut Session, action: PartyAction, target: &str) -> Vec<String> {
+		let effects = s
+			.party_action(action, target)
+			.expect("a server with parties");
+		sent_lines(&effects)
+			.into_iter()
+			.map(str::to_owned)
+			.collect()
+	}
+
+	#[test]
+	fn the_first_invitation_starts_the_party() {
+		let mut s = partying();
+		assert_eq!(
+			party_lines(&mut s, PartyAction::Invite, "alice"),
+			["c.party.create_new_party", "c.party.invite_to_party alice"]
+		);
+		// What the two are answered with (`spring_party_test.exs`).
+		let effects = feed(
+			&mut s,
+			&[
+				"OK cmd=c.party.create_new_party\tparty_id=01JG3ZK8Q0",
+				"s.party.joined_party 01JG3ZK8Q0 me",
+				"OK cmd=c.party.invite_to_party",
+				"s.party.invited_to_party 01JG3ZK8Q0 alice",
+			],
+		);
+		assert_eq!(effects, vec![Effect::PartyChanged, Effect::PartyChanged]);
+		assert_eq!(
+			party_lines(&mut s, PartyAction::Invite, "bob"),
+			["c.party.invite_to_party bob"]
+		);
+	}
+
+	#[test]
+	fn accepting_from_inside_a_party_leaves_it_first() {
+		let mut s = partying();
+		feed(
+			&mut s,
+			&[
+				"s.party.joined_party 01JG3ZK8Q0 me",
+				"s.party.invited_to_party 01JG3ZK9ZZ me",
+			],
+		);
+		assert_eq!(
+			party_lines(&mut s, PartyAction::Accept, "01JG3ZK9ZZ"),
+			[
+				"c.party.leave_current_party",
+				"c.party.accept_invite_to_party 01JG3ZK9ZZ"
+			]
+		);
+		// In none, there is nothing to leave.
+		feed(&mut s, &["OK cmd=c.party.leave_current_party"]);
+		assert_eq!(
+			party_lines(&mut s, PartyAction::Accept, "01JG3ZK9ZZ"),
+			["c.party.accept_invite_to_party 01JG3ZK9ZZ"]
+		);
+	}
+
+	#[test]
+	fn only_the_answer_says_we_left() {
+		let mut s = partying();
+		feed(&mut s, &["s.party.joined_party 01JG3ZK8Q0 me"]);
+		assert!(feed(&mut s, &["OK cmd=c.party.invite_to_party"]).is_empty());
+		assert_eq!(
+			feed(&mut s, &["OK cmd=c.party.leave_current_party"]),
+			vec![Effect::PartyChanged]
+		);
+		assert_eq!(s.state.parties, Some(Parties::default()));
+	}
+
+	#[test]
+	fn an_invitee_back_from_logging_off_is_asked_again_from_scratch() {
+		let mut s = partying();
+		feed(
+			&mut s,
+			&[
+				"s.party.joined_party 01JG3ZK8Q0 me",
+				"s.party.invited_to_party 01JG3ZK8Q0 alice",
+			],
+		);
+		assert_eq!(
+			feed(&mut s, &["REMOVEUSER alice"]),
+			vec![Effect::PartyChanged]
+		);
+		assert_eq!(
+			party_lines(&mut s, PartyAction::Invite, "alice"),
+			[
+				"c.party.cancel_invite_to_party alice",
+				"c.party.invite_to_party alice"
+			]
+		);
+	}
+
+	#[test]
+	fn a_refusal_is_said_in_the_servers_words() {
+		let mut s = partying();
+		assert_eq!(
+			feed(
+				&mut s,
+				&["NO cmd=c.party.invite_to_party\tmsg=user not connected"]
+			),
+			vec![Effect::PartyRefused {
+				reason: "user not connected".into()
+			}]
+		);
+		// Another command's refusal is not this one's to say.
+		assert!(feed(&mut s, &["NO cmd=c.user.add_friend\tmsg=nope"]).is_empty());
+	}
+
+	#[test]
+	fn a_server_without_parties_is_asked_for_none() {
+		let mut s = joined_session();
+		feed(&mut s, &["TASSERVER 0.38 * 8201 0"]);
+		assert_eq!(s.state.parties, None);
+		assert_eq!(
+			s.party_action(PartyAction::Invite, "alice"),
+			Err(PartyError::NoParties)
+		);
+		assert!(feed(&mut s, &["s.party.joined_party 01JG3ZK8Q0 me"]).is_empty());
+		assert_eq!(s.state.parties, None);
+	}
+
+	#[test]
+	fn a_target_that_is_not_one_word_is_never_sent() {
+		// A line break in a name would be a second command of its own.
+		let mut s = partying();
+		for target in ["alice\nEXIT", "two words", ""] {
+			assert_eq!(
+				s.party_action(PartyAction::Invite, target),
+				Err(PartyError::NotAName(target.into()))
+			);
+		}
+		// Leaving names nobody.
+		assert_eq!(
+			party_lines(&mut s, PartyAction::Leave, ""),
+			["c.party.leave_current_party"]
+		);
 	}
 
 	#[test]

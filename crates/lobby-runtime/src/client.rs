@@ -775,6 +775,12 @@ enum Command {
 		user: String,
 		reply: Reply<()>,
 	},
+	PartyAction {
+		server: String,
+		action: lobby_core::PartyAction,
+		target: String,
+		reply: Reply<()>,
+	},
 	TakeSeat {
 		team: u8,
 		ally_team: u8,
@@ -1422,6 +1428,23 @@ impl Client {
 			server,
 			action,
 			user,
+			reply,
+		})
+		.await
+	}
+
+	/// Acts on a party on `server`: `target` is who, or the party's id; see
+	/// [`lobby_core::Session::party_action`].
+	pub async fn party_action(
+		&self,
+		server: String,
+		action: lobby_core::PartyAction,
+		target: String,
+	) -> Result<(), ClientError> {
+		self.ask(|reply| Command::PartyAction {
+			server,
+			action,
+			target,
 			reply,
 		})
 		.await
@@ -4082,6 +4105,17 @@ impl Runtime {
 				})
 				.await;
 			}
+			Command::PartyAction {
+				server,
+				action,
+				target,
+				reply,
+			} => {
+				self.run_session(&server, reply, |session| {
+					session.party_action(action, &target)
+				})
+				.await;
+			}
 			Command::SetReady { ready, reply } => {
 				self.run_room(reply, |session| session.set_ready(ready))
 					.await;
@@ -4679,6 +4713,8 @@ impl Runtime {
 				| Effect::ChannelChanged { .. }
 				| Effect::ChannelsListed
 				| Effect::FriendsChanged
+				| Effect::PartyChanged
+				| Effect::PartyRefused { .. }
 				| Effect::BossChanged
 				| Effect::RoomChanged
 				| Effect::ServerSaid { .. }

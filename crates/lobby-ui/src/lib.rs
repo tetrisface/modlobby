@@ -14,9 +14,10 @@ pub use model::{
 	ChatKind, ChatLine, CheckView, ContentCheckView, ContentView, Delta, DownloadStatus,
 	EngineStatus, FoldKinds, FriendsView, GameRosterView, GameRunningView, GameSeatView,
 	HostChoice, IntentView, KeyChange, LayoutView, ModSetView, MutatorView, MyBattleView,
-	NoticeLevel, OptionChangeView, PasteStatus, Phase, ProposalView, SERVER_ROOM, SKIRMISH_ROOM,
-	ServerSnapshot, SettingChange, SkirmishView, Snapshot, StandingView, StartRectView, SyncView,
-	TextChange, UiMessage, UserStatusView, UserView, VoteView, WhyView, WidgetChange, private_room,
+	NoticeLevel, OptionChangeView, PartiesView, PartyView, PasteStatus, Phase, ProposalView,
+	SERVER_ROOM, SKIRMISH_ROOM, ServerSnapshot, SettingChange, SkirmishView, Snapshot,
+	StandingView, StartRectView, SyncView, TextChange, UiMessage, UserStatusView, UserView,
+	VoteView, WhyView, WidgetChange, private_room,
 };
 pub use project::Projector;
 pub use transport::{Collector, UiClosed, UiTransport};

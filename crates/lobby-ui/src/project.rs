@@ -301,6 +301,14 @@ impl Projector {
                 format!("cannot join {room}: {reason}"),
             )),
             Effect::FriendsChanged => out.push(Delta::Friends(FriendsView::from(state))),
+            Effect::PartyChanged => {
+                out.extend(state.parties.as_ref().map(|parties| Delta::Parties(parties.into())));
+            }
+            // The server's own words. A warning: the refusal is its call.
+            Effect::PartyRefused { reason } => out.push(notice(
+                NoticeLevel::Warning,
+                format!("party: {}", if reason.is_empty() { "refused" } else { reason }),
+            )),
             Effect::BossChanged | Effect::RoomChanged => {
                 out.push(Delta::MyBattle(
                     state.my_battle.as_ref().map(MyBattleView::from),
@@ -505,7 +513,7 @@ mod tests {
 	use spring_protocol::{LoginRequest, RawMessage};
 
 	use super::*;
-	use crate::model::UiMessage;
+	use crate::model::{PartiesView, PartyView, UiMessage};
 
 	fn session() -> Session {
 		Session::new(
@@ -530,6 +538,83 @@ mod tests {
 			step(&mut s, &mut p, line);
 		}
 		(s, p)
+	}
+
+	/// [`live`], on teiserver: the one server with parties.
+	fn live_on_teiserver() -> (Session, Projector) {
+		let mut s = session();
+		let mut p = Projector::new();
+		let greeting = format!(
+			"TASSERVER {} * 8201 0",
+			spring_protocol::login::TEISERVER_VERSION
+		);
+		for line in [greeting.as_str(), "ACCEPTED me", "LOGININFOEND"] {
+			step(&mut s, &mut p, line);
+		}
+		(s, p)
+	}
+
+	#[test]
+	fn an_invitation_is_shown_once_it_names_who_asked() {
+		let (mut s, mut p) = live_on_teiserver();
+		// The invitation names nobody but us; who asked is on the next line
+		// (`spring_party_in.ex`, `handle_event(:party_invite)`).
+		assert_eq!(
+			step(&mut s, &mut p, "s.party.invited_to_party 01JG3ZK8Q0 me"),
+			vec![Delta::Parties(PartiesView::default())]
+		);
+		assert_eq!(
+			step(&mut s, &mut p, "s.party.joined_party 01JG3ZK8Q0 alice"),
+			vec![Delta::Parties(PartiesView {
+				mine: None,
+				invites: vec![PartyView {
+					id: "01JG3ZK8Q0".into(),
+					members: vec!["alice".into()],
+					invited: vec!["me".into()],
+				}],
+			})]
+		);
+		// Accepted: the same party is ours, and no longer an invitation.
+		let deltas = step(&mut s, &mut p, "s.party.joined_party 01JG3ZK8Q0 me");
+		let [Delta::Parties(parties)] = &deltas[..] else {
+			panic!("expected the parties, got {deltas:?}")
+		};
+		assert!(parties.invites.is_empty());
+		assert_eq!(
+			parties.mine.as_ref().map(|mine| mine.members.clone()),
+			Some(vec!["alice".to_owned(), "me".to_owned()])
+		);
+	}
+
+	#[test]
+	fn only_a_server_with_parties_shows_any() {
+		use crate::model::ServerSnapshot;
+		let (plain, _) = live();
+		assert_eq!(
+			ServerSnapshot::from_state("a", &plain.state, None).parties,
+			None
+		);
+		let (teiserver, _) = live_on_teiserver();
+		assert_eq!(
+			ServerSnapshot::from_state("b", &teiserver.state, None).parties,
+			Some(PartiesView::default())
+		);
+	}
+
+	#[test]
+	fn a_refused_party_action_is_a_warning_not_our_fault() {
+		let (mut s, mut p) = live_on_teiserver();
+		assert_eq!(
+			step(
+				&mut s,
+				&mut p,
+				"NO cmd=c.party.invite_to_party\tmsg=user not connected"
+			),
+			vec![Delta::Notice {
+				level: NoticeLevel::Warning,
+				text: "party: user not connected".into()
+			}]
+		);
 	}
 
 	#[test]

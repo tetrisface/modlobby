@@ -798,6 +798,7 @@ pub fn run() {
 			commands::play_replay,
 			commands::play_remote_replay,
 			commands::friend_action,
+			commands::party_action,
 			commands::get_settings,
 			commands::settings_recovered,
 			commands::update_settings,

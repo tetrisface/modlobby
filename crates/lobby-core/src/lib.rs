@@ -5,13 +5,18 @@
 //! the commands it wants sent.
 
 pub mod hosting;
+pub mod party;
 pub mod session;
 pub mod spads;
 pub mod state;
 pub mod welcome;
 
 pub use hosting::{Rtts, SpareRoom};
-pub use session::{Effect, FriendAction, SeatError, Session, UnknownFriendAction};
+pub use party::{Parties, Party};
+pub use session::{
+	Effect, FriendAction, PartyAction, PartyError, SeatError, Session, UnknownFriendAction,
+	UnknownPartyAction,
+};
 pub use spads::{Announcement, Proposal, VoteState};
 pub use state::{
 	Battle, Bot, GameRoster, GameSeat, GitPin, Intent, LobbyState, MUTATORS_SUPPORTED,

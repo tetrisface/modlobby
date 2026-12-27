@@ -1362,6 +1362,26 @@ pub async fn friend_action(
 	Ok(())
 }
 
+/// `invite`, `cancel`, `accept`, `decline` or `leave`. `target` is who, for
+/// the first two, and the party's id for the next two. The server tells
+/// everyone in the party what changed, us among them.
+#[tauri::command]
+pub async fn party_action(
+	app: State<'_, App>,
+	server: String,
+	action: String,
+	target: String,
+) -> Result<()> {
+	let action: lobby_runtime::PartyAction =
+		action
+			.parse()
+			.map_err(|err: lobby_runtime::UnknownPartyAction| {
+				ApiError::new("input", err.to_string())
+			})?;
+	app.client.party_action(server, action, target).await?;
+	Ok(())
+}
+
 /// Sets one modoption: `!bSet <key> <value>`, in Chobby's casing.
 ///
 /// SPADS decides what happens next, not us. `[bSet]` is granted as

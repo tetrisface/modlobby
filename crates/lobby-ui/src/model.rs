@@ -21,8 +21,8 @@
 use std::collections::BTreeMap;
 
 use lobby_core::{
-	Battle, Bot, GameRoster, GameSeat, Intent, LobbyState, MyBattle, OptionChange, Proposal,
-	StartRect, User, VoteState,
+	Battle, Bot, GameRoster, GameSeat, Intent, LobbyState, MyBattle, OptionChange, Parties,
+	Proposal, StartRect, User, VoteState,
 };
 use serde::{Deserialize, Serialize};
 use spring_protocol::{BattleStatus, Sync, UserStatus};
@@ -272,6 +272,26 @@ impl From<&LobbyState> for FriendsView {
 			requests: state.friend_requests.iter().cloned().collect(),
 			sent: state.friend_requests_sent.iter().cloned().collect(),
 			ignored: state.ignored.iter().cloned().collect(),
+		}
+	}
+}
+
+impl From<&Parties> for PartiesView {
+	fn from(parties: &Parties) -> Self {
+		let view = |(id, party): (&String, &lobby_core::Party)| PartyView {
+			id: id.clone(),
+			members: party.members.clone(),
+			invited: party.invited.clone(),
+		};
+		let ours = |id: &String| parties.mine.as_ref() == Some(id);
+		Self {
+			mine: parties.known.iter().find(|(id, _)| ours(id)).map(view),
+			invites: parties
+				.known
+				.iter()
+				.filter(|(id, party)| !ours(id) && !party.members.is_empty())
+				.map(view)
+				.collect(),
 		}
 	}
 }
@@ -649,6 +669,9 @@ pub enum AlertKind {
 	Ring,
 	/// Raised by the front end, which holds the button that answers it.
 	FriendRequest,
+	/// An invitation into a party, somebody joining ours, and where ours
+	/// went. Raised by the front end, which holds the buttons.
+	Party,
 }
 
 /// A pr-downloader run, and how far along it is.
@@ -769,6 +792,33 @@ pub struct ServerSnapshot {
 	/// channel list is right the moment the window comes back.
 	pub channels: Vec<ChannelView>,
 	pub friends: FriendsView,
+	/// `None` on a server that has no parties, which is how the window
+	/// knows to offer none there.
+	pub parties: Option<PartiesView>,
+}
+
+/// One party: ours, or one that asked us in.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct PartyView {
+	/// The server's name for it, which answering an invitation takes.
+	pub id: String,
+	/// In the order the server named them.
+	pub members: Vec<String>,
+	/// Asked in, and yet to answer.
+	pub invited: Vec<String>,
+}
+
+/// The party we are in and the ones asking us in.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct PartiesView {
+	pub mine: Option<PartyView>,
+	/// Oldest first. An invitation is listed once somebody in its party is
+	/// named: the lines that say who asked come after the invitation itself.
+	pub invites: Vec<PartyView>,
 }
 
 /// Who we are friends with, and who is waiting on an answer.
@@ -845,6 +895,7 @@ impl ServerSnapshot {
 				})
 				.collect(),
 			friends: FriendsView::from(state),
+			parties: state.parties.as_ref().map(PartiesView::from),
 		}
 	}
 }
@@ -1233,6 +1284,8 @@ pub enum Delta {
 	Directory(Vec<ChannelSummaryView>),
 	/// The friend list and pending requests, replaced whole.
 	Friends(FriendsView),
+	/// Our party and the invitations into others, replaced whole.
+	Parties(PartiesView),
 	/// How a content download is going.
 	Download(DownloadStatus),
 	/// How a multi-line paste is going.
