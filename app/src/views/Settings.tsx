@@ -748,7 +748,8 @@ export function SettingsView() {
 							</label>
 							<p class='muted'>
 								How much of the game shows around the lobby. Over a game, drag
-								the lobby's edges to size it by hand, or its title bar to make
+								the lobby by its title bar to move it, and by its edges to size
+								it. Near the edge of the screen it stops, and pulling on makes
 								it smaller. Double-click the title bar to come back to this
 								padding.
 							</p>

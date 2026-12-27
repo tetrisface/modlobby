@@ -9,9 +9,10 @@ import {
 	GRIPS,
 	type Grip,
 	type Insets,
-	behind,
+	PADDING,
 	dragInsets,
 	fitInsets,
+	moveInsets,
 	padded,
 	readInsets,
 	writeInsets,
@@ -48,8 +49,8 @@ const viewport = () => ({
  * what a person sees as the window is the card, so the card's are the ones
  * that move. They are published as `--card-*` on the page, which the card
  * and these grips both draw from, and are kept for the next game. The title
- * bar's empty space moves them too, inwards only: a quick way to a smaller
- * card, where dragging the window would take the scrim along.
+ * bar's empty space moves the card as it does a window, where dragging the
+ * real one would take the scrim along.
  *
  * Inside `.shell` in the markup, fixed to the viewport so the card's clipping
  * does not cut them off: a press on one is a press in the lobby, never a
@@ -61,7 +62,7 @@ export function CardGrips() {
 	const [view, setView] = createSignal(viewport())
 	const padding = () => {
 		const overlay = settings()?.overlay
-		return padded(overlay?.paddingX ?? 40, overlay?.paddingY ?? 40)
+		return padded(overlay?.paddingX ?? PADDING, overlay?.paddingY ?? PADDING)
 	}
 	const shown = createMemo(() => fitInsets(edges() ?? padding(), view()))
 
@@ -92,7 +93,11 @@ export function CardGrips() {
 		const [x0, y0] = [event.clientX, event.clientY]
 		const move = (at: PointerEvent) => {
 			const [dx, dy] = [at.clientX - x0, at.clientY - y0]
-			setEdges(dragInsets(start, grip ?? behind(dx, dy), dx, dy, view()))
+			setEdges(
+				grip
+					? dragInsets(start, grip, dx, dy, view())
+					: moveInsets(start, dx, dy, view()),
+			)
 		}
 		const end = () => {
 			window.removeEventListener('pointermove', move)

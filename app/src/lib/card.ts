@@ -20,6 +20,9 @@ export type Insets = {
 }
 export type Size = { width: number; height: number }
 
+/** The padding as it ships, and how near the window's edge the card is moved. */
+export const PADDING = 40
+
 /** `x` left on either side of the card, and `y` above and below it. */
 export const padded = (x: number, y: number): Insets => ({
 	top: y,
@@ -82,11 +85,38 @@ export function dragInsets(
 }
 
 /**
- * The corner that the title bar pulled by `(dx, dy)` pushes in: the one behind
- * the pull. The sides ahead of it stay, so the card only ever gets smaller.
+ * The insets after the title bar was pulled by `(dx, dy)` from `start`. The
+ * card moves as it is until an edge meets the shipped padding; pulled on, that
+ * edge stays and the card gets smaller, down to `smallest`.
  */
-export function behind(dx: number, dy: number): Grip {
-	return `${dy > 0 ? 'n' : 's'}${dx > 0 ? 'w' : 'e'}`
+export function moveInsets(
+	start: Insets,
+	dx: number,
+	dy: number,
+	view: Size,
+	smallest: Size = SMALLEST,
+): Insets {
+	const spareX = view.width - smallest.width
+	const spareY = view.height - smallest.height
+	const [left, right] = push(start.left, start.right, Math.round(dx), spareX)
+	const [top, bottom] = push(start.top, start.bottom, Math.round(dy), spareY)
+	return { top, right, bottom, left }
+}
+
+/** Two margins within `spare`, the card between them pushed towards `far`. */
+function push(
+	near: number,
+	far: number,
+	by: number,
+	spare: number,
+): [number, number] {
+	if (by < 0) {
+		const [ahead, behind] = push(far, near, -by, spare)
+		return [behind, ahead]
+	}
+	// An edge already past the padding stays where it is.
+	const ahead = Math.max(far - by, Math.min(far, PADDING))
+	return [within(near + by, near, spare - ahead), ahead]
 }
 
 /**

@@ -3,6 +3,7 @@ import {
 	type Insets,
 	dragInsets,
 	fitInsets,
+	moveInsets,
 	padded,
 	readInsets,
 	writeInsets,
@@ -31,6 +32,20 @@ describe('dragging an edge of the card', () => {
 		// 2560 wide less the 40 on the left leaves 1620 before 900 is reached.
 		expect(dragInsets(INSETS, 'e', -5000, 0, VIEW, SMALLEST).right).toBe(1620)
 		expect(dragInsets(INSETS, 's', 0, -5000, VIEW, SMALLEST).bottom).toBe(800)
+	})
+})
+
+describe('moving the card', () => {
+	test('an edge already past the padding stays there, and never moves out', () => {
+		const wide = padded(10, 100)
+		expect(moveInsets(wide, 50, 0, VIEW)).toEqual({ ...wide, left: 60 })
+		expect(moveInsets(wide, -50, 0, VIEW)).toEqual({ ...wide, right: 60 })
+	})
+
+	test('a window too small for the card leaves it filling that window', () => {
+		const full = padded(0, 0)
+		const small = { width: 800, height: 500 }
+		expect(moveInsets(full, 50, -50, small)).toEqual(full)
 	})
 })
 

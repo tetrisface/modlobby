@@ -86,20 +86,26 @@ describe('the card over a game', () => {
 		cleanup()
 	})
 
-	test('its title bar pushes in the sides behind the pull, and none ever out', () => {
+	test('its title bar moves it, and presses it smaller against the padding', () => {
 		storage()
+		const settings = blankSettings()
+		settings.overlay.paddingX = 200
+		settings.overlay.paddingY = 100
+		applySettings(settings)
 		const { container } = card()
 		const nav = container.querySelector('nav') as HTMLElement
-		nav.dispatchEvent(pointer('mousedown', 500, 60))
-		window.dispatchEvent(pointer('pointermove', 600, 90))
-		expect(edges(), 'right and down').toEqual([70, 40, 40, 140])
-		window.dispatchEvent(pointer('pointermove', 400, 30))
-		expect(edges(), 'left and up').toEqual([40, 140, 70, 40])
+		nav.dispatchEvent(pointer('mousedown', 500, 160))
+		window.dispatchEvent(pointer('pointermove', 600, 130))
+		expect(edges(), 'moved, as large as it was').toEqual([70, 100, 130, 300])
+		window.dispatchEvent(pointer('pointermove', 700, 60))
+		expect(edges(), 'against two sides').toEqual([40, 40, 200, 400])
+		window.dispatchEvent(pointer('pointermove', 500, 160))
+		expect(edges(), 'pulled back').toEqual([100, 200, 100, 200])
 		window.dispatchEvent(pointer('pointermove', 9000, 9000))
 		expect(edges(), 'as small as it gets').toEqual([800, 40, 40, 1620])
 		window.dispatchEvent(pointer('pointerup', 9000, 9000))
 
-		window.dispatchEvent(pointer('pointermove', 500, 60))
+		window.dispatchEvent(pointer('pointermove', 500, 160))
 		expect(edges(), 'let go').toEqual([800, 40, 40, 1620])
 		cleanup()
 	})
