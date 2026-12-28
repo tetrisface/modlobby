@@ -1729,6 +1729,16 @@ pub fn open_maps_dir(app: State<'_, App>) -> Result<()> {
 	open(maps)
 }
 
+/// The folder a game added by hand goes in, an archive or a checkout of its
+/// repository. Rapid's downloads are kept elsewhere, as pieces of files.
+#[tauri::command]
+pub fn open_games_dir(app: State<'_, App>) -> Result<()> {
+	let games = data_dirs(&app)?.write.join("games");
+	std::fs::create_dir_all(&games)
+		.map_err(|err| ApiError::new("io", format!("making the games directory: {err}")))?;
+	open(games)
+}
+
 /// The folder a game played from here records its replay in. The list also
 /// reads other installs' `demos`, but this is where the new ones land.
 #[tauri::command]

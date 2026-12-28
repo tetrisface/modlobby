@@ -887,6 +887,7 @@ export function Room() {
 										? installed(picking() === 'game' ? 'Game' : 'Engine')
 										: published(roomServer())
 								}
+								onDisk={room.caps.picksContent}
 								empty={
 									room.caps.picksContent
 										? 'Nothing is installed. The room offers a download for what it needs.'

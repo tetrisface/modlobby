@@ -385,6 +385,7 @@ export const api = {
 	openSettingsFile: () => invoke<void>('open_settings_file'),
 	openDataDir: () => invoke<void>('open_data_dir'),
 	openMapsDir: () => invoke<void>('open_maps_dir'),
+	openGamesDir: () => invoke<void>('open_games_dir'),
 	openReplaysDir: () => invoke<void>('open_replays_dir'),
 	runGameOutsideSandbox: (label: string) =>
 		invoke<Settings>('run_game_outside_sandbox', { label }),

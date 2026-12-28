@@ -808,6 +808,7 @@ pub fn run() {
 			commands::open_settings_file,
 			commands::open_data_dir,
 			commands::open_maps_dir,
+			commands::open_games_dir,
 			commands::open_replays_dir,
 			commands::open_mod_settings_dir,
 			commands::run_game_outside_sandbox,

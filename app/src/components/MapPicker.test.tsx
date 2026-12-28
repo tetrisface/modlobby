@@ -2,9 +2,10 @@ import { cleanup, fireEvent, render } from '@solidjs/testing-library'
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import type { MapFacts } from '../ipc/bindings/MapFacts'
 import type { DevGame } from '../ipc/bindings/DevGame'
-import { MapPicker, installed } from './MapPicker'
+import { MapPicker, VersionPicker, installed } from './MapPicker'
 
 const devGames = vi.hoisted(() => vi.fn((): DevGame[] => []))
+const openGamesDir = vi.hoisted(() => vi.fn(() => Promise.resolve()))
 
 vi.mock('@tauri-apps/api/core', () => ({
 	invoke: vi.fn(),
@@ -24,6 +25,7 @@ vi.mock('../ipc/client', () => ({
 				games: ['Beyond All Reason test-2-b', 'Beyond All Reason test-1-a'],
 				devGames: devGames(),
 			}),
+		openGamesDir,
 	},
 	describeError: (error: unknown) => String(error),
 }))
@@ -226,6 +228,33 @@ describe('the map picker', () => {
 		fireEvent.input(search, { target: { value: 'ann' } })
 		await settle()
 		expect(shown(container)).toEqual(['Big Steppe'])
+	})
+})
+
+describe('the games folder', () => {
+	function folderButton(what: 'Game' | 'Engine', onDisk: boolean) {
+		const { queryByRole } = render(() => (
+			<VersionPicker
+				what={what}
+				current=''
+				load={() => Promise.resolve([])}
+				onDisk={onDisk}
+				empty=''
+				onPick={() => {}}
+				onClose={() => {}}
+			/>
+		))
+		return queryByRole('button', { name: 'Games folder' })
+	}
+
+	test('opens from the games on this machine', () => {
+		fireEvent.click(folderButton('Game', true) as HTMLElement)
+		expect(openGamesDir).toHaveBeenCalledOnce()
+	})
+
+	test('is not offered where a file in it would not be listed', () => {
+		expect(folderButton('Game', false), 'games a server publishes').toBeNull()
+		expect(folderButton('Engine', true), 'engines').toBeNull()
 	})
 })
 

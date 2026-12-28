@@ -515,6 +515,8 @@ export function VersionPicker(props: {
 	/** The name of the one in play, marked in the list. */
 	current: string
 	load: () => Promise<Version[]>
+	/** Whether these are on this machine, rather than what a server publishes. */
+	onDisk: boolean
 	/** Said when there is nothing to pick. */
 	empty: string
 	onPick: (version: string) => void
@@ -546,6 +548,24 @@ export function VersionPicker(props: {
 						value={search()}
 						onInput={(event) => setSearch(event.currentTarget.value)}
 					/>
+					<Show when={props.what === 'Game' && props.onDisk}>
+						<button
+							type='button'
+							title='Open the folder a game added by hand goes in'
+							onClick={() =>
+								void api
+									.openGamesDir()
+									.catch((error) =>
+										pushNotice(
+											'warning',
+											`games folder: ${describeError(error)}`,
+										),
+									)
+							}
+						>
+							Games folder
+						</button>
+					</Show>
 					<button type='button' onClick={props.onClose}>
 						Close
 					</button>
