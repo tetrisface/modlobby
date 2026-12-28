@@ -64,6 +64,10 @@
         in
         {
           default = pkgs.mkShell {
+            env = {
+              MODLOBBY_AUTO_UPDATE = "0";
+            };
+
             nativeBuildInputs = [ pkgs.pkg-config ];
             buildInputs =
               buildPackages
