@@ -1423,6 +1423,16 @@ mod listing_tests {
 	}
 
 	#[test]
+	fn a_test_engine_ahead_of_the_one_bar_plays_on_is_left_alone() {
+		let plays_on = ["2026.09.03".to_owned()];
+		assert_eq!(
+			newer_than("2026.09.02", &plays_on).as_deref(),
+			Some("2026.09.03")
+		);
+		assert_eq!(newer_than("2026.11.06", &plays_on), None);
+	}
+
+	#[test]
 	fn a_date_outranks_a_prefixed_one_rather_than_sorting_under_its_prefix() {
 		assert_eq!(
 			ordered(&["recoil_2025.04.04", "2026.07.04"]),

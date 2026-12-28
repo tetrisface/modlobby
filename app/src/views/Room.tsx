@@ -731,6 +731,12 @@ export function Room() {
 				: '',
 		(game) => (game === '' ? null : api.newerGame(game).catch(() => null)),
 	)
+	/** The same for the engine, which only a room of ours can change. */
+	const [newerEngine] = createResource(
+		() => (room.caps.picksContent ? (battle()?.engineVersion ?? '') : ''),
+		(engine) =>
+			engine === '' ? null : api.newerEngine(engine).catch(() => null),
+	)
 	/** Armed by a first click on an update that rehosts the lobby; see `upgradeGame`. */
 	const [rehostArmed, setRehostArmed] = createSignal(false)
 
@@ -773,6 +779,10 @@ export function Room() {
 			console.debug('download after upgrade', error)
 		}
 	}
+
+	/** Takes it; one not installed yet is fetched by the room's `GetEngine`. */
+	const upgradeEngine = (version: string) =>
+		picked((name) => room.io.sayBattle(`!engine ${name}`), 'engine', version)
 
 	async function send(line: string) {
 		try {
@@ -981,6 +991,20 @@ export function Room() {
 										shown={b().engineVersion}
 										picks={room.caps.picksContent}
 									/>
+									{/* Asked over the network at each change of engine, and until
+                      it answers the last answer is about the engine before. */}
+									<Show when={!newerEngine.loading && newerEngine()}>
+										{(version) => (
+											<button
+												class='card-act up'
+												title={`Update to ${version()}`}
+												aria-label={`Update the engine to ${version()}`}
+												onClick={() => void upgradeEngine(version())}
+											>
+												<Glyph id='act-upgrade' />
+											</button>
+										)}
+									</Show>
 								</span>
 								<span>
 									Game{' '}

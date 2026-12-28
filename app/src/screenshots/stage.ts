@@ -258,6 +258,7 @@ const ANSWERS: Record<string, unknown> = {
 	log_message: null,
 	login_holds: {},
 	map_index: { images: {}, names: {}, maps: {} },
+	newer_engine: null,
 	newer_game: null,
 	news: null,
 	overlay_active: false,

@@ -268,6 +268,9 @@ export const api = {
 	 * or `null` when it is current. For the room nobody else keeps up to date.
 	 */
 	newerGame: (game: string) => invoke<string | null>('newer_game', { game }),
+	/** The engine BAR plays on, or `null` when this one is no older. */
+	newerEngine: (engine: string) =>
+		invoke<string | null>('newer_engine', { engine }),
 	/** What an engine AI declares it can be told; empty when it declares none. */
 	aiOptions: (engine: string, ai: string) =>
 		invoke<ModOption[]>('ai_options', { engine, ai }),

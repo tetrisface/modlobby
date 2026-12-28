@@ -71,6 +71,22 @@ pub async fn download_engine(
 	get(&app, &window, &version).await
 }
 
+/// The engine Beyond All Reason plays on, when it is newer than `engine`.
+///
+/// The engine's half of [`crate::commands::newer_game`], and silent for the
+/// same reason when nobody answers. Apple Silicon has one build and nothing to
+/// move to.
+#[tauri::command]
+pub async fn newer_engine(app: State<'_, App>, engine: String) -> Result<Option<String>> {
+	if content::release::one_engine() {
+		return Ok(None);
+	}
+	let Ok(newest) = newest_version(&app.http).await else {
+		return Ok(None);
+	};
+	Ok(content::newer_than(&engine, &[newest]))
+}
+
 /// [`download_engine`] for a caller that needs the engine before going on;
 /// returns at once when it is already installed.
 pub(crate) async fn get(app: &App, window: &tauri::Window, version: &str) -> Result<String> {
