@@ -2,6 +2,7 @@ import {
 	type JSX,
 	Show,
 	createEffect,
+	createMemo,
 	createSignal,
 	splitProps,
 } from 'solid-js'
@@ -103,12 +104,14 @@ export function EngineButton(
 	},
 ) {
 	const [own, button] = splitProps(props, ['verb', 'starts', 'onClick'])
+	// A conditional prop makes a memo wherever it is read, and a press has no
+	// owner to dispose one.
+	const starts = createMemo(() => own.starts ?? true)
 	return (
 		<button
 			{...button}
 			onClick={(event) => {
-				if (own.starts ?? true)
-					askFirst(own.verb, event.currentTarget, own.onClick)
+				if (starts()) askFirst(own.verb, event.currentTarget, own.onClick)
 				else own.onClick()
 			}}
 		/>

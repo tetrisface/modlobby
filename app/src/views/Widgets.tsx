@@ -1071,6 +1071,9 @@ function Thumb(props: {
 	const count = () => props.images.length
 	const show = (index: number | null) => props.onShow(index, count())
 	const pictured = () => count() > 0 && !failed()
+	// A conditional prop makes a memo wherever it is read, and a press has no
+	// owner to dispose one.
+	const opened = createMemo(() => props.open !== null)
 	// Only the width: the height comes from the row the tile stands in, which
 	// the stylesheet stretches it to.
 	const size = () => ({ width: `${props.tile.width / 16}rem` })
@@ -1111,7 +1114,7 @@ function Thumb(props: {
 					aria-expanded={props.open !== null}
 					onPointerEnter={() => setPeeking(true)}
 					onFocus={() => setPeeking(true)}
-					onClick={() => show(props.open === null ? 0 : null)}
+					onClick={() => show(opened() ? null : 0)}
 				>
 					<img
 						src={src(props.tile, 0)}
