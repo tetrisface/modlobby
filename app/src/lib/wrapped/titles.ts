@@ -424,7 +424,9 @@ export function battleTitles(
 	const pick = victories(season)[index]!
 	const time = `${clock(live.seconds)} OF ${clock(pick.seconds)}`
 	const caption = numbered(season, index)
-	heading(ctx, season.year, pick, t, { caption, time, left: 94, right: 1836 })
+	heading(ctx, season.year, pick, { caption, time, left: 94, right: 1836 })
+	const map = pick.map.toUpperCase()
+	label(ctx, 79, 167, map, 86, { width: 1010, reveal: ease(t * 2.4) })
 	label(ctx, 1826, foot, momentOf(live.shot), 28.8, {
 		color: GOLD,
 		align: 'right',
@@ -434,12 +436,11 @@ export function battleTitles(
 	settings(ctx, pick, 94, foot)
 }
 
-/** Where a clip is from and which battle it is, at the top of it. */
+/** Where a clip is from, when its battle was and against whom, at the top of it. */
 export function heading(
 	ctx: Ctx,
 	year: number,
 	pick: WrappedPick,
-	t: number,
 	{
 		caption,
 		time = `${minutes(pick.seconds)} MIN`,
@@ -448,8 +449,6 @@ export function heading(
 	}: { caption: string; time?: string; left: number; right: number },
 ) {
 	masthead(ctx, year, caption, { left, right, y: 85 })
-	const map = pick.map.toUpperCase()
-	label(ctx, left - 15, 167, map, 86, { width: 1010, reveal: ease(t * 2.4) })
 	const side = { align: 'right', width: 615 } as const
 	label(ctx, right, 145, met(pick), 29, { ...side, color: GOLD, space: 4 })
 	const team = `${teamOf(pick).toUpperCase()}   /   ${time}`

@@ -314,7 +314,7 @@ test('a victory without a team is called solo', () => {
 	expect(solo).not.toMatch(/YOUR TEAM|OTHER TEAMS/)
 })
 
-test('the featured battle by itself says where it is from and which it is, in each of its shots', async () => {
+test('the featured battle by itself says where it is from and against whom, without its map, in each of its shots', async () => {
 	const { ctx, told } = written()
 	const film = filmed()
 	const video = clipVideo(battleClip(film, '')!)
@@ -323,8 +323,10 @@ test('the featured battle by itself says where it is from and which it is, in ea
 		await video.prepare(n, 0)
 		video.draw(ctx, n)
 		const says = told.join('').toUpperCase()
-		for (const word of ['PVE.BAR', film.season.picks[0]!.map, 'BEST MOMENTS'])
+		const { map, opponent } = film.season.picks[0]!
+		for (const word of ['PVE.BAR', opponent, 'BEST MOMENTS'])
 			expect(says).toContain(word.toUpperCase())
+		expect(says).not.toContain(map.toUpperCase())
 	}
 })
 

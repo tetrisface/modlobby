@@ -105,7 +105,7 @@ export function clipVideo({
 			if (counted) {
 				const pick = victories(season)[index]!
 				const caption = 'BEST MOMENTS'
-				heading(ctx, season.year, pick, n / FPS, { caption, ...COUNTS })
+				heading(ctx, season.year, pick, { caption, ...COUNTS })
 				counts(ctx, counted, shot, still)
 				settings(ctx, pick, COUNTS.left, FOOT)
 			} else {
