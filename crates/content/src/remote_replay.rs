@@ -101,6 +101,10 @@ pub fn file_name(answer: &serde_json::Value, id: &ReplayId) -> Result<String, Er
 		.get("fileName")
 		.and_then(serde_json::Value::as_str)
 		.ok_or_else(|| Error::Api("it named no file".to_owned()))?;
+	checked(name)
+}
+
+fn checked(name: &str) -> Result<String, Error> {
 	if !engine_named(name) {
 		return Err(Error::FileName(name.chars().take(120).collect()));
 	}
@@ -129,15 +133,30 @@ pub async fn fetch(
 	id: &ReplayId,
 	data_dir: &Path,
 ) -> Result<PathBuf, Error> {
-	let answer = ask(http, &format!("{}{}", archive.api, id.as_str())).await?;
-	let name = file_name(&answer, id)?;
-	let demos = data_dir.join("demos");
-	let target = demos.join(&name);
-	if carries(&target, id) {
-		return Ok(target);
-	}
+	let name = ask_name(http, archive, id).await?;
+	let target = data_dir.join("demos").join(&name);
+	fetch_to(http, archive, id, Some(&name), &target).await?;
+	Ok(target)
+}
 
-	let incoming = demos.join(INCOMING);
+/// The replay at `target`, fetched from `archive` unless it is there. BAR is
+/// asked for the archive's name of it only when the caller has none.
+pub async fn fetch_to(
+	http: &reqwest::Client,
+	archive: &Archive<'_>,
+	id: &ReplayId,
+	name: Option<&str>,
+	target: &Path,
+) -> Result<(), Error> {
+	if carries(target, id) {
+		return Ok(());
+	}
+	let name = match name {
+		Some(name) => checked(name)?,
+		None => ask_name(http, archive, id).await?,
+	};
+
+	let incoming = target.with_file_name(INCOMING);
 	tokio::fs::create_dir_all(&incoming).await?;
 	let part = incoming.join(format!("{}.sdfz", id.as_str()));
 	let mut url = reqwest::Url::parse(archive.files)
@@ -148,12 +167,21 @@ pub async fn fetch(
 		.push(&name);
 	let downloaded = download(http, url, &part, archive.most).await;
 	if downloaded.is_ok() && carries(&part, id) {
-		tokio::fs::rename(&part, &target).await?;
-		return Ok(target);
+		tokio::fs::rename(&part, target).await?;
+		return Ok(());
 	}
 	let _ = tokio::fs::remove_file(&part).await;
 	downloaded?;
 	Err(Error::Mismatch(id.as_str().to_owned()))
+}
+
+async fn ask_name(
+	http: &reqwest::Client,
+	archive: &Archive<'_>,
+	id: &ReplayId,
+) -> Result<String, Error> {
+	let answer = ask(http, &format!("{}{}", archive.api, id.as_str())).await?;
+	file_name(&answer, id)
 }
 
 /// Whether `path` is a replay whose header names `id`.
@@ -381,6 +409,57 @@ mod tests {
 			.await
 			.unwrap();
 		assert_eq!(again, path);
+	}
+
+	#[tokio::test]
+	async fn a_replay_whose_name_is_known_is_fetched_without_asking_bar() {
+		let server = MockServer::start().await;
+		Mock::given(method("GET"))
+			.and(path(STORED))
+			.respond_with(ResponseTemplate::new(200).set_body_bytes(sdfz(ID)))
+			.expect(1)
+			.mount(&server)
+			.await;
+		let (api, files) = addresses(&server);
+		let dir = tempfile::tempdir().unwrap();
+		let target = dir.path().join("mine.sdfz");
+		let archive = Archive {
+			api: &api,
+			files: &files,
+			most: MOST,
+		};
+
+		// The second time it is there, and nothing is asked for at all.
+		for _ in 0..2 {
+			fetch_to(
+				&crate::http::client("test"),
+				&archive,
+				&id(),
+				Some(NAME),
+				&target,
+			)
+			.await
+			.unwrap();
+		}
+
+		assert!(carries(&target, &id()));
+		let asked = server.received_requests().await.unwrap();
+		assert_eq!(asked.len(), 1, "{asked:?}");
+	}
+
+	#[tokio::test]
+	async fn a_name_from_elsewhere_is_held_to_the_same_rule_as_bars() {
+		let dir = tempfile::tempdir().unwrap();
+		let error = fetch_to(
+			&crate::http::client("test"),
+			&BAR,
+			&id(),
+			Some("../../2026-08-24_03-17-52-397_Map_2026.07.04.sdfz"),
+			&dir.path().join("mine.sdfz"),
+		)
+		.await
+		.unwrap_err();
+		assert!(matches!(error, Error::FileName(_)), "{error}");
 	}
 
 	#[tokio::test]

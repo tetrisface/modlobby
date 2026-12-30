@@ -15,6 +15,7 @@
 
 pub mod api;
 pub mod archive;
+pub mod build_orders;
 pub mod builds;
 pub mod checksum;
 pub mod demo;
@@ -498,6 +499,28 @@ impl Library {
 		self.unpacked_game(display_name)
 			.map(|game| archive::unpacked_files(&game, prefix))
 			.unwrap_or_default()
+	}
+
+	/// The text of every file under `prefix` in the rapid package of that name,
+	/// by the file's: [`Self::game_file`] looks for the package anew each time.
+	pub fn package_texts(&self, display_name: &str, prefix: &str) -> Vec<(String, String)> {
+		let Some(package) = self
+			.rapid_md5(display_name)
+			.map(|md5| Path::new("packages").join(format!("{md5}.sdp")))
+		else {
+			return Vec::new();
+		};
+		let files = self
+			.dirs
+			.all()
+			.find_map(|dir| archive::pooled_files(&dir.join(&package)).ok());
+		files
+			.unwrap_or_default()
+			.into_iter()
+			.filter(|(file, _)| file.to_ascii_lowercase().starts_with(prefix))
+			.filter_map(|(file, object)| Some((file, archive::unpooled(&object).ok()?)))
+			.map(|(file, bytes)| (file, String::from_utf8_lossy(&bytes).into_owned()))
+			.collect()
 	}
 
 	/// Scans every rapid index for the version with this display name.

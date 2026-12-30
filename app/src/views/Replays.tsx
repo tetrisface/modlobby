@@ -10,6 +10,7 @@ import {
 	onMount,
 } from 'solid-js'
 import { Ask } from '../components/Ask'
+import { askFirst } from '../components/EngineButton'
 import { WatchButton } from '../components/WatchButton'
 import type { EngineProgress } from '../ipc/bindings/EngineProgress'
 import type { ReplayView } from '../ipc/bindings/ReplayView'
@@ -175,7 +176,15 @@ export function Replays() {
 													height: `${ROW_HEIGHT}px`,
 													width: '100%',
 												}}
-												onDblClick={() => void play(r())}
+												onDblClick={(event) => {
+													const replay = r()
+													const row = event.currentTarget
+													askFirst(
+														'watch',
+														row.querySelector('.watch-button') ?? row,
+														() => play(replay),
+													)
+												}}
 											>
 												<span class='col-when'>{r().when}</span>
 												<span class='col-map' title={r().map}>

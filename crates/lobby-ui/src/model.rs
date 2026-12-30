@@ -561,13 +561,16 @@ impl From<&MyBattle> for MyBattleView {
 }
 
 /// What of a room's engine, game and map this machine already has.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct ContentView {
 	pub engine: bool,
 	pub game: bool,
 	pub map: bool,
+	/// The app rejoined this room by itself, and fetches nothing for it
+	/// before the player does something in it.
+	pub held: bool,
 }
 
 /// A room with nobody else in it.
@@ -1255,11 +1258,7 @@ pub enum Delta {
 	},
 	Vote(Option<VoteView>),
 	/// Whether the room's engine, game and map are installed here.
-	Content {
-		engine: bool,
-		game: bool,
-		map: bool,
-	},
+	Content(ContentView),
 	/// Whether the room's game and map here are the ones it plays.
 	ContentCheck(ContentCheckView),
 	MyBattle(Option<MyBattleView>),

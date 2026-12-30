@@ -13,9 +13,11 @@
 
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use lobby_runtime::Connector;
 use serde::Serialize;
+use settings::resume::LanHost;
 use spring_protocol::{Endpoint, LoginRequest, Security, Transport, TransportError, Way};
 use tauri::State;
 
@@ -65,6 +67,19 @@ impl Lan {
 
 	fn point_at(&self, addr: Option<SocketAddr>) {
 		*self.target.lock().unwrap_or_else(|e| e.into_inner()) = addr;
+	}
+
+	/// The host of the room we are in or on our way to, which is this machine
+	/// while it hosts.
+	pub fn pointed_at(&self) -> Option<SocketAddr> {
+		*self.target.lock().unwrap_or_else(|e| e.into_inner())
+	}
+
+	/// Puts `rooms` on the network, in place of listening to the real one.
+	#[cfg(test)]
+	pub async fn hears(&self, rooms: Vec<(lan::discover::Announce, IpAddr)>) {
+		let heard = lan::discover::Browser::having_heard(rooms);
+		*self.browser.lock().await = Some(heard);
 	}
 }
 
@@ -127,7 +142,7 @@ pub struct LanRoomView {
 }
 
 /// The name to appear as on the LAN: the LAN row's, else the first account's.
-fn lan_name(app: &State<'_, App>) -> String {
+pub fn lan_name(app: &App) -> String {
 	app.settings
 		.get()
 		.servers
@@ -139,7 +154,7 @@ fn lan_name(app: &State<'_, App>) -> String {
 }
 
 /// Logs the `lan` session in at `addr` as `name`, over from wherever it was.
-async fn connect(app: &State<'_, App>, addr: SocketAddr, name: &str) -> Result<()> {
+pub async fn connect(app: &App, addr: SocketAddr, name: &str) -> Result<()> {
 	let _ = app.client.logout(Some(lan::LAN_ID.into())).await;
 	app.lan.point_at(Some(addr));
 	let endpoint = Endpoint {
@@ -278,9 +293,14 @@ pub async fn lan_stop(app: State<'_, App>) -> Result<()> {
 	};
 	hosted.host.stop("the host closed the room");
 	let _ = app.client.keep_awake(false).await;
+	hang_up(&app).await;
+	Ok(())
+}
+
+/// Ends the session on the LAN, and points it nowhere.
+pub async fn hang_up(app: &App) {
 	let _ = app.client.logout(Some(lan::LAN_ID.into())).await;
 	app.lan.point_at(None);
-	Ok(())
 }
 
 /// The room this machine hosts, or nothing.
@@ -331,10 +351,8 @@ pub async fn lan_rooms(app: State<'_, App>) -> Result<Vec<LanRoomView>> {
 		return Ok(Vec::new());
 	}
 	let mine = app.lan.host.lock().await.as_ref().map(|hosted| hosted.id);
-	let mut held = app.lan.browser.lock().await;
-	let browser = held.get_or_insert_with(lan::discover::Browser::start);
-	Ok(browser
-		.rooms(mine)
+	Ok(heard(&app, mine)
+		.await
 		.into_iter()
 		.map(|found| LanRoomView {
 			id: found.info.id,
@@ -350,6 +368,56 @@ pub async fn lan_rooms(app: State<'_, App>) -> Result<Vec<LanRoomView>> {
 			passworded: found.info.passworded,
 		})
 		.collect())
+}
+
+/// Every room heard lately, but `except`. The first call starts listening, so
+/// it is made only with the local network on.
+async fn heard(app: &App, except: Option<u32>) -> Vec<lan::discover::Found> {
+	let mut held = app.lan.browser.lock().await;
+	let browser = held.get_or_insert_with(lan::discover::Browser::start);
+	browser.rooms(except)
+}
+
+fn address_of(found: &lan::discover::Found) -> SocketAddr {
+	SocketAddr::new(found.addr, found.info.port)
+}
+
+/// The host of the room we are in, by what [`hear_again`] knows it by. `None`
+/// where it is not heard on the network: reached by an address typed in.
+pub async fn host_joined(app: &App) -> Option<LanHost> {
+	let addr = app.lan.pointed_at().filter(|_| lan_on(app))?;
+	let rooms = heard(app, None).await;
+	let host = rooms.iter().find(|found| address_of(found) == addr)?;
+	Some(LanHost {
+		id: host.info.id,
+		addr,
+	})
+}
+
+/// How often the network is asked whether a host has been heard again; a host
+/// announces its room every two seconds.
+const LISTEN_EVERY: Duration = Duration::from_millis(250);
+
+/// Returns once `host`, whose player is `name`, is heard on the network.
+///
+/// A host has no key to prove itself with, so this is as sure as the network
+/// gets: the number drawn for that one opening of the room, announced from the
+/// address and port we were in it on. Both are readable by anybody there, so
+/// what a stranger still has to do is answer at the host's own address.
+pub async fn hear_again(app: &App, host: &LanHost, name: &str) {
+	loop {
+		if lan_on(app) {
+			let same = |found: &lan::discover::Found| {
+				found.info.id == host.id
+					&& address_of(found) == host.addr
+					&& found.info.host == name
+			};
+			if heard(app, None).await.iter().any(same) {
+				return;
+			}
+		}
+		tokio::time::sleep(LISTEN_EVERY).await;
+	}
 }
 
 /// Points `lan` at the room announced as `id` and logs in there, for a join
@@ -368,8 +436,8 @@ pub async fn ensure_connected(app: &State<'_, App>, id: u32) -> Result<()> {
 			.find(id)
 			.ok_or_else(|| ApiError::new("notFound", "that room is no longer on the network"))?
 	};
-	let addr = SocketAddr::new(found.addr, found.info.port);
-	let already = *app.lan.target.lock().unwrap_or_else(|e| e.into_inner()) == Some(addr)
+	let addr = address_of(&found);
+	let already = app.lan.pointed_at() == Some(addr)
 		&& app
 			.client
 			.snapshot()
@@ -489,7 +557,9 @@ pub async fn map_from_host(
 	let state = app
 		.try_state::<App>()
 		.ok_or_else(|| "the app is not up".to_owned())?;
-	let addr = (*state.lan.target.lock().unwrap_or_else(|e| e.into_inner()))
+	let addr = state
+		.lan
+		.pointed_at()
 		.ok_or_else(|| "there is no host to ask".to_owned())?;
 	let dirs = crate::commands::data_dirs_of(&state)
 		.ok_or_else(|| "there is no BAR data directory to write the map into".to_owned())?;

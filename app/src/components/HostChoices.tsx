@@ -2,6 +2,7 @@ import { For, Show, createSignal, onMount } from 'solid-js'
 import type { HostChoice } from '../ipc/bindings/HostChoice'
 import { api, describeError } from '../ipc/client'
 import { clusterLabel, pingLabel } from '../lib/hosting'
+import { EngineButton } from './EngineButton'
 
 /**
  * Where on `server` a lobby could be hosted: the clusters with a room free,
@@ -35,9 +36,11 @@ export function HostChoices(props: {
 				>
 					<For each={listed()}>
 						{(choice) => (
-							<button
+							<EngineButton
 								type='button'
 								class='host-choice'
+								verb='host'
+								starts={choice.cluster !== props.current}
 								disabled={choice.cluster === props.current}
 								onClick={() => props.onPick(choice.cluster)}
 							>
@@ -48,7 +51,7 @@ export function HostChoices(props: {
 									</Show>
 								</span>
 								<span class='muted'>{pingLabel(choice.rttMs)}</span>
-							</button>
+							</EngineButton>
 						)}
 					</For>
 				</Show>

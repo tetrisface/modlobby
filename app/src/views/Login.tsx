@@ -6,6 +6,7 @@ import type { ServerEntry } from '../ipc/bindings/ServerEntry'
 import { isLan } from '../lan/lan'
 import { serverId, serverName } from '../lib/servers'
 import { mainServer } from '../store/lobby'
+import { rejoining } from '../store/resume'
 import { unattended } from '../store/session'
 import { settings } from '../store/settings'
 
@@ -117,7 +118,9 @@ export function Login() {
 						server={id}
 						asksFlags
 						beside={beside()}
-						onDone={() => navigate('/battles', { replace: true })}
+						onDone={() =>
+							navigate(rejoining() ? '/room' : '/battles', { replace: true })
+						}
 					/>
 				)}
 			</Show>

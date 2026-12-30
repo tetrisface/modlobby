@@ -2,6 +2,7 @@ import { useNavigate } from '@solidjs/router'
 import { Show, createSignal } from 'solid-js'
 import type { SetStoreFunction } from 'solid-js/store'
 import type { Settings } from '../ipc/bindings/Settings'
+import { EngineButton } from '../components/EngineButton'
 import { api, describeError } from '../ipc/client'
 import { sessionStatus } from '../lib/servers'
 import { pushNotice } from '../store/chat'
@@ -99,9 +100,9 @@ export function LanServerCard(props: {
 				announced here appear in the battle list by themselves.
 			</p>
 			<div class='server-actions'>
-				<button type='button' class='primary' onClick={() => void host()}>
+				<EngineButton type='button' class='primary' verb='host' onClick={host}>
 					Host a room
-				</button>
+				</EngineButton>
 				<input
 					aria-label='Address'
 					placeholder='Join by address, e.g. 192.168.1.5'

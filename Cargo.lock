@@ -1591,6 +1591,25 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "77ce24cb58228fbb8aa041425bb1050850ac19177686ea6e0f41a70416f56fdb"
 
 [[package]]
+name = "footage"
+version = "0.2.41"
+dependencies = [
+ "content",
+ "image",
+ "lobby-runtime",
+ "recoil",
+ "sandbox",
+ "serde",
+ "sysinfo",
+ "tempfile",
+ "thiserror 2.0.20",
+ "tokio",
+ "tracing",
+ "ts-rs",
+ "widgets",
+]
+
+[[package]]
 name = "foreign-types"
 version = "0.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3214,6 +3233,7 @@ dependencies = [
  "base64 0.23.1",
  "content",
  "dotenvy",
+ "footage",
  "futures-util",
  "game-history",
  "lan",
@@ -3258,6 +3278,7 @@ dependencies = [
  "widgets",
  "windows-sys 0.61.2",
  "wiremock",
+ "wrapped",
  "zip",
 ]
 
@@ -7516,6 +7537,23 @@ name = "wit-bindgen"
 version = "0.57.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1ebf944e87a7c253233ad6766e082e3cd714b5d03812acc24c318f549614536e"
+
+[[package]]
+name = "wrapped"
+version = "0.2.41"
+dependencies = [
+ "content",
+ "flate2",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.20",
+ "tokio",
+ "tracing",
+ "ts-rs",
+ "wiremock",
+]
 
 [[package]]
 name = "writeable"

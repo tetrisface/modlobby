@@ -1,0 +1,266 @@
+[
+	{
+		"year": 2026,
+		"through": "2026-12-27",
+		"battles": 84,
+		"wins": 48,
+		"months": [7, 7, 7, 7, 7, 7, 8, 7, 7, 7, 7, 6],
+		"maps": [
+			{ "name": "Full Metal Plate", "battles": 30 },
+			{ "name": "Supreme Isthmus", "battles": 18 },
+			{ "name": "All That Glitters", "battles": 12 },
+			{ "name": "Ancient Bastion Remake", "battles": 9 },
+			{ "name": "Proving Grounds", "battles": 6 },
+			{ "name": "SpeedMetal BAR", "battles": 5 },
+			{ "name": "Center Command BAR", "battles": 4 }
+		],
+		"homeWins": 17,
+		"modeWins": 8,
+		"mapWins": 12,
+		"streak": { "wins": 10, "first": "2026-04-11", "last": "2026-05-19" },
+		"setbacks": [{ "day": "2026-01-25", "seconds": 3505 }],
+		"awards": { "count": 84, "complete": true },
+		"picks": [
+			{
+				"gameId": "41d4267bd733ba0d13f83e83ee49ec9e",
+				"won": true,
+				"map": "Supreme Isthmus",
+				"day": "2026-05-19",
+				"mode": "Barbarian",
+				"opponent": "Barbarian",
+				"seconds": 3659,
+				"size": 8,
+				"players": [
+					"Ally_0",
+					"Sample_Commander",
+					"Ally_2",
+					"Ally_3",
+					"Ally_4",
+					"Ally_5",
+					"Ally_6",
+					"Ally_7"
+				],
+				"seat": 1,
+				"awards": ["Most combat value destroyed"],
+				"settings": ["8 vs 8", "+40% AI income"],
+				"comparison": {
+					"percent": 97.5,
+					"peers": 5340,
+					"priorPlayers": 257,
+					"priorDefeats": 61
+				},
+				"recording": "2026-05-19_20-12-00-123_Supreme Isthmus 1.7_2026.07.04.sdfz"
+			},
+			{
+				"gameId": "ce773658a1793ff917bc5db8f4012799",
+				"won": true,
+				"map": "Proving Grounds",
+				"day": "2026-03-21",
+				"mode": "Scavengers",
+				"opponent": "Hard Scavengers",
+				"seconds": 3099,
+				"size": 5,
+				"players": ["Ally_0", "Sample_Commander", "Ally_2", "Ally_3", "Ally_4"],
+				"seat": 1,
+				"awards": ["Most combat value destroyed"],
+				"settings": ["4 bosses"],
+				"comparison": {
+					"percent": 94.7,
+					"peers": 5340,
+					"priorPlayers": 64,
+					"priorDefeats": 131
+				},
+				"recording": "2026-03-21_06-34-00-123_Proving Grounds 1.7_2026.07.04.sdfz"
+			},
+			{
+				"gameId": "6541e4d34835e3a1d70141e93db402d9",
+				"won": true,
+				"map": "All That Glitters",
+				"day": "2026-03-25",
+				"mode": "Raptors",
+				"opponent": "Hard Raptors",
+				"seconds": 1934,
+				"size": 7,
+				"players": [
+					"Ally_0",
+					"Sample_Commander",
+					"Ally_2",
+					"Ally_3",
+					"Ally_4",
+					"Ally_5",
+					"Ally_6"
+				],
+				"seat": 1,
+				"awards": ["Most combat value destroyed"],
+				"settings": ["4 queens"],
+				"comparison": {
+					"percent": 94.6,
+					"peers": 5340,
+					"priorPlayers": 179,
+					"priorDefeats": 72
+				},
+				"recording": null
+			}
+		]
+	},
+	{
+		"year": 2026,
+		"through": "2026-12-27",
+		"battles": 4,
+		"wins": 0,
+		"months": [4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+		"maps": [
+			{ "name": "All That Glitters", "battles": 2 },
+			{ "name": "Full Metal Plate", "battles": 1 },
+			{ "name": "Ancient Bastion Remake", "battles": 1 }
+		],
+		"homeWins": 0,
+		"modeWins": 0,
+		"mapWins": 0,
+		"streak": null,
+		"setbacks": [],
+		"awards": null,
+		"picks": [
+			{
+				"gameId": "b70110bdb5441e2655d6ef7bf42e395a",
+				"won": false,
+				"map": "Full Metal Plate",
+				"day": "2026-01-08",
+				"mode": "Barbarian",
+				"opponent": "Barbarian",
+				"seconds": 3734,
+				"size": 6,
+				"players": [
+					"Ally_0",
+					"Sample_Learner",
+					"Ally_2",
+					"Ally_3",
+					"Ally_4",
+					"Ally_5"
+				],
+				"seat": 1,
+				"awards": [],
+				"settings": ["6 vs 8", "+40% AI income"],
+				"comparison": null,
+				"recording": "2026-01-08_02-52-00-123_Full Metal Plate 1.7_2026.07.04.sdfz"
+			}
+		]
+	},
+	{
+		"year": 2026,
+		"through": "2026-12-27",
+		"battles": 1,
+		"wins": 1,
+		"months": [0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0],
+		"maps": [{ "name": "Supreme Isthmus", "battles": 1 }],
+		"homeWins": 1,
+		"modeWins": 1,
+		"mapWins": 1,
+		"streak": { "wins": 1, "first": "2026-06-22", "last": "2026-06-22" },
+		"setbacks": [],
+		"awards": null,
+		"picks": [
+			{
+				"gameId": "db99df186216fa8c68bfdd1409d8885f",
+				"won": true,
+				"map": "Supreme Isthmus",
+				"day": "2026-06-22",
+				"mode": "Raptors",
+				"opponent": "Epic Raptors",
+				"seconds": 2633,
+				"size": 1,
+				"players": ["Sample_Newcomer"],
+				"seat": 0,
+				"awards": [],
+				"settings": ["4 queens"],
+				"comparison": null,
+				"recording": null
+			}
+		]
+	},
+	{
+		"year": 2026,
+		"through": "2026-12-27",
+		"battles": 6,
+		"wins": 6,
+		"months": [0, 0, 0, 0, 0, 0, 0, 6, 0, 0, 0, 0],
+		"maps": [
+			{ "name": "Full Metal Plate", "battles": 4 },
+			{ "name": "All That Glitters", "battles": 1 },
+			{ "name": "SpeedMetal BAR", "battles": 1 }
+		],
+		"homeWins": 4,
+		"modeWins": 3,
+		"mapWins": 4,
+		"streak": { "wins": 6, "first": "2026-08-04", "last": "2026-08-25" },
+		"setbacks": [],
+		"awards": null,
+		"picks": [
+			{
+				"gameId": "4dcf3fd7e017204b7634ca62e424316c",
+				"won": true,
+				"map": "Full Metal Plate",
+				"day": "2026-08-17",
+				"mode": "Scavengers",
+				"opponent": "Hard Scavengers",
+				"seconds": 3868,
+				"size": 5,
+				"players": ["Ally_0", "Sample_Winner", "Ally_2", "Ally_3", "Ally_4"],
+				"seat": 1,
+				"awards": [],
+				"settings": ["4 bosses"],
+				"comparison": null,
+				"recording": "2026-08-17_01-30-00-123_Full Metal Plate 1.7_2026.07.04.sdfz"
+			},
+			{
+				"gameId": "9d4a9299302150e3d0b294fc120db82a",
+				"won": true,
+				"map": "Full Metal Plate",
+				"day": "2026-08-04",
+				"mode": "Scavengers",
+				"opponent": "Hard Scavengers",
+				"seconds": 2806,
+				"size": 8,
+				"players": [
+					"Ally_0",
+					"Sample_Winner",
+					"Ally_2",
+					"Ally_3",
+					"Ally_4",
+					"Ally_5",
+					"Ally_6",
+					"Ally_7"
+				],
+				"seat": 1,
+				"awards": [],
+				"settings": ["4 bosses"],
+				"comparison": null,
+				"recording": "2026-08-04_06-31-00-123_Full Metal Plate 1.7_2026.07.04.sdfz"
+			},
+			{
+				"gameId": "bacd99132f7279c54ee4ee68bef56c9c",
+				"won": true,
+				"map": "Full Metal Plate",
+				"day": "2026-08-21",
+				"mode": "Barbarian",
+				"opponent": "Barbarian",
+				"seconds": 2480,
+				"size": 7,
+				"players": [
+					"Ally_0",
+					"Sample_Winner",
+					"Ally_2",
+					"Ally_3",
+					"Ally_4",
+					"Ally_5",
+					"Ally_6"
+				],
+				"seat": 1,
+				"awards": [],
+				"settings": ["7 vs 8", "+40% AI income"],
+				"comparison": null,
+				"recording": "2026-08-21_07-31-00-123_Full Metal Plate 1.7_2026.07.04.sdfz"
+			}
+		]
+	}
+]

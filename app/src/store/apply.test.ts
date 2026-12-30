@@ -71,7 +71,7 @@ const room: SkirmishView = {
 	},
 	users: [user('me', 0)],
 	me: 'me',
-	content: { engine: true, game: true, map: true },
+	content: { engine: true, game: true, map: true, held: false },
 }
 
 const session: ServerSnapshot = {
@@ -154,14 +154,19 @@ describe('apply', () => {
 	test("a reloaded window has the room's content and its check from the snapshot", () => {
 		applySnapshot({
 			...snapshot,
-			content: { engine: true, game: true, map: false },
+			content: { engine: true, game: true, map: false, held: false },
 			contentCheck: {
 				game: { verdict: 'same', hash: 7 },
 				map: null,
 				mutators: [],
 			},
 		})
-		expect(lobby.content).toEqual({ engine: true, game: true, map: false })
+		expect(lobby.content).toEqual({
+			engine: true,
+			game: true,
+			map: false,
+			held: false,
+		})
 		expect(lobby.contentCheck.game).toEqual({ verdict: 'same', hash: 7 })
 	})
 

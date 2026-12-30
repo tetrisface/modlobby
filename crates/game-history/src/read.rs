@@ -296,6 +296,7 @@ mod tests {
 			game_id: Some([7; 16]),
 			started: 1_762_000_000,
 			length: None,
+			engine: String::new(),
 			script: format!(
 				"[GAME]\n{{\n\tmapname={map};\n\tgametype=Beyond All Reason test-1;\n{game}\
 				\t[MODOPTIONS]\n\t{{\n{modoptions}\t}}\n}}\n"

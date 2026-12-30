@@ -21,7 +21,7 @@ test("the game's own units are asked for once a download brings it", async () =>
 	const space = tweakspaceFor(
 		fakeRoom({
 			log: '#units-after-download',
-			content: () => ({ engine: true, game: game(), map: true }),
+			content: () => ({ engine: true, game: game(), map: true, held: false }),
 		}),
 	)
 	await settle()

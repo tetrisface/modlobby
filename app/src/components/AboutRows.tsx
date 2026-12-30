@@ -29,8 +29,8 @@ export function AboutRows(props: { repo: string; support: string | null }) {
 			</Row>
 			<Row>
 				<p class='muted'>
-					Free software under the MIT licence. The source, the releases and the
-					issues live on GitHub.{' '}
+					Free software under the MIT licence, except the Wrapped film's music
+					and fonts. The source, the releases and the issues live on GitHub.{' '}
 					<button type='button' onClick={() => void openExternal(props.repo)}>
 						Open on GitHub
 					</button>

@@ -3,4 +3,13 @@
 /**
  * What of a room's engine, game and map this machine already has.
  */
-export type ContentView = { engine: boolean; game: boolean; map: boolean }
+export type ContentView = {
+	engine: boolean
+	game: boolean
+	map: boolean
+	/**
+	 * The app rejoined this room by itself, and fetches nothing for it
+	 * before the player does something in it.
+	 */
+	held: boolean
+}

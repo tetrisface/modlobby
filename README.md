@@ -312,7 +312,14 @@ the project pin.
 
 ## License
 
-MIT — see [LICENSE](LICENSE). It covers everything in this repository except `external/`.
+MIT — see [LICENSE](LICENSE). It covers everything in this repository except `external/` and
+two parts of the Wrapped film:
+
+- the Barlow fonts, under the SIL Open Font License ([OFL.txt](app/src/lib/wrapped/assets/OFL.txt))
+- the music, all rights reserved ([hold-the-line.txt](app/src/lib/wrapped/assets/hold-the-line.txt))
+
+The film is written to a video file by [Mediabunny](https://github.com/Vanilagy/mediabunny),
+unmodified, under the MPL-2.0. Its source is there and on npm.
 
 The `external/` submodules are reference material, not dependencies. Nothing from them is
 linked or redistributed: the one `include_str!` of BAR's `modoptions.lua`

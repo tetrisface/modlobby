@@ -184,14 +184,11 @@ pub fn login_holds(logins: State<'_, StartLogins>) -> BTreeMap<String, u64> {
 
 #[cfg(test)]
 mod tests {
-	use std::sync::Arc;
-
 	use settings::MemoryStore;
 	use settings::model::ServerEntry;
-	use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
-	use tokio::net::{TcpListener, TcpStream};
 
 	use super::*;
+	use crate::fake_lobby::{self, FakeLobby};
 
 	const BAR: &str = "server4.beyondallreason.info";
 	const OTHER: &str = "server.example.com";
@@ -282,69 +279,22 @@ mod tests {
 		);
 	}
 
-	/// A lobby without encryption: it greets, takes any login and says the
-	/// flood is over. Whatever else opens the conversation -- `STLS`, a TLS
-	/// hello -- is hung up on, as such a server does to the encrypted ways in.
-	async fn plain_lobby(mut socket: TcpStream) {
-		let (read, mut write) = socket.split();
-		let _ = write.write_all(b"TASSERVER 0.38 * 8201 0\n").await;
-		let mut lines = BufReader::new(read).lines();
-		let mut logged_in = false;
-		while let Ok(Some(line)) = lines.next_line().await {
-			let Some(login) = line.strip_prefix("LOGIN ") else {
-				if logged_in {
-					continue;
-				}
-				return;
-			};
-			let name = login.split(' ').next().unwrap_or_default();
-			let accepted = format!("ACCEPTED {name}\nLOGININFOEND\n");
-			let _ = write.write_all(accepted.as_bytes()).await;
-			logged_in = true;
-		}
-	}
-
-	/// The port of a local listener serving every connection as `plain_lobby`.
-	async fn listening() -> u16 {
-		let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-		let port = listener.local_addr().unwrap().port();
-		tokio::spawn(async move {
-			while let Ok((socket, _)) = listener.accept().await {
-				tokio::spawn(plain_lobby(socket));
-			}
-		});
-		port
-	}
-
 	/// The whole way, with nothing but the app to do it: the settings say
 	/// where, the kept password says as whom, and nobody is asked.
 	#[test]
 	fn the_start_logs_in_with_the_kept_password() {
-		const LOCAL: &str = "127.0.0.1";
 		let dir = tempfile::tempdir().unwrap();
-		let port = tauri::async_runtime::block_on(listening());
-		let settings = settings::Store::open(dir.path()).unwrap();
-		settings
-			.update(|settings| {
-				settings.account.remember_password = true;
-				settings.account.auto_login = true;
-				settings.servers.push(ServerEntry {
-					builtin: None,
-					ports: vec![port],
-					allow_unencrypted: true,
-					..server(LOCAL, "me", None)
-				});
-			})
-			.unwrap();
-		let mut app = App::open(settings);
-		app.credentials = Arc::new(kept(&[(LOCAL, "me")]));
+		let (app, _) = FakeLobby::default().app(dir.path());
 		let logins = StartLogins::default();
 
 		let failures = tauri::async_runtime::block_on(all(&app, &logins));
 
 		assert_eq!(failures, []);
 		let snapshot = tauri::async_runtime::block_on(app.client.snapshot()).unwrap();
-		let session = snapshot.servers.iter().find(|held| held.server == LOCAL);
+		let session = snapshot
+			.servers
+			.iter()
+			.find(|held| held.server == fake_lobby::HOST);
 		assert_eq!(session.and_then(|held| held.me.as_deref()), Some("me"));
 		assert!(logins.holds.lock().unwrap().is_empty());
 	}

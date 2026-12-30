@@ -18,6 +18,7 @@ import type { UserView } from '../ipc/bindings/UserView'
 import type { ModeFilter } from '../ipc/bindings/ModeFilter'
 import { Ghost, createCompletion } from '../components/completion'
 import { dismiss, keepInView } from '../components/dismiss'
+import { EngineButton } from '../components/EngineButton'
 import { createHover } from '../components/hover'
 import { Chevrons, Glyph, RankIcon } from '../components/icons'
 import { HostChoices } from '../components/HostChoices'
@@ -61,6 +62,7 @@ import { sticky } from '../lib/sticky'
 import { pushNotice } from '../store/chat'
 import { gateRefusals, joinRoom } from '../store/gates'
 import { joinMilestone, markJoinAsked } from '../store/join'
+import { rejoining } from '../store/resume'
 import { loginUnattended } from '../store/session'
 import {
 	anyReady,
@@ -408,6 +410,9 @@ export function BattleList() {
 	/** The LAN is a server you are on, not one you host on: it has its own entry. */
 	const hostable = () => readyServers().filter((server) => server !== LAN)
 	const lanOn = () => settings()?.lan.enabled ?? false
+	/** The one place to host, where there is nothing to choose. */
+	const sole = () =>
+		hostable().length === 1 && !lanOn() ? hostable()[0] : undefined
 	let hostPick: HTMLDivElement | undefined
 	createEffect(() => {
 		if (choosing())
@@ -457,6 +462,8 @@ export function BattleList() {
 	const rejoinable = createMemo((): Row | undefined => {
 		const held = remembered()
 		if (held === null || roomServer() !== undefined) return undefined
+		// Already on its way back, after an update's restart.
+		if (rejoining() !== null) return undefined
 		return all().find(
 			(row) => row.battle.id === held.id && row.server === held.server,
 		)
@@ -597,20 +604,21 @@ export function BattleList() {
 					</span>
 				</div>
 				<div class='host-pick host-split' ref={hostPick}>
-					<button
+					<EngineButton
 						class='primary host-main'
+						verb='host'
+						starts={sole() !== undefined}
 						disabled={hostBusy() || (hostable().length === 0 && !lanOn())}
 						aria-expanded={choosing() === 'server'}
 						title='Take over an empty autohost near you and become its boss, or open a room on your network'
 						onClick={() => {
-							// One server and no LAN on offer: there is nothing to choose.
-							const only = hostable()
-							if (only.length === 1 && !lanOn()) return void host(only[0])
+							const server = sole()
+							if (server !== undefined) return host(server)
 							setChoosing(choosing() === 'server' ? null : 'server')
 						}}
 					>
 						Host battle
-					</button>
+					</EngineButton>
 					<button
 						class='primary host-more'
 						disabled={hostBusy() || hostable().length === 0}
@@ -631,14 +639,15 @@ export function BattleList() {
 										<Show when={hostable().length > 1}>
 											<span class='muted'>{serverLabel(server)}</span>
 										</Show>
-										<button
+										<EngineButton
 											type='button'
 											class='host-choice'
-											onClick={() => void host(server)}
+											verb='host'
+											onClick={() => host(server)}
 											title='A nearby autohost with room to spare'
 										>
 											Any nearby
-										</button>
+										</EngineButton>
 										<HostChoices
 											server={server}
 											onPick={(cluster) => void host(server, cluster)}
@@ -652,21 +661,26 @@ export function BattleList() {
 						<div class='popover host-menu' ref={keepInView}>
 							<For each={hostable()}>
 								{(server) => (
-									<button type='button' onClick={() => void host(server)}>
+									<EngineButton
+										type='button'
+										verb='host'
+										onClick={() => host(server)}
+									>
 										on {serverLabel(server)}
-									</button>
+									</EngineButton>
 								)}
 							</For>
 							<Show when={lanOn()}>
-								<button
+								<EngineButton
 									type='button'
+									verb='host'
 									onClick={() => {
 										setChoosing(null)
 										navigate('/lan/host')
 									}}
 								>
 									on the LAN
-								</button>
+								</EngineButton>
 							</Show>
 						</div>
 					</Show>

@@ -46,6 +46,7 @@ vi.mock('@tauri-apps/api/core', () => ({
 	invoke: vi.fn(),
 	convertFileSrc: (path: string, scheme: string) => `${scheme}://${path}`,
 }))
+vi.mock('@tauri-apps/api/event', () => ({ listen: async () => () => {} }))
 
 const OPTIONS: ModOption[] = [
 	{ key: 'options', name: 'Options', desc: '', type: 'section', weight: 1 },
@@ -212,7 +213,12 @@ describe('a room whose game is still being downloaded', () => {
 		})
 		const [game, setGame] = createSignal(false)
 		return {
-			content: () => ({ engine: true, game: game(), map: true }),
+			content: () => ({
+				engine: true,
+				game: game(),
+				map: true,
+				held: false,
+			}),
 			land: async () => {
 				onDisk = true
 				setGame(true)
@@ -268,6 +274,30 @@ describe('a room whose game is still being downloaded', () => {
 		expect(container.querySelector('.setup')?.textContent).not.toContain(
 			"on BAR's default",
 		)
+	})
+
+	test('fetches no engine for a lobby the app rejoined until pressed, and then the rest', async () => {
+		vi.mocked(invoke).mockResolvedValue(null)
+		const calls: Calls = []
+		const content = () => ({
+			engine: false,
+			game: true,
+			map: false,
+			held: true,
+		})
+		const engines = () =>
+			vi
+				.mocked(invoke)
+				.mock.calls.filter(([command]) => command === 'download_engine')
+		const { getByText } = await open(
+			fakeRoom({ content, io: recordingIo(calls) }),
+		)
+		expect(engines()).toHaveLength(0)
+
+		fireEvent.click(getByText('Download the engine'))
+		await settle()
+		expect(engines()).toHaveLength(1)
+		expect(calls).toContainEqual(['downloadMissing', []])
 	})
 
 	test("offers the game's own AIs once it lands", async () => {

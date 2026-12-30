@@ -1,5 +1,6 @@
 import { createEffect, createSignal } from 'solid-js'
 import { recall, remember, suggestions, type Vocabulary } from '../lib/compose'
+import { askFirst } from './EngineButton'
 import { Ghost, createCompletion } from './completion'
 
 /**
@@ -22,12 +23,15 @@ export function Composer(props: {
 	placeholder: string
 	/** What Tab may finish. Read on each press, never cached. */
 	vocabulary: () => Vocabulary
+	/** Whether a line would put us in a game, as an `EngineButton`'s press. */
+	starts?: (line: string) => boolean
 	onSend: (text: string) => void
 }) {
 	const [text, setText] = createSignal('')
 	const [history, setHistory] = createSignal<string[]>([])
 	const [at, setAt] = createSignal(-1)
 	let mirror: HTMLDivElement | undefined
+	let field!: HTMLDivElement
 	/** What was half-typed when the walk back started. */
 	let draft = ''
 
@@ -61,18 +65,29 @@ export function Composer(props: {
 
 	function submit(event: Event) {
 		event.preventDefault()
-		const line = text()
-		if (!line.trim()) return
-		setHistory(remember(history(), line))
+		const message = text()
+		if (!message.trim()) return
+		// It goes out a line at a time, so any of them may start a game.
+		if (message.split('\n').some((line) => props.starts?.(line)))
+			askFirst('send', field, () => send(message))
+		else send(message)
+	}
+
+	function send(message: string) {
+		setHistory(remember(history(), message))
 		setAt(-1)
 		draft = ''
 		put('', 0)
-		props.onSend(line)
+		props.onSend(message)
 	}
 
 	return (
 		<form class='chat-input' onSubmit={submit}>
-			<div class='composer-field' classList={{ merged: shadow()?.merged }}>
+			<div
+				class='composer-field'
+				classList={{ merged: shadow()?.merged }}
+				ref={field}
+			>
 				<textarea
 					ref={completion.ref}
 					rows={1}

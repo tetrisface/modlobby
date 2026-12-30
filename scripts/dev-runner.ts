@@ -7,7 +7,7 @@
  * it when cargo goes, and tauri stops cargo to restart the app on every Rust
  * edit -- so a game started from the dev lobby died with it. Bun's own job
  * ends only what bun started and lets their children go (kill-on-close with
- * silent breakaway, seen 2026-09-30 on bun 1.4.0): the app goes with this
+ * silent breakaway, seen 2026-12-30 on bun 1.5.0): the app goes with this
  * runner, the engine the app started plays on, and the lobby that comes back
  * takes it over. Where there is no such job the app watches for this runner
  * itself (`MODLOBBY_DEV_RUNNER`).

@@ -16,6 +16,8 @@ members = [
     "crates/pve",
     "crates/widgets",
     "crates/lava",
+    "crates/wrapped",
+    "crates/footage",
     "crates/news",
     "crates/recoil",
     "crates/lan",
@@ -27,7 +29,7 @@ members = [
 [workspace.package]
 version = "0.2.41"
 edition = "2024"
-rust-version = "1.100.0"
+rust-version = "1.100.1"
 license = "MIT"
 
 # Line tables keep file:line in this workspace's panics and backtraces; full
@@ -89,6 +91,8 @@ skirmish = { path = "crates/skirmish" }
 pve = { path = "crates/pve" }
 widgets = { path = "crates/widgets" }
 lava = { path = "crates/lava" }
+wrapped = { path = "crates/wrapped" }
+footage = { path = "crates/footage" }
 news = { path = "crates/news" }
 tweaks = { path = "crates/tweaks" }
 modoptions = { path = "crates/modoptions" }

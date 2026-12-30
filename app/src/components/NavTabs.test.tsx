@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render } from '@solidjs/testing-library'
 import { createSignal } from 'solid-js'
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import type { BattleView } from '../ipc/bindings/BattleView'
+import { TITLE } from '../lib/wrapped/season'
 import { NavTabs, type Measure, type NavKey } from './NavTabs'
 
 vi.mock('@tauri-apps/api/core', () => ({
@@ -13,6 +14,7 @@ vi.mock('@tauri-apps/api/core', () => ({
 const NEEDS: Record<NavKey, number> = {
 	battles: 60,
 	skirmish: 70,
+	wrapped: 215,
 	chat: 40,
 	news: 45,
 	widgets: 55,
@@ -23,8 +25,8 @@ const NEEDS: Record<NavKey, number> = {
 }
 const GAP = 18
 const MENU = 30
-/** The seven links and the gaps between them. */
-const ALL_SEVEN = 405 + 6 * GAP
+/** The eight links and the gaps between them. */
+const ALL_LINKS = 405 + NEEDS.wrapped + 7 * GAP
 
 type Props = Parameters<typeof NavTabs>[0]
 
@@ -76,6 +78,7 @@ function mount(width: number, over: Partial<Props> = {}) {
 						unread={0}
 						named={false}
 						news={0}
+						wrapped={true}
 						drag={false}
 						measure={measure}
 						{...over}
@@ -112,13 +115,21 @@ describe('NavTabs', () => {
 			'Widgets',
 			'Replays',
 			'Settings',
+			TITLE,
 		])
 		expect(more(container)).toBeNull()
 	})
 
+	test('Wrapped leaves the row when its season is over', async () => {
+		const { container } = mount(1000, { wrapped: false })
+		await settle()
+		expect(inRow(container)).toHaveLength(7)
+		expect(container.textContent).not.toContain('Wrapped')
+	})
+
 	test('folds from the right, one page at a time, into the menu', async () => {
-		// Six pages, the button and their gaps come to exactly this.
-		const { container } = mount(ALL_SEVEN - 70 + MENU)
+		// Seven pages, the button and their gaps come to exactly this.
+		const { container } = mount(ALL_LINKS - NEEDS.wrapped + MENU)
 		await settle()
 		expect(inRow(container)).toEqual([
 			'Battles',
@@ -127,9 +138,10 @@ describe('NavTabs', () => {
 			'News',
 			'Widgets',
 			'Replays',
+			'Settings',
 		])
 		fireEvent.click(more(container)!)
-		expect(inMenu(container)).toEqual(['Settings'])
+		expect(inMenu(container)).toEqual([TITLE])
 	})
 
 	test('the room you are in stays when only Battles does', async () => {
@@ -148,6 +160,7 @@ describe('NavTabs', () => {
 			'Widgets',
 			'Replays',
 			'Settings',
+			TITLE,
 		])
 	})
 
@@ -165,6 +178,7 @@ describe('NavTabs', () => {
 			'Widgets',
 			'Replays',
 			'Settings',
+			TITLE,
 		])
 	})
 
@@ -198,18 +212,42 @@ describe('NavTabs', () => {
 		)
 	})
 
+	test('the Wrapped tab celebrates behind its title, and has dots there while a film is made', async () => {
+		const [mark, setMark] = createSignal<Props['mark']>('party')
+		const { container } = mount(ALL_LINKS, {
+			get mark() {
+				return mark()
+			},
+		})
+		await settle()
+		const tab = container.querySelector('a[href="/wrapped"]')!
+		expect(tab.textContent).toBe(`${TITLE}🎉`)
+		setMark('dots')
+		expect(tab.textContent).toBe(TITLE)
+		expect(tab.querySelector('.thinking')).not.toBeNull()
+		setMark(null)
+		expect(tab.querySelector('.thinking')).toBeNull()
+	})
+
+	test('a finished generation counts on the Wrapped tab', async () => {
+		const { container } = mount(10_000, { generated: 1 })
+		await settle()
+		const tab = container.querySelector('a[href="/wrapped"]')
+		expect(tab?.querySelector('.badge')?.textContent).toBe('1')
+	})
+
 	test('a row that widens takes its pages back', async () => {
-		const { container, setRoom } = mount(ALL_SEVEN - 70 + MENU)
+		const { container, setRoom } = mount(ALL_LINKS - NEEDS.wrapped + MENU)
 		await settle()
 		expect(more(container)).not.toBeNull()
 		setRoom(1000)
 		await settle()
-		expect(inRow(container)).toHaveLength(7)
+		expect(inRow(container)).toHaveLength(8)
 		expect(more(container)).toBeNull()
 	})
 
 	test('the menu closes on Escape and after picking a page', async () => {
-		const { container } = mount(ALL_SEVEN - 70 + MENU)
+		const { container } = mount(ALL_LINKS - NEEDS.wrapped + MENU)
 		await settle()
 		fireEvent.click(more(container)!)
 		expect(container.querySelector('.nav-menu')).not.toBeNull()
@@ -225,7 +263,7 @@ describe('NavTabs', () => {
 		const { container } = mount(1000, { loggedOut: true })
 		await settle()
 		expect(inRow(container)).toContain('Log in')
-		const { container: tight } = mount(ALL_SEVEN, { loggedOut: true })
+		const { container: tight } = mount(ALL_LINKS, { loggedOut: true })
 		await settle()
 		expect(inRow(tight)).not.toContain('Log in')
 	})

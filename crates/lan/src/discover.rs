@@ -341,6 +341,20 @@ impl Browser {
 		Self { dir, tasks, daemon }
 	}
 
+	/// One with no ear of its own, which has just heard `rooms`: the network
+	/// as a test has it.
+	pub fn having_heard(rooms: impl IntoIterator<Item = (Announce, IpAddr)>) -> Self {
+		let dir = Directory::default();
+		for (info, addr) in rooms {
+			record(&dir, info, addr, true);
+		}
+		Self {
+			dir,
+			tasks: Vec::new(),
+			daemon: None,
+		}
+	}
+
 	/// Every room heard from lately, but `except` — this machine's own —
 	/// in title order.
 	pub fn rooms(&self, except: Option<u32>) -> Vec<Found> {

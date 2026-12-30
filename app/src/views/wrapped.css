@@ -1,0 +1,747 @@
+.wrapped {
+	--amber: #ffbe61;
+	--ice: #82dbdb;
+	--frost: #a4bbc2;
+	--edge: #8dbfca38;
+	height: 100%;
+	overflow: auto;
+	container-type: size;
+	color: #f2f2eb;
+	background:
+		radial-gradient(ellipse at 86% 28%, #1764764d, transparent 53%),
+		radial-gradient(ellipse at 5% 0, #cd83241c, transparent 30%),
+		linear-gradient(116deg, #0d1822, #060d15);
+	font-family: var(--body);
+}
+/* One step of the page: as high as the tab. */
+.wr-content,
+.wr-pane {
+	box-sizing: border-box;
+	min-height: 100cqh;
+	max-width: 104rem;
+	margin: auto;
+	padding: 1.25rem clamp(1.35rem, 4vw, 5rem) 2rem;
+}
+.wr-pane {
+	display: flex;
+	flex-direction: column;
+	justify-content: center;
+	align-items: flex-start;
+}
+.wr-awards,
+.wr-controls {
+	display: flex;
+	align-items: center;
+	gap: 0.6rem;
+	flex-wrap: wrap;
+}
+.wr-stage {
+	--dancers: min(54cqw, 57rem, 112cqh);
+	position: relative;
+}
+.wr-stage .wr-pane > * {
+	max-width: min(44%, 40rem);
+}
+.wrapped .wr-stage p {
+	margin: 1.2rem 0 2rem;
+	color: var(--frost);
+	font-size: 1.12rem;
+}
+/* What is said and what is pressed keep their place and size from step to
+   step: one text lies over the other, and the line has the button's room. */
+.wr-told {
+	display: grid;
+}
+.wr-told p {
+	grid-area: 1 / 1;
+}
+.wr-told b {
+	display: block;
+	font: 600 1.3rem / 1lh var(--display);
+}
+.wr-told small {
+	margin-top: 0.5rem;
+}
+.wr-off {
+	visibility: hidden;
+}
+.wr-act {
+	align-self: stretch;
+	display: flex;
+	align-items: center;
+	gap: 0.6rem;
+	height: 2.75rem;
+}
+/* The battles have their room before they are known. */
+.wr-work {
+	align-self: stretch;
+	min-height: 6.6rem;
+	margin-top: 1rem;
+}
+.wr-work .wr-stages li {
+	grid-template-columns: 10.5rem 1fr 1.2fr;
+	column-gap: 1rem;
+}
+.wr-fetching {
+	flex: 1;
+	display: grid;
+	grid-template-columns: 1fr auto;
+	gap: 0.55rem 1rem;
+}
+.wr-fetching span + span {
+	color: var(--frost);
+}
+.wr-fetching progress {
+	grid-column: 1 / -1;
+}
+/* A line as thin as the build line on the commanders, and as bright at its end. */
+.wrapped progress {
+	appearance: none;
+	width: 100%;
+	height: 2px;
+	border: 0;
+	background: var(--edge);
+}
+.wrapped progress::-webkit-progress-bar {
+	background: none;
+}
+.wrapped progress::-webkit-progress-value {
+	background: linear-gradient(90deg, var(--amber) calc(100% - 2rem), #fff);
+	transition: width 0.3s linear;
+}
+/* Beside the text, in the middle of the tab's height. */
+.wr-commanders {
+	position: absolute;
+	inset: 0;
+	display: flex;
+	align-items: center;
+	justify-content: flex-end;
+	max-width: 104rem;
+	margin: auto;
+	pointer-events: none;
+}
+.wr-commanders canvas {
+	width: var(--dancers);
+	/* The top 80 of its 800 rows are room for the glow over the one at the back.
+	   Only the rows under them have a place in the layout. */
+	margin-top: calc(var(--dancers) * -80 / 1120);
+}
+.wr-year {
+	position: relative;
+}
+/* The first viewing is one scene. The lights go down on the way in, to the
+   dark the film's first frame has, and then the film comes up in its place,
+   alone and as large as the tab lets it, with nothing around its picture:
+   what is done with a film waits for the lights. */
+.wr-first > .wr-film {
+	position: absolute;
+	inset: 0;
+	min-height: 0;
+	background: #03070a;
+	visibility: hidden;
+	opacity: 0;
+}
+.wr-first.wr-dark > .wr-film {
+	visibility: visible;
+	opacity: 1;
+	transition: opacity 0.45s;
+}
+/* In the dark its button is out of reach, or a key would start the film anew. */
+.wr-first.wr-dark > .wr-stage {
+	visibility: hidden;
+	transition: visibility 0s 0.45s;
+}
+.wr-first .wr-screen {
+	width: min(100%, (100cqh - 2rem) * 16 / 9);
+	opacity: 0;
+	background: none;
+	box-shadow: none;
+}
+.wr-first.wr-dark .wr-screen {
+	opacity: 1;
+	transition: opacity 0.6s 0.3s;
+}
+.wr-first :is(.wr-controls, .wr-combat) {
+	display: none;
+}
+/* The lights come up on the summary. */
+.wr-ended > .wr-content {
+	animation: wr-light 0.9s;
+}
+@keyframes wr-light {
+	from {
+		opacity: 0;
+	}
+}
+/* A year kept on this computer is here before it can be missed: its place is
+   empty for that moment, and a slow one shows how it goes. */
+.wr-opening > .wr-stage {
+	animation: wr-late 0s 0.5s backwards;
+}
+@keyframes wr-late {
+	from {
+		visibility: hidden;
+	}
+}
+@media (prefers-reduced-motion: no-preference) {
+	.wrapped {
+		scroll-behavior: smooth;
+	}
+}
+.wrapped small,
+.wr-summary p {
+	display: block;
+	color: var(--frost);
+	font-size: 0.94rem;
+}
+.wrapped h1,
+.wrapped h2,
+.wrapped strong {
+	font: 700 2.2rem / 1.1 var(--display);
+	margin: 0.25rem 0 0;
+	letter-spacing: -0.025em;
+	overflow-wrap: anywhere;
+}
+.wrapped em {
+	font-style: normal;
+	color: var(--amber);
+}
+.wrapped h2 {
+	font-size: clamp(2.6rem, 4vw, 4.2rem);
+}
+.wrapped p {
+	margin: 0.5rem 0;
+	line-height: 1.45;
+}
+.wrapped b {
+	color: #fff;
+}
+.wrapped [role='alert'] {
+	color: #ff9982;
+}
+.wrapped button,
+.wrapped .wr-action {
+	padding: 0.62rem 1.12rem;
+	background: #0c202a;
+	border: 1px solid var(--edge);
+	color: #daedf1;
+	font: 600 0.95rem var(--display);
+	letter-spacing: 0.02em;
+	text-decoration: none;
+	border-radius: 0.18rem;
+	transition:
+		background 0.2s,
+		border-color 0.2s;
+}
+.wrapped button:hover:not(:disabled),
+.wrapped a:hover {
+	border-color: var(--amber);
+	background: #25353b;
+}
+.wrapped .wr-action,
+.wrapped .wr-action:hover:not(:disabled) {
+	color: #15140f;
+	background: var(--amber);
+}
+.wrapped .wr-action:hover {
+	filter: brightness(1.12);
+}
+.wrapped button[aria-pressed='true'] {
+	background: linear-gradient(110deg, #3b3024, #251f1a);
+	color: var(--amber);
+	border-color: var(--amber);
+}
+.wr-film {
+	/* What of the tab's height is not the film's. */
+	--rest: 9rem;
+	max-width: none;
+	align-items: center;
+	padding-block: 1rem;
+}
+.wr-film > * {
+	width: min(100%, max(39rem, (100cqh - var(--rest)) * 16 / 9));
+}
+/* The film leaves the generation its place in the tab. The rows are as wide as
+   the film, and never too narrow for their words. */
+.wr-film:has(.wr-combat) {
+	--rest: 15.5rem;
+}
+.wr-film:has(.wr-combat) > :not(.wr-screen) {
+	min-width: min(100%, 60rem);
+}
+/* As high whatever they say, so the page below stays where it is. */
+.wr-film .wr-controls {
+	flex-wrap: nowrap;
+	height: 2.9rem;
+	margin-top: 0.7rem;
+}
+.wr-film .wr-controls > button {
+	flex: none;
+}
+.wr-film small {
+	flex: 1;
+	max-height: 100%;
+	overflow: hidden;
+	font-size: 0.86rem;
+	line-height: 1.35;
+}
+.wrapped .wr-film .wr-link {
+	padding: 0;
+}
+/* Each battle's stages under what is said of them all. Everything keeps its
+   place whatever is said, and whichever words are on the button. */
+.wr-combat .wr-controls {
+	gap: 1.5rem;
+}
+.wr-combat button {
+	width: 15rem;
+}
+.wr-stages {
+	display: grid;
+	gap: 0.5rem;
+	margin: 0.6rem 0 0;
+	padding: 0;
+	font-size: 0.86rem;
+	line-height: 1.35;
+	color: var(--frost);
+}
+.wr-stages li {
+	display: grid;
+	grid-template-columns: 15rem 1fr 1fr;
+	column-gap: 1.5rem;
+}
+.wr-stages span {
+	overflow: hidden;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+}
+.wr-stages progress {
+	display: block;
+	margin-top: 0.2rem;
+}
+.wr-stages .wr-stage-busy {
+	color: #fff;
+}
+.wr-stages .wr-stage-failed {
+	color: #ff9982;
+}
+.wr-screen {
+	position: relative;
+	background: #030a10;
+	box-shadow: 0 1.1rem 2rem #0004;
+}
+.wr-screen canvas {
+	display: block;
+	width: 100%;
+	aspect-ratio: 16 / 9;
+}
+/* Said over the film's upper band: the picture keeps its height. */
+.wr-screen p {
+	position: absolute;
+	inset: 0 auto auto 0;
+	margin: 0;
+	padding: 0.5rem 0.9rem;
+	color: var(--frost);
+	font-size: 0.86rem;
+}
+.wr-screen:fullscreen {
+	display: flex;
+	flex-direction: column;
+}
+/* Behind a film that fills the screen is the dark of its own bands, also
+   while it comes up. */
+.wr-screen::backdrop {
+	background: #03070a;
+}
+.wr-screen:fullscreen canvas {
+	flex: 1;
+	min-height: 0;
+	object-fit: contain;
+}
+.wr-screen .wr-start,
+.wr-screen .wr-start:hover:not(:disabled) {
+	position: absolute;
+	inset: 0 0 var(--foot, 2.4rem);
+	background: transparent;
+	color: var(--amber);
+	border: 0;
+}
+.wr-start svg {
+	width: clamp(3rem, 12%, 5rem);
+	transition: transform 0.2s;
+}
+.wr-start:hover svg {
+	transform: scale(1.09);
+}
+/* The bar lies over the foot of the picture, on a dark that rises into it and
+   keeps it readable on bright footage: the picture has the whole height. It
+   comes and goes by fading. */
+.wr-bar {
+	position: absolute;
+	inset: auto 0 0;
+	display: flex;
+	align-items: center;
+	gap: 0.7rem;
+	height: 3.6rem;
+	padding: 1.2rem 0.9rem 0 0.5rem;
+	background: linear-gradient(#03070a00, #03070acc 60%);
+	color: var(--frost);
+	font: 500 0.79rem var(--mono);
+	transition: opacity 0.3s;
+}
+/* Gone while the film plays and nothing asks for it: a press there is a press
+   on the picture, and on the whole screen the pointer goes with it. */
+.wr-idle .wr-bar {
+	opacity: 0;
+	pointer-events: none;
+}
+.wr-idle:fullscreen {
+	cursor: none;
+}
+.wrapped .wr-bar button {
+	display: flex;
+	padding: 0.4rem;
+	border: 0;
+	background: transparent;
+}
+.wr-bar svg {
+	width: 1.1rem;
+	fill: none;
+	stroke: currentColor;
+}
+.wr-bar input {
+	flex: 1;
+	min-width: 0;
+	accent-color: var(--amber);
+}
+.wr-bar .wr-volume {
+	flex: 0 1 min(5rem, 12%);
+}
+/* A word beside its mark, in the bar's own letters. */
+.wrapped .wr-bar .wr-skip {
+	align-items: center;
+	gap: 0.35rem;
+	color: inherit;
+	font: inherit;
+}
+.wr-caption {
+	color: var(--ice);
+	font: 500 0.84rem var(--mono);
+	text-transform: uppercase;
+	letter-spacing: 0.14em;
+}
+.wr-summary {
+	flex: 1;
+	min-width: 0;
+}
+.wr-summary dl {
+	display: grid;
+	grid-template-columns: repeat(4, auto);
+	white-space: nowrap;
+	margin: 0.8rem 0 1.1rem;
+}
+.wr-summary dl div {
+	display: flex;
+	flex-direction: column-reverse;
+}
+.wr-summary dt,
+.wr-months {
+	color: var(--frost);
+	font: 500 0.79rem var(--mono);
+}
+.wr-summary dd {
+	margin: 0;
+	font: 700 1.75rem / 1.16 var(--display);
+}
+.wr-summary dl div:nth-child(2) dd,
+.wr-months .peak,
+.wr-months .peak svg {
+	color: var(--amber);
+}
+.wr-months {
+	display: grid;
+	grid-template-columns: repeat(12, 1fr);
+	text-align: center;
+	border-block: 1px solid var(--edge);
+	padding: 0.6rem 0;
+}
+.wr-months svg {
+	display: block;
+	width: 66%;
+	height: clamp(2rem, 4vw, 4.5rem);
+	margin: 0.25rem auto;
+	background: #9bd5db09;
+	color: #52acb6;
+}
+.wr-maps {
+	color: var(--frost);
+	font-size: 0.94rem;
+	margin-block: 0.85rem;
+}
+.wr-maps summary {
+	cursor: pointer;
+}
+.wr-maps > div {
+	max-height: 10rem;
+	overflow-y: auto;
+	margin-top: 0.6rem;
+}
+.wr-maps > div > div {
+	display: grid;
+	grid-template-columns: 1fr 1fr;
+	align-items: center;
+	gap: 0.5rem;
+	padding: 0.2rem;
+	overflow-wrap: anywhere;
+}
+.wr-maps svg {
+	width: 100%;
+	height: 0.52rem;
+	color: var(--ice);
+	background: #9bd5db09;
+}
+.wr-maps > div > div:first-child svg {
+	color: var(--amber);
+}
+.wr-battle .wr-settings {
+	color: var(--ice);
+	font-weight: 600;
+}
+.wrapped button.wr-link {
+	padding: 0.3rem 0;
+	font-size: 0.86rem;
+	border: 0;
+	background: transparent;
+	color: var(--ice);
+}
+.wr-summary p:last-child {
+	margin-bottom: 0;
+}
+.wr-choices {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(min(21rem, 100%), 1fr));
+	/* A victory without a video has its words beside the others' words. */
+	align-items: end;
+	gap: 0.6rem;
+}
+.wr-victory {
+	--foot: 0;
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+}
+.wrapped .wr-choice {
+	grid-area: 2 / 1;
+	text-align: left;
+	color: var(--frost);
+	padding: 0.82rem 1.2rem;
+	min-width: 0;
+}
+.wr-choice strong {
+	display: block;
+	font-size: 1.55rem;
+	color: white;
+	margin: 0.25rem 0;
+}
+.wr-choice[aria-pressed='true'] .wr-caption {
+	color: var(--amber);
+}
+/* A video and the words under it are one card. */
+.wrapped .wr-screen + .wr-choice {
+	border-top-left-radius: 0;
+	border-top-right-radius: 0;
+}
+/* A long name goes on under the arrow, not behind it. */
+.wr-screen + .wr-choice strong {
+	margin-right: 1.6rem;
+}
+.wr-victory .wr-start svg {
+	width: clamp(3rem, 16%, 5rem);
+}
+/* A card's picture has no band above it. */
+.wr-victory .wr-screen p {
+	background: #03070acc;
+}
+/* What is written at the foot of the picture is seen at rest, and not through
+   the bar. */
+.wr-resting:not(:fullscreen) .wr-bar {
+	visibility: hidden;
+}
+.wr-victory .wr-bar {
+	background: linear-gradient(#03070a00, #03070a 45%);
+}
+/* Over the end of the words' first line. */
+.wr-download {
+	grid-area: 2 / 1;
+	place-self: start end;
+	position: relative;
+	display: flex;
+	align-items: center;
+	gap: 0.5rem;
+	max-width: calc(100% - 9rem);
+	padding: 0.45rem 0.6rem;
+}
+.wrapped .wr-download > button {
+	display: flex;
+	padding: 0.4rem;
+}
+.wr-download .icon {
+	width: 1.1rem;
+	height: 1.1rem;
+}
+.wr-download small {
+	overflow: hidden;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+	font-size: 0.86rem;
+}
+.wrapped .wr-download .wr-link {
+	margin-left: 0.3rem;
+	padding: 0;
+}
+.wrapped .wr-menu {
+	display: grid;
+	padding: 0.3rem;
+	background: #0c202a;
+	border-color: var(--edge);
+}
+.wrapped .wr-menu button {
+	padding: 0.5rem 0.8rem;
+	border: 0;
+	text-align: left;
+}
+.wr-battle {
+	display: grid;
+	grid-template-columns: 1fr 1.52fr 1.22fr;
+	padding: 1.5rem 0;
+	border-bottom: 1px solid var(--edge);
+	color: #cbd9dc;
+}
+.wr-battle > div {
+	padding-inline: 1.7rem;
+	border-left: 1px solid var(--edge);
+	min-width: 0;
+}
+.wr-battle > div:first-child {
+	padding-left: 0;
+	border-left: none;
+}
+.wr-battle > div:last-child {
+	padding-right: 0;
+}
+.wr-battle h2 {
+	color: var(--amber);
+	font-size: clamp(2.3rem, 5vw, 5.2rem);
+	line-height: 1;
+	margin: 0.3rem 0;
+}
+.wr-battle small {
+	font-size: 0.84rem;
+	margin-top: 0.4rem;
+}
+.wr-battle p {
+	font-size: 1.04rem;
+	margin-top: 0;
+}
+.wr-awards span {
+	font: 600 0.91rem var(--body);
+	color: var(--amber);
+	overflow-wrap: anywhere;
+}
+.wr-awards span::before {
+	content: '◆';
+	margin-right: 0.45rem;
+	font-size: 0.8em;
+}
+.wr-controls {
+	margin-top: 1rem;
+}
+.wr-battle ul {
+	list-style: none;
+	padding: 0;
+	display: grid;
+	grid-template-columns: 1fr 1fr;
+	gap: 0.22rem 0.5rem;
+	margin: 0.75rem 0 0;
+}
+.wr-battle li {
+	overflow-wrap: anywhere;
+}
+.wr-battle .featured {
+	color: var(--amber);
+	font-weight: 600;
+}
+.wr-battle .featured::before {
+	content: '★ ';
+}
+@media (max-height: 53rem) and (min-width: 56rem) {
+	.wr-content {
+		max-width: clamp(78rem, 163vh, 104rem);
+		padding: 0.6rem 2rem;
+	}
+	.wr-summary h2 {
+		font-size: 2.9rem;
+	}
+	.wr-months svg {
+		height: 2.35rem;
+	}
+	.wrapped h3 {
+		margin: 0.6rem 0;
+	}
+	.wr-battle {
+		padding: 1rem 0;
+	}
+	.wrapped .wr-choice {
+		padding: 0.55rem 1rem;
+	}
+	.wr-controls {
+		margin-top: 0.65rem;
+	}
+}
+@media (max-width: 72rem) {
+	.wr-film .wr-controls > button {
+		padding-inline: 0.7rem;
+		font-size: 0.86rem;
+	}
+}
+@media (max-width: 56rem) {
+	.wr-stage {
+		--dancers: min(100cqw, 75cqh);
+	}
+	.wr-stage .wr-pane {
+		justify-content: flex-start;
+	}
+	.wr-stage .wr-pane > * {
+		max-width: 100%;
+	}
+	.wr-commanders {
+		align-items: flex-end;
+		justify-content: center;
+	}
+	.wr-battle {
+		grid-template-columns: 1fr 2fr;
+		row-gap: 1.2rem;
+	}
+	.wr-battle > div:last-child {
+		grid-column: 1 / -1;
+		border: 0;
+		padding: 0;
+	}
+}
+@media (max-width: 36rem) {
+	.wrapped h1 {
+		font-size: 1.55rem;
+	}
+	.wr-summary dd {
+		font-size: 1.45rem;
+	}
+	.wr-months {
+		font-size: 0.65rem;
+	}
+	.wr-battle {
+		grid-template-columns: 1fr;
+	}
+	.wr-battle > div {
+		padding: 0;
+		border: 0;
+	}
+}

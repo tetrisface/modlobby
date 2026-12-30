@@ -167,6 +167,9 @@ pub struct Room {
 	script_tags: BTreeMap<String, String>,
 	/// Where the player sits, or `None` while watching.
 	seat: Option<Seat>,
+	/// The seat of a player who watches for now; see [`Room::watch_for_now`].
+	#[serde(skip)]
+	kept_seat: Option<Seat>,
 	ais: Vec<Ai>,
 	/// What has been changed in this room, oldest first — the same record the
 	/// tweak pane and the start-box history read online.
@@ -206,6 +209,7 @@ impl Room {
 			engine: engine.into(),
 			script_tags: BTreeMap::new(),
 			seat: Some(Seat::new(0, 0)),
+			kept_seat: None,
 			ais: Vec::new(),
 			history: Vec::new(),
 			next_seq: 0,
@@ -408,8 +412,9 @@ impl Room {
 
 	/// Sits down, or moves. Taking a seat clears ready, as it does online.
 	pub fn take_seat(&mut self, team: u8, ally_team: u8) {
-		let side = self.seat.map_or(0, |held| held.side);
-		let handicap = self.seat.map_or(0, |held| held.handicap);
+		let held = self.seat.or(self.kept_seat.take());
+		let side = held.map_or(0, |held| held.side);
+		let handicap = held.map_or(0, |held| held.handicap);
 		self.seat = Some(Seat {
 			team,
 			ally_team,
@@ -420,6 +425,23 @@ impl Room {
 
 	pub fn release_seat(&mut self) {
 		self.seat = None;
+		self.kept_seat = None;
+	}
+
+	/// Leaves the seat without giving it up: it is still what [`Room::kept`]
+	/// writes down, and what sitting down again takes its faction from.
+	pub fn watch_for_now(&mut self) {
+		self.kept_seat = self.seat.take();
+	}
+
+	/// The room to come back to in another run, the seat left for now
+	/// included, unless an AI has been put on its team since.
+	pub fn kept(&self) -> Self {
+		let free = |seat: &Seat| self.ais.iter().all(|ai| ai.seat.team != seat.team);
+		Self {
+			seat: self.seat.or(self.kept_seat.filter(free)),
+			..self.clone()
+		}
 	}
 
 	/// Sets one of an AI's own options. An empty value puts it back to
@@ -804,6 +826,7 @@ mod tests {
 			engine: true,
 			game: true,
 			map: true,
+			held: false,
 		}
 	}
 
@@ -918,6 +941,7 @@ mod tests {
 			engine: true,
 			game: true,
 			map: true,
+			held: false,
 		});
 		assert_eq!(view.battle.bots[0].owner, view.me);
 	}
@@ -950,6 +974,28 @@ mod tests {
 		room.take_seat(0, 1);
 		assert_eq!(room.seat().unwrap().ally_team, 1);
 		assert_eq!(room.seat().unwrap().side, 3);
+	}
+
+	#[test]
+	fn a_seat_left_for_now_is_kept_with_its_faction() {
+		let mut room = room();
+		room.set_side(3);
+		room.take_seat(0, 1);
+		let seat = room.seat();
+		room.watch_for_now();
+		assert_eq!(room.seat(), None);
+		assert_eq!(room.kept().seat(), seat);
+
+		let mut played = room.clone();
+		played.take_seat(1, 0);
+		assert_eq!(played.seat().unwrap().side, 3);
+
+		// Given up, or an AI's by now, it is nobody's to come back to.
+		let mut given_up = room.clone();
+		given_up.release_seat();
+		assert_eq!(given_up.kept().seat(), None);
+		room.add_ai("a", "BARb", 0, 0, 0);
+		assert_eq!(room.kept().seat(), None);
 	}
 
 	#[test]

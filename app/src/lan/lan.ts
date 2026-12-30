@@ -3,6 +3,7 @@ import type { LanRoomView } from '../ipc/bindings/LanRoomView'
 import { api } from '../ipc/client'
 import { battleKey, type Row } from '../lib/battles'
 import { serverId } from '../lib/servers'
+import { roomServer } from '../store/lobby'
 import type { RoomCaps, RoomModel } from '../views/room/model'
 import { onlineRoom } from '../views/room/online'
 import { lanApi } from './api'
@@ -74,6 +75,10 @@ export function lanRoom(): RoomModel {
 		},
 	}
 }
+
+/** The room we joined, on a server or on the LAN. */
+export const joinedRoom = (): RoomModel =>
+	roomServer() === LAN ? lanRoom() : onlineRoom()
 
 /**
  * Rooms heard on the network as rows of the battle list, tagged with the LAN

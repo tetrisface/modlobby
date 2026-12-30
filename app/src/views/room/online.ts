@@ -11,6 +11,7 @@ import {
 	roomSession,
 	sessions,
 } from '../../store/lobby'
+import { rejoining } from '../../store/resume'
 import { running } from '../../store/running'
 import type { RoomCaps, RoomModel } from './model'
 
@@ -81,6 +82,8 @@ function started(): Running | null {
 }
 
 function exit(): string | null {
+	// Rust is putting us back in it, after an update's restart.
+	if (rejoining() !== null) return null
 	// No connection at all -- logged out, or a launch that reopened on a stale
 	// `#/room` hash. Either way there is no room here to be in. Waiting for
 	// `ready` instead would leave an empty shell on screen indefinitely.

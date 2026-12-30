@@ -95,6 +95,10 @@ async function acceptAndReconnect(server: string): Promise<void> {
  */
 const [holds, setHolds] = createSignal<Record<string, number>>({})
 
+/** Whether the start's logins are still under way or to come. */
+const [starting, setStarting] = createSignal(true)
+export { starting }
+
 /** The soonest held auto-login; the corner counts down to it. */
 export function loginHold(): number | null {
 	const moments = Object.values(holds())
@@ -131,6 +135,7 @@ export async function autoLogin(): Promise<void> {
 			Object.entries(all).filter(([server]) => !(server in held)),
 		),
 	)
+	setStarting(false)
 }
 
 /**

@@ -1,0 +1,24 @@
+[package]
+name = "footage"
+description = "Films a battle's best moments from its recording, in the engine that played it"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+content = { workspace = true }
+image = { workspace = true }
+lobby-runtime = { workspace = true }
+recoil = { workspace = true }
+sandbox = { workspace = true }
+serde = { workspace = true }
+sysinfo = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true }
+tracing = { workspace = true }
+ts-rs = { workspace = true }
+widgets = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }

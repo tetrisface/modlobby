@@ -270,6 +270,7 @@ mod tests {
 					game_id: Some([*id; 16]),
 					started: 1_762_000_000 + u64::from(*id),
 					length: None,
+					engine: String::new(),
 					script: format!(
 						"[GAME]\n{{\n\tmapname=Forge;\n\thosttype=SPADS;\n\tautohostname=Host[EU6][012];\n\
 						 {players}\t[MODOPTIONS]\n\t{{\n{modoptions}\t}}\n}}\n"

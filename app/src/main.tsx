@@ -5,6 +5,7 @@ import { AfterUpdate } from './components/AfterUpdate'
 import { boot } from './ipc/boot'
 import { captureConsole, milestone, reportStart } from './ipc/logging'
 import { setBuild } from './store/build'
+import { resume } from './store/resume'
 import { applySettings } from './store/settings'
 // Bundled, not fetched: a lobby has to look right before the network is up,
 // and the webview's CSP admits no font host. Latin subset, used weights only.
@@ -28,6 +29,7 @@ const start = boot()
 if (start) {
 	applySettings(start.settings)
 	setBuild(start.version)
+	if (start.resumed) void resume(start.resumed)
 }
 
 const root = document.getElementById('root')

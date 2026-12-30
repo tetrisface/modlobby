@@ -1,3 +1,4 @@
+import { askFirst } from '../../components/EngineButton'
 import { bossesOf, freeTeam, isBoss } from '../../lib/roster'
 import type { RoomModel } from './model'
 
@@ -188,7 +189,11 @@ export async function moveTo(
 		const me = room.me()
 		const held = me === null ? undefined : room.users()[me]?.battleStatus
 		if (held?.player && held.allyTeam === allyTeam) return
-		await room.io.takeSeat(ourTeam(room), allyTeam)
+		const sit = () => room.io.takeSeat(ourTeam(room), allyTeam)
+		if (held?.player) return sit()
+		// Only a seat lost while its row was held gets here without one.
+		const team = document.querySelector(`[data-ally="${allyTeam}"] .team-head`)
+		await askFirst('join', team ?? document.body, sit)
 		return
 	}
 	if (target.kind === 'bot' && target.mine) {

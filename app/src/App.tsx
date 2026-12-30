@@ -7,6 +7,7 @@ import {
 	createEffect,
 	createMemo,
 	createSignal,
+	lazy,
 	on,
 	onCleanup,
 	onMount,
@@ -20,6 +21,7 @@ import { Glyph, IconSprite } from './components/icons'
 import { Thinking } from './components/Thinking'
 import { NavParty } from './components/NavParty'
 import { NavTabs } from './components/NavTabs'
+import { EngineButton, GenerationAsk } from './components/EngineButton'
 import { PlayerMenu } from './components/PlayerMenu'
 import { TranslationMenu } from './components/Translation'
 import {
@@ -36,6 +38,7 @@ import { type Size, onceOnDisplay, pageSize } from './lib/onDisplay'
 import { localStore } from './lib/resize'
 import { headCount, rememberSeen } from './lib/seen'
 import { serverId } from './lib/servers'
+import { wrappedOffered } from './lib/wrapped/season'
 import {
 	clickAway,
 	fieldToLeave,
@@ -77,6 +80,12 @@ import {
 	watchWidgetUpdates,
 } from './store/widgets'
 import { watchLaunch } from './store/launch'
+import {
+	followGeneration,
+	watchPlay,
+	wrappedCount,
+	wrappedMark,
+} from './store/wrapped'
 import { declineEdgeLine, offersEdgeLine, over, setOver } from './store/overlay'
 import { autoLogin, loginHold, noticeLoginFailure } from './store/session'
 import {
@@ -110,6 +119,11 @@ import { OnlineRoom } from './views/room/OnlineRoom'
 import { SkirmishRoom } from './views/room/SkirmishRoom'
 import { SettingsView } from './views/Settings'
 import { Widgets } from './views/Widgets'
+
+/** The film's code and fonts are no part of the first screen. */
+const Wrapped = lazy(async () => ({
+	default: (await import('./views/Wrapped')).Wrapped,
+}))
 
 type SettingsEvent = { changed: Settings } | { invalid: string }
 
@@ -319,6 +333,7 @@ function Layout(props: ParentProps) {
 				.catch(() => {})
 		onCleanup(watchUpdates())
 		onCleanup(watchLaunch())
+		onCleanup(watchPlay(() => route.pathname === '/skirmish'))
 	})
 	/** Why the last look failed, said in the tooltip for a while, not forever. */
 	const [failedFor, setFailedFor] = createSignal<string | null>(null)
@@ -352,6 +367,9 @@ function Layout(props: ParentProps) {
 	/** Which page is up: a room page carries the game buttons itself. */
 	const route = useLocation()
 	const navigate = useNavigate()
+	createEffect(
+		() => void api.noteView(route.pathname + route.search).catch(() => {}),
+	)
 
 	/**
 	 * Some displays go black on every switch away from a game that covers them
@@ -527,7 +545,11 @@ function Layout(props: ParentProps) {
 			// On an ordinary start the settings came with the page and are in
 			// place already (`main.tsx`); a reloaded page asks for them.
 			const start = boot()
-			if (!start) applySettings(await api.getSettings())
+			if (!start) {
+				applySettings(await api.getSettings())
+				// Ahead of the lobby, where arriving takes a seat.
+				await followGeneration()
+			}
 			// A settings file this build could not parse was kept and started
 			// past; the user hears it once, here.
 			const recovered = start ? start.recovered : await api.settingsRecovered()
@@ -610,6 +632,9 @@ function Layout(props: ParentProps) {
 					unreadWhere={unreadWhere()}
 					news={unreadNews()}
 					widgets={widgetBadge()}
+					generated={wrappedCount()}
+					mark={wrappedMark()}
+					wrapped={wrappedOffered()}
 					drag={!fullscreen() && !over()}
 				/>
 				{/* Small and out of the way, level with the account: the
@@ -620,12 +645,13 @@ function Layout(props: ParentProps) {
 						{(found) => (
 							<>
 								<Show when={hasUpdate()}>
-									<button
+									<EngineButton
 										type='button'
 										class='primary'
+										verb='update'
 										title={updateTitle()}
 										disabled={downloading() !== null}
-										onClick={() => void installUpdate()}
+										onClick={installUpdate}
 									>
 										{/* Says what the click costs: fetched already, it only
                         restarts; otherwise it fetches first. */}
@@ -634,7 +660,7 @@ function Layout(props: ParentProps) {
 											{' '}
 											· {downloading()}%
 										</Show>
-									</button>
+									</EngineButton>
 								</Show>
 								<button
 									type='button'
@@ -727,6 +753,7 @@ function Layout(props: ParentProps) {
 			<main class='main'>{props.children}</main>
 			<Notices />
 			<PlayerMenu />
+			<GenerationAsk />
 			<TranslationMenu />
 			{/* The ways out, for the pages that have no room card: the card draws
           these itself, in its own column, so they are never in two corners
@@ -819,6 +846,7 @@ export function App() {
 			<Route path='/news' component={News} />
 			<Route path='/widgets' component={Widgets} />
 			<Route path='/replays' component={Replays} />
+			<Route path='/wrapped' component={Wrapped} />
 			<Route path='/presets' component={PresetsPage} />
 			<Route path='/skirmish' component={SkirmishRoom} />
 			<Route path='/room' component={OnlineRoom} />
@@ -827,6 +855,8 @@ export function App() {
           the same component with none of that around it. */}
 			<Route path='/room/tweaks' component={OnlineRoom} />
 			<Route path='/settings' component={SettingsView} />
+			{/* An update's restart may name a view this version does not have. */}
+			<Route path='*' component={Home} />
 		</HashRouter>
 	)
 }

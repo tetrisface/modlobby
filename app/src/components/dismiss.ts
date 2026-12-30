@@ -28,7 +28,10 @@ export function keepInView(el: HTMLElement) {
 	})
 }
 
-export function dismiss(root: () => Node | undefined, close: () => void) {
+export function dismiss(
+	root: () => Pick<Node, 'contains'> | undefined,
+	close: () => void,
+) {
 	const onDown = (event: MouseEvent) => {
 		if (root()?.contains(event.target as Node)) return
 		close()

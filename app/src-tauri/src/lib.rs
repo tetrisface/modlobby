@@ -6,7 +6,10 @@ mod autologin;
 mod boxes;
 mod commands;
 mod engine;
+#[cfg(test)]
+mod fake_lobby;
 mod flash;
+mod footage;
 mod game_history;
 mod ingame;
 mod lan;
@@ -14,6 +17,7 @@ mod lava;
 mod logging;
 mod overlay;
 mod presets;
+mod resume;
 mod screen;
 mod servers;
 mod state;
@@ -23,6 +27,7 @@ mod transport;
 mod update;
 mod widgets;
 mod win;
+mod wrapped;
 
 use tauri::{Emitter, Manager};
 
@@ -71,14 +76,17 @@ struct Boot {
 	/// The version the start is installing ahead of the app, if one was kept.
 	kept_update: Option<String>,
 	version: update::VersionView,
+	/// Where an update's restart left the player, on the start it ends in.
+	resumed: Option<resume::Resumed>,
 }
 
-fn boot_script(app: &state::App, staged: &update::Staged) -> String {
+fn boot_script(app: &state::App, staged: &update::Staged, resume: &resume::Resume) -> String {
 	let boot = Boot {
 		settings: app.settings.get(),
 		recovered: app.settings.recovered().map(str::to_owned),
 		kept_update: staged.resuming().map(str::to_owned),
 		version: update::app_version(),
+		resumed: resume.resumed(),
 	};
 	// JSON is a JavaScript expression as it stands.
 	let boot = serde_json::to_string(&boot).expect("boot serialises");
@@ -322,7 +330,8 @@ pub fn run() {
 
 	// Picks up a download an earlier run left waiting.
 	let staged = update::Staged::open(app.settings.dir());
-	let boot = boot_script(&app, &staged);
+	let resume = resume::Resume::open(app.settings.dir());
+	let boot = boot_script(&app, &staged, &resume);
 
 	let builder = tauri::Builder::default();
 	// Lets an agent drive this window through the Tauri MCP server. Debug
@@ -342,7 +351,10 @@ pub fn run() {
 		// Held from here rather than from `setup`, so the logins the start
 		// makes by itself need not wait for a window to begin.
 		.manage(staged)
+		.manage(resume)
 		.manage(app)
+		.manage(wrapped::Saving::default())
+		.manage(footage::Filming::default())
 		.manage(log_filter.clone())
 		.manage(autologin::StartLogins::default())
 		.append_invoke_initialization_script(boot)
@@ -469,6 +481,7 @@ pub fn run() {
 			let from_host_handle = handle.clone();
 			let sources_handle = handle.clone();
 			let bar_handle = handle.clone();
+			let filming_handle = handle.clone();
 			let track_handle = handle.clone();
 			let (adopt_asked, adopted) = tokio::sync::oneshot::channel();
 			tauri::async_runtime::spawn(async move {
@@ -559,6 +572,13 @@ pub fn run() {
 						})
 					}))
 					.await;
+				// The engine films a battle for the better part of an hour and
+				// starts over after a game: one only watched waits for a click.
+				let _ = client
+					.set_launch_hold(std::sync::Arc::new(move || {
+						filming_handle.state::<footage::Filming>().under_way()
+					}))
+					.await;
 				// Who asks GitHub whether a mod's commit is on its branch,
 				// before a trusted repository's mod may run.
 				let _ = client
@@ -645,9 +665,10 @@ pub fn run() {
 				// The start's logins, which wait behind that install where
 				// there is one to make. With nothing kept they are under way
 				// already (see below `build`) and this only joins them.
+				// The lobby an update's restart left is rejoined as they land.
 				let logins = updates.clone();
 				tauri::async_runtime::spawn(async move {
-					autologin::run(&logins).await;
+					tokio::join!(autologin::run(&logins), resume::run(&logins));
 				});
 				// One small request when a look is due, and the nav says what
 				// it found -- fetching it too when `updates.download` says so.
@@ -663,6 +684,7 @@ pub fn run() {
 			Ok(())
 		})
 		.register_asynchronous_uri_scheme_protocol(thumbs::SCHEME, thumbs::serve)
+		.register_asynchronous_uri_scheme_protocol(footage::SCHEME, footage::serve)
 		.invoke_handler(tauri::generate_handler![
 			lava::lava_room,
 			widgets::widget_usage,
@@ -747,6 +769,10 @@ pub fn run() {
 			autologin::auto_login,
 			autologin::login_holds,
 			update::note_trouble,
+			resume::note_view,
+			resume::note_generation,
+			resume::noted_generation,
+			resume::rejoined,
 			commands::flash_engine,
 			commands::engine_in_front,
 			commands::engine_has_window,
@@ -810,6 +836,21 @@ pub fn run() {
 			commands::open_data_dir,
 			commands::open_maps_dir,
 			commands::open_games_dir,
+			wrapped::wrapped_season,
+			wrapped::wrapped_build_orders,
+			wrapped::wrapped_save_begin,
+			wrapped::wrapped_save_write,
+			wrapped::wrapped_save_finish,
+			wrapped::wrapped_save_cancel,
+			wrapped::wrapped_show_saved,
+			footage::wrapped_footage,
+			footage::wrapped_footage_needs,
+			footage::wrapped_footage_size,
+			footage::wrapped_footage_delete,
+			footage::wrapped_engines,
+			footage::wrapped_film,
+			footage::wrapped_filming,
+			footage::wrapped_film_cancel,
 			commands::open_replays_dir,
 			commands::open_mod_settings_dir,
 			commands::run_game_outside_sandbox,

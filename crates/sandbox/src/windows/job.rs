@@ -3,12 +3,16 @@
 
 use windows::Win32::Foundation::{CloseHandle, HANDLE};
 use windows::Win32::System::JobObjects::{
-	AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_UILIMIT_DESKTOP,
-	JOB_OBJECT_UILIMIT_EXITWINDOWS, JOB_OBJECT_UILIMIT_GLOBALATOMS, JOB_OBJECT_UILIMIT_HANDLES,
-	JOB_OBJECT_UILIMIT_READCLIPBOARD, JOB_OBJECT_UILIMIT_SYSTEMPARAMETERS,
-	JOB_OBJECT_UILIMIT_WRITECLIPBOARD, JOBOBJECT_BASIC_UI_RESTRICTIONS,
-	JobObjectBasicUIRestrictions, SetInformationJobObject, TerminateJobObject,
+	AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_AFFINITY,
+	JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, JOB_OBJECT_LIMIT_PRIORITY_CLASS,
+	JOB_OBJECT_UILIMIT_DESKTOP, JOB_OBJECT_UILIMIT_EXITWINDOWS, JOB_OBJECT_UILIMIT_GLOBALATOMS,
+	JOB_OBJECT_UILIMIT_HANDLES, JOB_OBJECT_UILIMIT_READCLIPBOARD,
+	JOB_OBJECT_UILIMIT_SYSTEMPARAMETERS, JOB_OBJECT_UILIMIT_WRITECLIPBOARD,
+	JOBOBJECT_BASIC_UI_RESTRICTIONS, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
+	JobObjectBasicUIRestrictions, JobObjectExtendedLimitInformation, SetInformationJobObject,
+	TerminateJobObject,
 };
+use windows::Win32::System::Threading::BELOW_NORMAL_PRIORITY_CLASS;
 use windows::core::PCWSTR;
 
 pub(crate) struct Job(HANDLE);
@@ -47,6 +51,29 @@ impl Job {
 			.map_err(|err| failed("restricting", err))?;
 			Ok(job)
 		}
+	}
+
+	/// Ends what is in the job when modlobby goes, however that happens, and
+	/// lets everything else on the machine go first. It runs on the logical
+	/// CPUs of `cpus` only, where that names any.
+	pub(crate) fn subordinate(&self, cpus: Option<u64>) -> Result<(), String> {
+		let mut limits = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
+		limits.BasicLimitInformation.LimitFlags =
+			JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | JOB_OBJECT_LIMIT_PRIORITY_CLASS;
+		limits.BasicLimitInformation.PriorityClass = BELOW_NORMAL_PRIORITY_CLASS.0;
+		if let Some(cpus) = cpus {
+			limits.BasicLimitInformation.LimitFlags |= JOB_OBJECT_LIMIT_AFFINITY;
+			limits.BasicLimitInformation.Affinity = cpus as usize;
+		}
+		unsafe {
+			SetInformationJobObject(
+				self.0,
+				JobObjectExtendedLimitInformation,
+				&limits as *const _ as _,
+				size_of_val(&limits) as u32,
+			)
+		}
+		.map_err(|err| format!("subordinating the job: {err}"))
 	}
 
 	pub(crate) fn assign(&self, process: HANDLE) -> Result<(), String> {

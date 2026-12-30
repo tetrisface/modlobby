@@ -1,5 +1,6 @@
 import { createStore } from 'solid-js/store'
 import type { ContentCheckView } from '../ipc/bindings/ContentCheckView'
+import type { ContentView } from '../ipc/bindings/ContentView'
 import type { BattleView } from '../ipc/bindings/BattleView'
 import type { EngineStatus } from '../ipc/bindings/EngineStatus'
 import type { GameRunningView } from '../ipc/bindings/GameRunningView'
@@ -39,7 +40,7 @@ export type LobbyState = {
 	servers: Record<string, ServerState>
 	engine: EngineStatus
 	/** Whether this machine has the room's engine, game and map. */
-	content: { engine: boolean; game: boolean; map: boolean } | null
+	content: ContentView | null
 	/** The room's game and map here held to the checksums it announced. */
 	contentCheck: ContentCheckView
 	download: DownloadStatus

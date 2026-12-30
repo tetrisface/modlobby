@@ -167,8 +167,17 @@ pub fn from_package(data_dir: &Path, package_md5: &str, file: &str) -> Result<Ve
 	let handle = std::fs::File::open(&object).map_err(|_| Error::NotPooled {
 		file: file.to_owned(),
 	})?;
+	Ok(unpack(handle)?)
+}
+
+/// The contents of the pool's file at `object`.
+pub(crate) fn unpooled(object: &Path) -> std::io::Result<Vec<u8>> {
+	unpack(std::fs::File::open(object)?)
+}
+
+fn unpack(object: std::fs::File) -> std::io::Result<Vec<u8>> {
 	let mut contents = Vec::new();
-	GzDecoder::new(handle)
+	GzDecoder::new(object)
 		.take(MOST_WE_WILL_READ)
 		.read_to_end(&mut contents)?;
 	Ok(contents)
@@ -231,6 +240,31 @@ mod tests {
 		);
 		let got = from_package(dir.path(), &package, "modoptions.lua").unwrap();
 		assert_eq!(got, b"return { { key = 'x' } }");
+	}
+
+	#[test]
+	fn a_folder_of_a_game_is_read_in_one_go_and_a_missing_game_has_nothing() {
+		let dir = tempfile::tempdir().unwrap();
+		let files: [(&str, &[u8]); 3] = [
+			("Units/wind.lua", b"wind"),
+			("modinfo.lua", b"x"),
+			("units/lab.lua", b"lab"),
+		];
+		let package = install(dir.path(), &files);
+		let md5 = "0".repeat(32);
+		let sdp = |name: &str| dir.path().join("packages").join(format!("{name}.sdp"));
+		std::fs::rename(sdp(&package), sdp(&md5)).unwrap();
+		let repo = dir.path().join("rapid").join("host").join("byar");
+		std::fs::create_dir_all(&repo).unwrap();
+		let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+		writeln!(gz, "byar:test,{md5},,Game 1").unwrap();
+		std::fs::write(repo.join("versions.gz"), gz.finish().unwrap()).unwrap();
+
+		let library = crate::Library::new(crate::DataDirs::only(dir.path()));
+		let units = [("Units/wind.lua", "wind"), ("units/lab.lua", "lab")]
+			.map(|(name, text)| (name.to_owned(), text.to_owned()));
+		assert_eq!(library.package_texts("Game 1", "units/"), units);
+		assert!(library.package_texts("Game 2", "units/").is_empty());
 	}
 
 	#[test]

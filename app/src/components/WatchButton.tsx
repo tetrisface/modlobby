@@ -1,5 +1,6 @@
 import { Show } from 'solid-js'
 import type { WatchStep } from '../lib/watch'
+import { EngineButton } from './EngineButton'
 import { SyncIcon } from './icons'
 
 /**
@@ -13,8 +14,10 @@ export function WatchButton(props: {
 }) {
 	const fill = () => `${Math.round((props.step?.fraction ?? 0) * 100)}%`
 	return (
-		<button
+		<EngineButton
 			class='watch-button'
+			verb='watch'
+			starts={props.step === null}
 			classList={{ watching: props.step !== null }}
 			disabled={props.disabled}
 			title={props.step?.title}
@@ -29,6 +32,6 @@ export function WatchButton(props: {
 					</>
 				)}
 			</Show>
-		</button>
+		</EngineButton>
 	)
 }

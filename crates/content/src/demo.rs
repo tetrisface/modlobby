@@ -19,11 +19,15 @@ const MAGIC: &[u8] = b"spring demofile";
 /// Where each field we need sits, from the top of the header.
 const VERSION_AT: usize = 16;
 const HEADER_SIZE_AT: usize = 20;
+/// `versionString`: the engine's version, ended by a NUL.
+const ENGINE_AT: usize = 24;
 /// `gameID`: sixteen bytes, all zero when the engine had none to write.
 const GAME_ID_AT: usize = 280;
 /// `unixTime`: when the game started, in seconds, as a `u64`.
 const UNIX_TIME_AT: usize = 296;
 const SCRIPT_SIZE_AT: usize = 304;
+/// `demoStreamSize`: bytes of recorded packets after the script.
+pub(crate) const STREAM_SIZE_AT: usize = 308;
 /// Everything up to and including `scriptSize`.
 const NEEDED: usize = SCRIPT_SIZE_AT + 4;
 /// `gameTime` and `wallclockTime`, in seconds. The engine fills them in at
@@ -138,8 +142,13 @@ pub fn script_from_bytes(head: &[u8]) -> Result<String, Error> {
 	};
 
 	// Trailing NULs: the engine writes the script with its terminator.
-	let script = script.split(|byte| *byte == 0).next().unwrap_or(script);
-	Ok(String::from_utf8_lossy(script).into_owned())
+	Ok(text(script))
+}
+
+/// The text before the first NUL.
+fn text(bytes: &[u8]) -> String {
+	let text = bytes.split(|byte| *byte == 0).next().unwrap_or(bytes);
+	String::from_utf8_lossy(text).into_owned()
 }
 
 /// The start script from a replay on disk, compressed (`.sdfz`) or not.
@@ -156,6 +165,8 @@ pub struct Head {
 	pub started: u64,
 	/// `None` for a game left before its game over, whose header keeps zeros.
 	pub length: Option<Length>,
+	/// The version of the engine it was recorded on, whatever its file is named.
+	pub engine: String,
 	pub script: String,
 }
 
@@ -167,16 +178,7 @@ pub fn head(path: impl AsRef<Path>) -> Result<Head, Error> {
 /// The head from a replay's bytes, reading exactly the header and the script
 /// and none of the demo stream after them, which is what makes a replay large.
 pub fn head_from_reader(mut reader: impl Read) -> Result<Head, Error> {
-	let mut bytes = Vec::with_capacity(LENGTH_NEEDED);
-	(&mut reader)
-		.take(LENGTH_NEEDED as u64)
-		.read_to_end(&mut bytes)?;
-	check(&bytes, LENGTH_NEEDED)?;
-
-	let end = script_span(&bytes)?.end;
-	let rest = end.saturating_sub(bytes.len());
-	reader.take(rest as u64).read_to_end(&mut bytes)?;
-
+	let bytes = opening(&mut reader)?;
 	let id: [u8; 16] = bytes[GAME_ID_AT..GAME_ID_AT + 16]
 		.try_into()
 		.expect("sixteen bytes");
@@ -187,12 +189,25 @@ pub fn head_from_reader(mut reader: impl Read) -> Result<Head, Error> {
 		game_id: id.iter().any(|byte| *byte != 0).then_some(id),
 		started: u64::from_le_bytes(started),
 		length: length_from_bytes(&bytes)?.ended(),
+		engine: text(&bytes[ENGINE_AT..GAME_ID_AT]),
 		script: script_from_bytes(&bytes)?,
 	})
 }
 
+/// The header and the start script, leaving `reader` where the stream begins.
+pub(crate) fn opening(reader: &mut impl Read) -> Result<Vec<u8>, Error> {
+	let mut bytes = Vec::with_capacity(LENGTH_NEEDED);
+	reader.take(LENGTH_NEEDED as u64).read_to_end(&mut bytes)?;
+	check(&bytes, LENGTH_NEEDED)?;
+
+	let end = script_span(&bytes)?.end;
+	let rest = end.saturating_sub(bytes.len());
+	reader.take(rest as u64).read_to_end(&mut bytes)?;
+	Ok(bytes)
+}
+
 /// A replay's bytes from the top, decompressed when it is an `.sdfz`.
-fn open(path: &Path) -> Result<Box<dyn Read>, Error> {
+pub(crate) fn open(path: &Path) -> Result<Box<dyn Read>, Error> {
 	let file = std::fs::File::open(path)?;
 	let compressed = path
 		.extension()
@@ -315,8 +330,9 @@ mod tests {
 	}
 
 	#[test]
-	fn the_head_carries_the_game_id_and_when_it_started() {
+	fn the_head_carries_the_game_id_when_it_started_and_its_engine() {
 		let mut bytes = demo("[GAME]{}", KNOWN_VERSION);
+		bytes[ENGINE_AT..ENGINE_AT + 10].copy_from_slice(b"2025.06.24");
 		let id: [u8; 16] = std::array::from_fn(|at| at as u8 + 1);
 		bytes[GAME_ID_AT..GAME_ID_AT + 16].copy_from_slice(&id);
 		bytes[UNIX_TIME_AT..UNIX_TIME_AT + 8].copy_from_slice(&1_762_000_000_u64.to_le_bytes());
@@ -325,6 +341,7 @@ mod tests {
 
 		assert_eq!(head.game_id, Some(id));
 		assert_eq!(head.started, 1_762_000_000);
+		assert_eq!(head.engine, "2025.06.24");
 	}
 
 	#[test]

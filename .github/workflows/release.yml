@@ -186,11 +186,15 @@ jobs:
         if: runner.os == 'Linux'
         # The runner's apt mirrors have stalled a fetch for over an hour without
         # an error. Each try is cut short and retried instead.
+        # The AppImage carries the GStreamer plugins installed here: WebKitGTK
+        # plays no sound without them, and it looks for a system's own in
+        # Debian's folder only.
         run: |
           for try in 1 2 3; do
             sudo timeout 3m apt-get update &&
               sudo timeout 5m apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget file \
-                libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev &&
+                libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev \
+                gstreamer1.0-plugins-base gstreamer1.0-plugins-good patchelf &&
               exit 0
             echo "apt try $try failed"
           done
@@ -259,7 +263,7 @@ jobs:
       # artifact, and attaches bundle, .sig and latest.json to the release. No
       # submodule is needed: the one file compiled in from external/ is only
       # read under #[cfg(test)].
-      - uses: tauri-apps/tauri-action@1deb371b0cd8bd54025b384f1cd735e725c4060f # v1.0.0
+      - uses: tauri-apps/tauri-action@2bdb93444bec41549fade7826d20ae1631b599eb # action-v1.0.1
         id: tauri
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

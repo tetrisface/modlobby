@@ -1,4 +1,5 @@
 import { For, type JSX, Show, createEffect, createSignal } from 'solid-js'
+import { EngineButton } from '../../components/EngineButton'
 import { HostChoices } from '../../components/HostChoices'
 import { dismiss, keepInView } from '../../components/dismiss'
 import { api, describeError } from '../../ipc/client'
@@ -69,9 +70,11 @@ export function RoomServer(props: { server: string }) {
 			{(close) => (
 				<For each={hostable()}>
 					{(server) => (
-						<button
+						<EngineButton
 							type='button'
 							class='host-choice'
+							verb='host'
+							starts={server !== props.server}
 							disabled={server === props.server}
 							onClick={() => {
 								close()
@@ -82,7 +85,7 @@ export function RoomServer(props: { server: string }) {
 							<Show when={server === props.server}>
 								<span class='muted'>this lobby</span>
 							</Show>
-						</button>
+						</EngineButton>
 					)}
 				</For>
 			)}

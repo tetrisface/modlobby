@@ -1,5 +1,6 @@
 import { useNavigate } from '@solidjs/router'
 import { For, Show, createResource, createSignal } from 'solid-js'
+import { askFirst } from '../components/EngineButton'
 import { MapPicker } from '../components/MapPicker'
 import { Select } from '../components/Select'
 import { api, describeError } from '../ipc/client'
@@ -31,6 +32,7 @@ export function LanHostForm() {
 	const [map, setMap] = createSignal<string | null>(null)
 	const [pickingMap, setPickingMap] = createSignal(false)
 	const [busy, setBusy] = createSignal(false)
+	let submit!: HTMLButtonElement
 
 	/**
 	 * The skirmish room, which is where Host on LAN is pressed: the game you
@@ -54,8 +56,7 @@ export function LanHostForm() {
 	const ready = () =>
 		engineChosen() !== '' && gameChosen() !== '' && mapChosen() !== ''
 
-	async function host(event: SubmitEvent) {
-		event.preventDefault()
+	async function host() {
 		setBusy(true)
 		try {
 			await lanApi.host({
@@ -77,7 +78,13 @@ export function LanHostForm() {
 
 	return (
 		<div class='login-page'>
-			<form class='login' onSubmit={(event) => void host(event)}>
+			<form
+				class='login'
+				onSubmit={(event) => {
+					event.preventDefault()
+					askFirst('host', submit, host)
+				}}
+			>
 				<h1>Host a room on the LAN</h1>
 				<label>
 					Title
@@ -178,7 +185,12 @@ export function LanHostForm() {
 						one.
 					</p>
 				</Show>
-				<button class='primary' type='submit' disabled={busy() || !ready()}>
+				<button
+					class='primary'
+					type='submit'
+					ref={submit}
+					disabled={busy() || !ready()}
+				>
 					Open the room
 				</button>
 			</form>

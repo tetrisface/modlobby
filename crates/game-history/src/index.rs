@@ -289,6 +289,7 @@ mod tests {
 			game_id: (id != 0).then_some([id; 16]),
 			started: 1_762_000_000 + u64::from(id),
 			length: None,
+			engine: String::new(),
 			script: format!(
 				"[GAME]\n{{\n\tmapname=Forge;\n\t[MODOPTIONS]\n\t{{\n{modoptions}\t}}\n}}\n"
 			),

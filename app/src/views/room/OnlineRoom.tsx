@@ -1,8 +1,7 @@
-import { LAN, lanRoom } from '../../lan/lan'
-import { roomServer } from '../../store/lobby'
+import { joinedRoom } from '../../lan/lan'
 import { Room } from '../Room'
+import { Rejoining } from './Rejoining'
 import { RoomProvider } from './model'
-import { onlineRoom } from './online'
 
 /**
  * The room route, on the server's side of the seam.
@@ -12,8 +11,9 @@ import { onlineRoom } from './online'
  */
 export function OnlineRoom() {
 	return (
-		<RoomProvider value={roomServer() === LAN ? lanRoom() : onlineRoom()}>
+		<RoomProvider value={joinedRoom()}>
 			<Room />
+			<Rejoining />
 		</RoomProvider>
 	)
 }

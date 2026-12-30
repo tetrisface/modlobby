@@ -1,9 +1,11 @@
+import { EngineButton } from '../components/EngineButton'
 import { Select } from '../components/Select'
 import { For, Show, createMemo, createSignal } from 'solid-js'
 import { describeError } from '../ipc/client'
 import { bossesOf, isBoss } from '../lib/roster'
 import { pushNotice } from '../store/chat'
 import { useRoom } from './room/model'
+import { putsUsInGame } from './room/starts'
 
 /**
  * Running a room you boss, or putting its running to a vote.
@@ -125,13 +127,15 @@ export function HostBar() {
 
 				<For each={actions()}>
 					{([label, line, hint]) => (
-						<button
+						<EngineButton
+							verb='force start'
+							starts={putsUsInGame(room, line)}
 							disabled={busy()}
 							title={`${command(line)} — ${hint}`}
 							onClick={() => void run(line)}
 						>
 							{label}
-						</button>
+						</EngineButton>
 					)}
 				</For>
 

@@ -8,6 +8,7 @@ pub mod file;
 pub mod login_guard;
 pub mod model;
 pub mod rejoin;
+pub mod resume;
 pub mod update_memory;
 pub mod watch;
 
@@ -16,5 +17,6 @@ pub use file::{Error, Store, config_dir};
 pub use login_guard::{LoginGuard, LoginState, is_flood_refusal};
 pub use model::Settings;
 pub use rejoin::RejoinMemory;
+pub use resume::ResumeMemory;
 pub use update_memory::UpdateMemory;
 pub use watch::SettingsEvent;

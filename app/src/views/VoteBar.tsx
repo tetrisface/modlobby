@@ -1,11 +1,13 @@
 import { Show, createEffect, createMemo, createSignal, on } from 'solid-js'
 import { BoxDiff } from '../components/BoxDiff'
+import { EngineButton } from '../components/EngineButton'
 import { isBoxKey } from '../lib/boxes'
 import { isBoss } from '../lib/roster'
 import { createCountdown, createSpan, share, tally, voteKey } from '../lib/vote'
 import { api, describeError, type VoteChoice } from '../ipc/client'
 import { pushNotice } from '../store/chat'
 import { useRoom } from './room/model'
+import { putsUsInGame } from './room/starts'
 
 /**
  * The room's vote, scraped from what the host says. `!vote` is open to any
@@ -111,6 +113,7 @@ export function VoteBar(props: { teams: number }) {
 							have={v().yes}
 							needed={v().yesNeeded}
 							mine={mine()}
+							starts={putsUsInGame(room, '!vote y')}
 							cast={cast}
 						/>
 						<Ballot
@@ -169,6 +172,8 @@ function Ballot(props: {
 	have?: number
 	needed?: number
 	mine: VoteChoice | null
+	/** This answer may put us in a game. */
+	starts?: boolean
 	cast: (choice: VoteChoice) => void
 }) {
 	const counted = () => props.have !== undefined && props.needed !== undefined
@@ -179,9 +184,11 @@ function Ballot(props: {
 			: 'Abstain, but count as having voted'
 
 	return (
-		<button
+		<EngineButton
 			type='button'
 			class={SIDE[props.choice]}
+			verb='vote yes'
+			starts={props.starts ?? false}
 			classList={{ on: props.mine === props.choice }}
 			style={{ '--fill': `${fill()}%` }}
 			title={title()}
@@ -192,6 +199,6 @@ function Ballot(props: {
 			<Show when={counted()}>
 				<span class='tally'>{tally(props.have ?? 0, props.needed ?? 0)}</span>
 			</Show>
-		</button>
+		</EngineButton>
 	)
 }

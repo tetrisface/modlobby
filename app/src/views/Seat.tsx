@@ -1,4 +1,5 @@
 import { useNavigate } from '@solidjs/router'
+import { EngineButton, askFirst, generating } from '../components/EngineButton'
 import { Select } from '../components/Select'
 import {
 	For,
@@ -255,6 +256,9 @@ export function Seat() {
 	 * therefore land on one team number, exactly as they can when a person
 	 * clicks the button the instant they walk in — and it matters as little,
 	 * because SPADS assigns teams itself when the game starts.
+	 *
+	 * While battles are filmed for Wrapped we arrive watching in every lobby,
+	 * and `remember` hears nothing of it: that is not what you chose.
 	 */
 	createEffect(() => {
 		const battle = battleOf()
@@ -265,7 +269,7 @@ export function Seat() {
 		if (seated()) return
 		const wanted =
 			play.joinAs === 'remember' ? play.lastWasPlayer : play.joinAs === 'player'
-		if (!wanted) return
+		if (!wanted || generating()) return
 		void act('take a seat', () => room.io.takeSeat(nextTeam(room), freeAlly()))
 	})
 
@@ -291,10 +295,17 @@ export function Seat() {
 	 * Sits or moves as picked. A refused pick snaps the picker back, since the
 	 * row it landed on never came true.
 	 */
-	async function pickSeat(picker: HTMLSelectElement) {
+	function pickSeat(picker: HTMLSelectElement) {
 		const choice = Number(picker.value)
-		const done = await act('take a seat', () => sitOn(room, choice))
-		if (!done) picker.value = current()
+		const sit = async () => {
+			const done = await act('take a seat', () => sitOn(room, choice))
+			if (!done) picker.value = current()
+		}
+		// A seat we hold may be moved; one to take is asked about first, and
+		// the picker shows none until we have it.
+		if (seated()) return void sit()
+		if (generating()) picker.value = current()
+		askFirst('join', picker, sit)
 	}
 
 	/** Stands up. The one thing a seat holder does that is not about where. */
@@ -411,9 +422,11 @@ export function Seat() {
 					>
 						Spectate
 					</button>
-					<button
+					<EngineButton
 						type='button'
 						class='play'
+						verb='play'
+						starts={intent() === 'spectate'}
 						classList={{
 							on: held(p().play),
 							next: p().play.look === 'next',
@@ -424,19 +437,21 @@ export function Seat() {
 						aria-pressed={held(p().play)}
 						disabled={busy()}
 						title={playTitle()}
-						onClick={() => void play()}
+						onClick={play}
 					>
 						Play
 						<Show when={p().play.note}>
 							{(note) => <span class='posture-note'>{note()}</span>}
 						</Show>
-					</button>
+					</EngineButton>
 					{/* Ready is a thing you say to somebody; a room nobody waits on
 					    has no such segment. */}
 					<Show when={room.caps.ready}>
-						<button
+						<EngineButton
 							type='button'
 							class='ready posture-ready'
+							verb='ready up'
+							starts={!readies()}
 							classList={{
 								on: held(p().ready),
 								asked: p().ready.look === 'asked',
@@ -448,13 +463,13 @@ export function Seat() {
 							aria-pressed={held(p().ready)}
 							disabled={busy()}
 							title={readyTitle()}
-							onClick={() => void ready()}
+							onClick={ready}
 						>
 							Ready
 							<Show when={p().ready.note}>
 								{(note) => <span class='posture-note'>{note()}</span>}
 							</Show>
-						</button>
+						</EngineButton>
 					</Show>
 				</div>
 
@@ -463,7 +478,7 @@ export function Seat() {
 				<Select
 					value={current()}
 					disabled={busy()}
-					onChange={(e) => void pickSeat(e.currentTarget)}
+					onChange={(e) => pickSeat(e.currentTarget)}
 				>
 					<Show when={!seated()}>
 						<option value='' disabled hidden>
@@ -526,7 +541,8 @@ export function Seat() {
           buttons on purpose: somebody who only plays on the server should
           never have to decide what a LAN is. */}
 			<Show when={room.caps.opensToLan}>
-				<button
+				<EngineButton
+					verb='host'
 					disabled={busy()}
 					title='Open this game to people on your network'
 					onClick={() =>
@@ -539,7 +555,7 @@ export function Seat() {
 					}
 				>
 					Host on LAN
-				</button>
+				</EngineButton>
 			</Show>
 			{/* Both halves of Chobby's Host button: an empty autohost is a listed
           room you boss, `!privatehost` is a passworded one made on request.
@@ -547,7 +563,8 @@ export function Seat() {
           which room it chose and how far away it is. Both are rooms on the
           server, so neither is offered where there is no server. */}
 			<Show when={room.caps.spads}>
-				<button
+				<EngineButton
+					verb='host'
 					disabled={busy()}
 					onClick={() =>
 						act('host a room', async () => {
@@ -565,8 +582,9 @@ export function Seat() {
 					}
 				>
 					Host a public room
-				</button>
-				<button
+				</EngineButton>
+				<EngineButton
+					verb='host'
 					disabled={busy()}
 					onClick={() =>
 						act('host a room', async () => {
@@ -581,7 +599,7 @@ export function Seat() {
 					}
 				>
 					Private room
-				</button>
+				</EngineButton>
 			</Show>
 		</div>
 	)

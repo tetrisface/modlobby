@@ -1,4 +1,4 @@
-import { A } from '@solidjs/router'
+import { A, useSearchParams } from '@solidjs/router'
 import { createVirtualizer } from '@tanstack/solid-virtual'
 import {
 	For,
@@ -39,6 +39,7 @@ import { showPlayerMenu } from '../components/PlayerMenu'
 import { Glyph } from '../components/icons'
 import { isMuted, rememberChannel, toggleMute } from '../store/channels'
 import { TabStrip, type Tab as StripTab } from '../components/TabStrip'
+import { joinedRoom } from '../lan/lan'
 import { clock } from '../lib/age'
 import { createCatalogue } from '../lib/catalogue'
 import { SPADS_COMMANDS, settingKeys, type Vocabulary } from '../lib/compose'
@@ -46,7 +47,7 @@ import { followLog } from '../lib/follow'
 import { isTable } from '../lib/hostTable'
 import { ordered } from '../lib/reorder'
 import { localStore, readFlag, writeFlag } from '../lib/resize'
-import { clashes } from '../lib/servers'
+import { clashes, serverId } from '../lib/servers'
 import {
 	anyReady,
 	lobby,
@@ -57,6 +58,7 @@ import {
 	severalServers,
 } from '../store/lobby'
 import { serverLabel, settings } from '../store/settings'
+import { putsUsInGame } from './room/starts'
 
 /**
  * Channels and private messages.
@@ -202,10 +204,31 @@ export function Chat() {
 		...channels(),
 		...privates(),
 	])
+	/** Whether a login brings the room back: a server's own, a kept channel. */
+	const returns = (key: string) => {
+		const { server, room } = parseKey(key)
+		const entry = settings()?.servers.find(
+			(held) => serverId(held.host) === server,
+		)
+		return (
+			entry !== undefined &&
+			(room === SERVER_ROOM || entry.channels.includes(room))
+		)
+	}
+	const exists = (key: string) => rooms().includes(key) || returns(key)
+	/** The address names what is open, so coming back to it is coming back here. */
+	const [params, setParams] = useSearchParams()
+	const named = [params.room].flat()[0]
+	if (named !== undefined && isPrivate(named)) ensureRoom(named)
 	/** Opened from a count on the Chat tab, the page shows where it came from. */
 	const [room, setRoom] = createSignal(
-		urgentRoom(rooms(), settings()?.chat.muted ?? []) ?? BATTLE_ROOM,
+		named !== undefined && exists(named)
+			? named
+			: (urgentRoom(rooms(), settings()?.chat.muted ?? []) ?? BATTLE_ROOM),
 	)
+	createEffect(() => {
+		if (params.room !== room()) setParams({ room: room() }, { replace: true })
+	})
 
 	/** Every server's channel directory, as one list. */
 	const directory = () =>
@@ -320,7 +343,7 @@ export function Chat() {
 
 	/** A room that has gone away leaves the reader somewhere that still exists. */
 	createEffect(() => {
-		if (!rooms().includes(room())) setRoom(BATTLE_ROOM)
+		if (!exists(room())) setRoom(BATTLE_ROOM)
 	})
 
 	/** Every server that is up, asked for its channel directory. */
@@ -825,6 +848,9 @@ export function Chat() {
 							: 'Say something, or /join /leave /msg /ignore /channels'
 					}
 					vocabulary={vocabulary}
+					starts={(line) =>
+						room() === BATTLE_ROOM && putsUsInGame(joinedRoom(), line)
+					}
 					onSend={submit}
 				/>
 			</div>

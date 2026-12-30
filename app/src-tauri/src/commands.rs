@@ -47,7 +47,7 @@ impl From<ClientError> for ApiError {
 				"certificateChanged"
 			}
 			ClientError::Transport(_) => "transport",
-			ClientError::Refused(_) => "refused",
+			ClientError::Refused(_) | ClientError::Downloading => "refused",
 			ClientError::LoginDenied(_) => "loginDenied",
 			ClientError::TooLong(_) => "tooLong",
 			ClientError::Engine(_) => "engine",
@@ -682,7 +682,7 @@ async fn spring_name(app: &State<'_, App>, map: String) -> String {
 ///
 /// A skirmish needs no account, so someone who has never logged in still needs
 /// something to appear as.
-pub(crate) fn player_name(app: &State<'_, App>) -> String {
+pub(crate) fn player_name(app: &App) -> String {
 	app.settings
 		.get()
 		.servers

@@ -32,6 +32,19 @@ pub trait Confinement: Send + Sync {
 	/// pid, and the guard that ends it.
 	fn spawn(&self, command: &std::process::Command, policy: &Policy) -> Result<Confined, String>;
 
+	/// [`Self::spawn`] for an engine that works for modlobby and not for the
+	/// player: its window is where nobody sees it, what the player runs goes
+	/// first, and it ends with modlobby. Where `cpus` names logical CPUs, a
+	/// bit each, it runs on those only.
+	fn spawn_unseen(
+		&self,
+		_command: &std::process::Command,
+		_policy: &Policy,
+		_cpus: Option<u64>,
+	) -> Result<Confined, String> {
+		Err("modlobby cannot run an engine out of sight on this system yet".to_owned())
+	}
+
 	/// Why this confinement cannot run here, for the person asking; `None`
 	/// when it can.
 	fn unavailable(&self) -> Option<String>;

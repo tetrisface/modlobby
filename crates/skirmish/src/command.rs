@@ -291,6 +291,7 @@ mod tests {
 			engine: true,
 			game: true,
 			map: true,
+			held: false,
 		}
 	}
 

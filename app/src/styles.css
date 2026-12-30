@@ -318,6 +318,14 @@ textarea {
 	margin: 0;
 }
 
+/* The room page after an update's restart, until the lobby is back. */
+.rejoining {
+	display: grid;
+	place-items: center;
+	height: 100%;
+	margin: 0;
+}
+
 .shell {
 	display: grid;
 	grid-template-rows: auto 1fr;
@@ -5720,6 +5728,15 @@ input[type='checkbox'].v-edit {
 	vertical-align: 0.0625rem;
 }
 
+/* As large with the dots as with the emoji: the row around it stays put. */
+.nav-mark {
+	display: inline-block;
+	line-height: 1;
+	width: 1.5em;
+	margin-left: 0.3125rem;
+	text-align: center;
+}
+
 /* ---- a question that does not stop the lobby ---- */
 
 .sheet {
@@ -7478,9 +7495,33 @@ input[type='checkbox'].v-edit {
 }
 
 /* Drawn over the page at its button, above the panel it was opened from. */
-.popover.load-menu {
+.popover.load-menu,
+.popover.generation-ask {
 	position: fixed;
 	z-index: 70;
+}
+
+/* Placed where it was asked for, so none of a popover's own places hold. */
+.popover.generation-ask {
+	inset: auto;
+	display: grid;
+	gap: 0.75rem;
+	width: max-content;
+	max-width: min(26rem, 100vw - 1rem);
+	padding: 0.75rem;
+	font-size: 0.8125rem;
+	white-space: normal;
+	outline: none;
+}
+
+.generation-ask p {
+	margin: 0;
+}
+
+.generation-answers {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0.5rem;
 }
 
 .pve-table .pve-group td {

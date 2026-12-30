@@ -8,6 +8,7 @@ import { hideLeavers, showsLeavers } from '../store/settings'
 import { isVsAi } from '../lib/battles'
 import { asked, askedBy, partied } from '../lib/party'
 import { isBoss } from '../lib/roster'
+import { askFirst } from './EngineButton'
 import { dismiss } from './dismiss'
 
 /**
@@ -285,12 +286,14 @@ export function PlayerMenu() {
 				}
 
 				/**
+				 * The action is told which entry was pressed.
+				 *
 				 * `title`: what it does, on hover, where the label cannot say.
 				 * `waiting`: why it cannot be pressed yet, greyed with that on hover.
 				 */
 				type Entry = [
 					string,
-					() => Promise<void> | void,
+					(entry: Element) => unknown,
 					/** `after`: drawn right under that entry, where the menu has it. */
 					{ title?: string; after?: string; waiting?: string }?,
 				]
@@ -407,7 +410,10 @@ export function PlayerMenu() {
 						const left = leftSeat()
 						entries.push([
 							joinas,
-							() => say(`!cv joinas ${name()}`),
+							(entry) => {
+								const line = `!cv joinas ${name()}`
+								return askFirst('join', entry, () => say(line))
+							},
 							{
 								title:
 									(left
@@ -548,12 +554,13 @@ export function PlayerMenu() {
 								<button
 									title={how?.waiting ?? how?.title}
 									disabled={how?.waiting !== undefined}
-									onClick={() =>
+									onClick={(event) => {
+										const entry = event.currentTarget
 										void act(
 											label.toLowerCase(),
-											async () => void (await run()),
+											async () => void (await run(entry)),
 										)
-									}
+									}}
 								>
 									{label}
 								</button>

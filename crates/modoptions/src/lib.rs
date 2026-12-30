@@ -12,9 +12,10 @@
 //! the two drift apart.
 //!
 //! The game's other lobby-facing Lua table, the AI list in `luaai.lua`, is read
-//! the same way by [`luaai`].
+//! the same way by [`luaai`], and the units' sizes by [`unitdefs`].
 
 pub mod luaai;
+pub mod unitdefs;
 
 use full_moon::ast::{BinOp, Expression, Field, Stmt, TableConstructor, UnOp};
 use full_moon::tokenizer::{StringLiteralQuoteType, Symbol, TokenType};

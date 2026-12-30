@@ -31,6 +31,7 @@
 		"@tauri-apps/plugin-notification": "2.3.3",
 		"eld": "2.1.1",
 		"flag-icons": "7.5.0",
+		"mediabunny": "1.66.8",
 		"monaco-editor": "0.56.0",
 		"solid-js": "1.9.18"
 	},
@@ -38,7 +39,7 @@
 		"@biomejs/biome": "2.5.15",
 		"@solidjs/testing-library": "0.8.10",
 		"@tauri-apps/cli": "2.12.4",
-		"@types/bun": "1.4.0",
+		"@types/bun": "1.5.0",
 		"happy-dom": "21.0.4",
 		"typescript": "5.9.3",
 		"vite": "8.2.6",

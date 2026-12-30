@@ -20,6 +20,13 @@ pub const ENGINE_BINARY: &str = if cfg!(windows) {
 	"spring"
 };
 
+/// The engine that draws nothing, beside it.
+pub const HEADLESS_BINARY: &str = if cfg!(windows) {
+	"spring-headless.exe"
+} else {
+	"spring-headless"
+};
+
 /// Where the parts of an installed engine are.
 ///
 /// On Windows and Linux an engine directory is flat: `spring`, `pr-downloader`,
@@ -326,7 +333,16 @@ impl MenuArchive {
 impl Launch {
 	/// Mirrors `bar-lobby/src/main/game/game.ts`.
 	pub fn command(&self) -> Command {
-		let mut cmd = Command::new(self.engine.engine());
+		self.run(ENGINE_BINARY)
+	}
+
+	/// The same launch by the engine that draws nothing and has no window.
+	pub fn headless(&self) -> Command {
+		self.run(HEADLESS_BINARY)
+	}
+
+	fn run(&self, binary: &str) -> Command {
+		let mut cmd = Command::new(self.engine.bin.join(binary));
 		cmd.current_dir(&self.engine.bin)
 			.arg("--write-dir")
 			.arg(&self.data_dir)

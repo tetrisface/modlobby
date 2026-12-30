@@ -32,11 +32,24 @@ export function joinMilestone(label: string): void {
  */
 const arrivals = new Map<string, number>()
 
+/**
+ * The room an update's restart took us out of, which Rust rejoins asking for
+ * what we were in it (`store/resume`): the seat we take on arrival by the
+ * settings is not for that arrival.
+ */
+let rusts: { server: string; id: number } | null = null
+
+export function leaveArrivalToRust(room: typeof rusts): void {
+	rusts = room
+}
+
 /** Claims the arrival in room `id` at `place`: true once, until we leave it. */
 export function claimArrival(place: string, id: number): boolean {
 	if (arrivals.get(place) === id) return false
 	arrivals.set(place, id)
-	return true
+	if (rusts?.server !== place || rusts.id !== id) return true
+	rusts = null
+	return false
 }
 
 /** We left the room at `place`, so coming back is arriving again. */

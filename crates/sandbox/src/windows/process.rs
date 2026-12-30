@@ -71,6 +71,7 @@ pub(crate) fn create(
 	line: &mut [u16],
 	block: &[u16],
 	cwd: Option<&Path>,
+	desktop: Option<&super::desktop::Desktop>,
 ) -> Result<Suspended, String> {
 	unsafe {
 		let security = SECURITY_CAPABILITIES {
@@ -117,6 +118,9 @@ pub(crate) fn create(
 			let mut startup = STARTUPINFOEXW::default();
 			startup.StartupInfo.cb = size_of::<STARTUPINFOEXW>() as u32;
 			startup.lpAttributeList = list;
+			if let Some(desktop) = desktop {
+				startup.StartupInfo.lpDesktop = PWSTR(desktop.name.as_ptr().cast_mut());
+			}
 			let cwd = cwd.map(|dir| HSTRING::from(dir.as_os_str()));
 			let mut info = PROCESS_INFORMATION::default();
 			CreateProcessW(

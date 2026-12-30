@@ -309,3 +309,39 @@ async fn a_file_already_in_a_write_directory_granted_for_its_files_is_reachable(
 		Some(0)
 	);
 }
+
+/// An engine that works for modlobby must not outlive it: letting go of it is
+/// what a modlobby that ends does, however it ends.
+#[tokio::test]
+async fn an_unseen_process_runs_and_ends_with_whoever_started_it() {
+	use sandbox::Confinement;
+	let _turn = ONE_AT_A_TIME.lock().await;
+	let container = sandbox::windows::AppContainer::new().unwrap();
+	let dir = tempfile::tempdir().unwrap();
+	let write = dir.path().join("write");
+	std::fs::create_dir(&write).unwrap();
+	let policy = Policy {
+		exe_dirs: Vec::new(),
+		roots: Vec::new(),
+		write: write.clone(),
+		read_only: Vec::new(),
+		network: Network::None,
+		env: sandbox::scrubbed_env(std::env::vars_os()),
+		grants_file: dir.path().join("grants.json"),
+		profile: sandbox::Profile::Mods,
+	};
+	// It counts for as long as it is let, and says how far it came.
+	let mut counts = std::process::Command::new("cmd");
+	counts
+		.args(["/c", "for /l %i in (1,0,2) do @echo %i>>count.txt"])
+		.current_dir(&write);
+	let size = || std::fs::metadata(write.join("count.txt")).map_or(0, |file| file.len());
+	let running = container.spawn_unseen(&counts, &policy, None).unwrap();
+	std::thread::sleep(std::time::Duration::from_millis(700));
+	assert!(size() > 0, "it runs");
+	drop(running);
+	std::thread::sleep(std::time::Duration::from_millis(300));
+	let held = size();
+	std::thread::sleep(std::time::Duration::from_millis(300));
+	assert_eq!(size(), held, "it went with its owner");
+}

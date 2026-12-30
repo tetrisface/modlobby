@@ -54,7 +54,7 @@ const room: SkirmishView = {
 	}),
 	users: [user('me')],
 	me: 'me',
-	content: { engine: true, game: true, map: true },
+	content: { engine: true, game: true, map: true, held: false },
 }
 
 async function settle() {

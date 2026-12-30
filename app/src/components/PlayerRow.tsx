@@ -49,7 +49,7 @@ export function PlayerRow(props: {
 	 * Our own row only: a press released on the ready mark flips it. A press
 	 * that moves drags the row instead, as from anywhere else on it.
 	 */
-	onToggleReady?: () => void
+	onToggleReady?: (mark: Element) => void
 }) {
 	const menu = (event: MouseEvent) =>
 		showPlayerMenu(props.user.name, event, {
@@ -62,9 +62,9 @@ export function PlayerRow(props: {
 		onMenu: menu,
 		onTap: (down) => {
 			const toggle = props.onToggleReady
-			const target = down.target as Element | null
-			if (!toggle || !target?.closest('.status-act')) return false
-			toggle()
+			const mark = (down.target as Element | null)?.closest('.status-act')
+			if (!toggle || !mark) return false
+			toggle(mark)
 			return true
 		},
 	})

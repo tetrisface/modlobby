@@ -8,6 +8,7 @@
 //! decides whether it has the network at all.
 
 mod acl;
+mod desktop;
 mod env;
 mod job;
 mod process;
@@ -430,8 +431,14 @@ fn environment(command: &std::process::Command, policy: &Policy) -> Vec<(OsStrin
 	env
 }
 
-impl Confinement for AppContainer {
-	fn spawn(&self, command: &std::process::Command, policy: &Policy) -> Result<Confined, String> {
+impl AppContainer {
+	fn start(
+		&self,
+		command: &std::process::Command,
+		policy: &Policy,
+		unseen: bool,
+		cpus: Option<u64>,
+	) -> Result<Confined, String> {
 		let env = environment(command, policy);
 		process::check_env(&env)?;
 		let profile = if policy.profile.name() == PROFILE {
@@ -468,14 +475,22 @@ impl Confinement for AppContainer {
 		let block = env::environment_block(&env);
 
 		winsta::confine(sid, PSID(cursor.as_ptr() as _), &our_sids)?;
+		let desktop = unseen.then(|| desktop::Desktop::new(sid)).transpose()?;
 		let started = process::create(
 			sid,
 			&mut capabilities,
 			&mut line,
 			&block,
 			command.get_current_dir(),
+			desktop.as_ref(),
 		)?;
-		let job = match job::Job::new().and_then(|job| job.assign(started.process).map(|()| job)) {
+		let assigned = job::Job::new().and_then(|job| {
+			if unseen {
+				job.subordinate(cpus)?;
+			}
+			job.assign(started.process).map(|()| job)
+		});
+		let job = match assigned {
 			Ok(job) => job,
 			Err(err) => {
 				started.abandon();
@@ -488,8 +503,24 @@ impl Confinement for AppContainer {
 			Box::new(Guarded {
 				process: Process(started.process),
 				job,
+				_desktop: desktop,
 			}),
 		))
+	}
+}
+
+impl Confinement for AppContainer {
+	fn spawn(&self, command: &std::process::Command, policy: &Policy) -> Result<Confined, String> {
+		self.start(command, policy, false, None)
+	}
+
+	fn spawn_unseen(
+		&self,
+		command: &std::process::Command,
+		policy: &Policy,
+		cpus: Option<u64>,
+	) -> Result<Confined, String> {
+		self.start(command, policy, true, cpus)
 	}
 
 	fn unavailable(&self) -> Option<String> {
@@ -515,6 +546,8 @@ impl Drop for Process {
 struct Guarded {
 	process: Process,
 	job: job::Job,
+	/// Its own, for one nobody is to see; gone when it is.
+	_desktop: Option<desktop::Desktop>,
 }
 
 impl Guard for Guarded {

@@ -208,7 +208,9 @@ const messages: UiMessage[] = [
 			paste: { state: 'idle' },
 			skirmish: null,
 			ways: {},
-			content: lobby ? { engine: true, game: true, map: true } : null,
+			content: lobby
+				? { engine: true, game: true, map: true, held: false }
+				: null,
 			contentCheck: modded ? MUTATORS : { game: null, map: null, mutators: [] },
 		},
 	},
@@ -279,6 +281,7 @@ window.__MODLOBBY_BOOT__ = {
 	settings,
 	recovered: null,
 	keptUpdate: null,
+	resumed: null,
 	version,
 }
 mockWindows('main')

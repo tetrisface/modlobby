@@ -154,6 +154,7 @@ mod tests {
 			game_id: Some([id; 16]),
 			started: 1_762_000_000 + u64::from(id),
 			length: None,
+			engine: String::new(),
 			script: format!(
 				"[GAME]\n{{\n\tmapname=Forge;\n\
 				 \t[hostoptions]\n\t{{\n\t\tteamsize={teamsize};\n\t\tnbteams=2;\n\t}}\n\

@@ -21,6 +21,17 @@ export function voteKey(vote: VoteView): string {
 }
 
 /**
+ * Whom `joinAs <whose ID> [who joins]` puts in the running game (`spads.pl`
+ * `hJoinAs`): whoever asks, unless it says. Nobody by another command, nor on
+ * the ID `spec`, where they join to watch.
+ */
+export function joiner(command: string, asker: string): string | null {
+	const [verb, whose, who = asker] = command.split(/\s+/)
+	if (verb?.toLowerCase() !== 'joinas' || whose === undefined) return null
+	return whose.toLowerCase() === 'spec' ? null : who
+}
+
+/**
  * How far a side is towards what it needs, 0 to 1. A side the host is not
  * counting -- a needed count of nought -- is nowhere.
  */

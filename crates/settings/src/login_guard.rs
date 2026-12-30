@@ -89,7 +89,7 @@ pub fn is_flood_refusal(reason: &str) -> bool {
 	reason.to_ascii_lowercase().contains("flood protection")
 }
 
-fn unix(time: SystemTime) -> u64 {
+pub(crate) fn unix(time: SystemTime) -> u64 {
 	time.duration_since(UNIX_EPOCH)
 		.unwrap_or_default()
 		.as_secs()

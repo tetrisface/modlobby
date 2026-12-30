@@ -14,6 +14,12 @@ import {
 } from 'solid-js'
 import { ChatText, createEntries } from '../components/ChatText'
 import { Composer } from '../components/Composer'
+import {
+	EngineButton,
+	type Verb,
+	askFirst,
+	generating,
+} from '../components/EngineButton'
 import { GameActions } from '../components/GameActions'
 import { ContentChip } from '../components/ContentChip'
 import { ModsChip } from '../components/ModsChip'
@@ -101,6 +107,7 @@ import { WatcherStack } from './room/Watchers'
 import { Welcome } from './room/Welcome'
 import { RoomHost, RoomServer } from './room/Rehost'
 import { readiness } from './room/readiness'
+import { isSeated, putsUsInGame } from './room/starts'
 import { dragging } from '../lib/drag'
 import { Seat, canAddAi, showAddAi, sitOn, standUp } from './Seat'
 import {
@@ -309,6 +316,7 @@ export function Room() {
 			const wish = room.my()?.readyOnItsWay ?? null
 			const on = wish ?? false
 			return {
+				verb: 'ready up' as Verb,
 				label: 'Ready',
 				title:
 					wish !== null
@@ -324,8 +332,11 @@ export function Room() {
 				disabled: false,
 			}
 		}
-		const step = { toggle: false, on: false, pending: false, waiting: false }
 		const refused = forceable()
+		const start: Verb = refused === null ? 'start' : 'force start'
+		const verb: Verb = standing() === 'player' ? 'vote' : start
+		const off = { toggle: false, on: false, pending: false, waiting: false }
+		const step = { verb, ...off }
 		const forced = (label: string, line: string, run: () => Promise<void>) => ({
 			label,
 			title: `${refused}: ${line} starts it anyway`,
@@ -558,12 +569,7 @@ export function Room() {
 		return !(status?.player && status.allyTeam === allyTeam)
 	}
 
-	/** Whether we sit, by our own newest word ahead of the server's. */
-	const seated = () => {
-		const me = room.me()
-		const status = me === null ? undefined : room.users()[me]?.battleStatus
-		return room.my()?.seatOnItsWay?.player ?? status?.player ?? false
-	}
+	const seated = () => isSeated(room)
 	const queued = () => {
 		const me = room.me()
 		return me !== null && (room.battle()?.queue ?? []).includes(me)
@@ -575,6 +581,7 @@ export function Room() {
 			? {
 					title: 'Wait in line for a seat',
 					run: () => void say(room.io.sayBattle('$joinq')),
+					seats: true,
 				}
 			: undefined
 	/** The spectators' Join: out of the queue or the seat, as Watch does. */
@@ -841,7 +848,9 @@ export function Room() {
 		if (start === null) return
 		const up = playing() && !launching()
 		const late = !launching() && now() - start.at >= LAUNCH_WAIT_MS
-		if (up || late || refusal() !== null) setPressed(null)
+		// A boss who watches starts it for the others; none of ours comes up.
+		const held = generating() && room.running() !== null
+		if (up || late || held || refusal() !== null) setPressed(null)
 	})
 
 	return (
@@ -1087,9 +1096,13 @@ export function Room() {
 									</button>
 								</Match>
 								<Match when={room.running() && room.caps.plays}>
-									<button class='primary' onClick={launch}>
+									<EngineButton
+										class='primary'
+										verb={room.running()?.playingWith ? 'play' : 'spectate'}
+										onClick={launch}
+									>
 										{joinLabel()}
-									</button>
+									</EngineButton>
 								</Match>
 								{/* The game is on, and this machine has no engine allowed to
                     join it. Said rather than left as an empty corner. */}
@@ -1101,7 +1114,14 @@ export function Room() {
                     goes through leaves this machine watching a download. */}
 								<Match when={startAction()}>
 									{(action) => (
-										<button
+										<EngineButton
+											verb={action().verb}
+											starts={
+												seated() &&
+												(action().toggle
+													? !action().on
+													: missingParts(room).length === 0)
+											}
 											classList={{
 												primary: !action().toggle,
 												'posture-ready': action().toggle,
@@ -1116,21 +1136,23 @@ export function Room() {
 												(!action().toggle && missingParts(room).length > 0)
 											}
 											title={action().title}
-											onClick={() => void action().run()}
+											onClick={action().run}
 										>
 											{action().label}
-										</button>
+										</EngineButton>
 									)}
 								</Match>
 								{/* Nobody else is going to start this one. */}
 								<Match when={room.caps.startsGame}>
-									<button
+									<EngineButton
 										class='primary'
+										verb='start'
+										starts={missingParts(room).length === 0}
 										disabled={missingParts(room).length > 0}
 										onClick={launch}
 									>
 										Start
-									</button>
+									</EngineButton>
 								</Match>
 							</Switch>
 							<Show when={room.caps.leave}>
@@ -1229,13 +1251,15 @@ export function Room() {
 														/>
 													</Show>
 													<Show when={canJoin(team().allyTeam)}>
-														<button
+														<EngineButton
 															class='team-join'
+															verb='join'
+															starts={!seated()}
 															title={`Take a seat on team ${team().allyTeam + 1}`}
-															onClick={() => void join(team().allyTeam)}
+															onClick={() => join(team().allyTeam)}
 														>
 															Join
-														</button>
+														</EngineButton>
 													</Show>
 												</header>
 												<div class='rows'>
@@ -1256,17 +1280,17 @@ export function Room() {
 																}
 																onToggleReady={
 																	user.name === room.me() && tier() !== 'none'
-																		? () =>
-																				say(
-																					room.io.setReady(
-																						!(
-																							room.my()?.readyOnItsWay ??
-																							room.users()[user.name]
-																								?.battleStatus?.ready ??
-																							false
-																						),
-																					),
-																				)
+																		? (mark) => {
+																				const on =
+																					room.my()?.readyOnItsWay ??
+																					room.users()[user.name]?.battleStatus
+																						?.ready ??
+																					false
+																				const flip = () =>
+																					say(room.io.setReady(!on))
+																				if (on) void flip()
+																				else askFirst('ready up', mark, flip)
+																			}
 																		: undefined
 																}
 																moves={movesFor(
@@ -1426,6 +1450,7 @@ export function Room() {
 											: 'A !command — !start, !bSet, !map'
 									}
 									vocabulary={vocabulary}
+									starts={(line) => putsUsInGame(room, line)}
 									onSend={(line) => void send(line)}
 								/>
 							</div>
@@ -1615,6 +1640,8 @@ function Missing(props: { parts: readonly string[]; engineVersion: string }) {
 	const download = () => lobby.download
 	const fetchable = () => !props.parts.includes('engine')
 	const auto = () => settings()?.play.autoDownload ?? true
+	/** Rust fetches nothing here before the player does something. */
+	const held = () => room.content()?.held ?? false
 	/** The engine's own card, below the pills, which names the engine itself. */
 	const engineCard = () =>
 		!fetchable() &&
@@ -1677,7 +1704,15 @@ function Missing(props: { parts: readonly string[]; engineVersion: string }) {
 				<Match when={!fetchable()}>
 					{/* A room that names no engine yet -- a first run -- asks for
               the newest there is, and is given its name once it lands. */}
-					<GetEngine version={props.engineVersion} auto={auto()} />
+					<GetEngine
+						version={props.engineVersion}
+						auto={auto() && !held()}
+						onDone={() => {
+							// Pressed for, so the rest follows as in any lobby.
+							if (auto() && held())
+								void room.io.downloadMissing().catch(() => {})
+						}}
+					/>
 				</Match>
 			</Switch>
 		</>

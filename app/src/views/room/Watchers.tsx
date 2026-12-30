@@ -6,6 +6,7 @@ import {
 	onCleanup,
 	onMount,
 } from 'solid-js'
+import { EngineButton } from '../../components/EngineButton'
 import { RatingHead, WatcherRow } from '../../components/PlayerRow'
 import type { UserView } from '../../ipc/bindings/UserView'
 import { localStore, readFlag, writeFlag } from '../../lib/resize'
@@ -182,8 +183,8 @@ const people = (p: People): People => ({
 	boss: p.boss,
 })
 
-/** A card's Join: what it does, said on hover. */
-export type Join = { title: string; run: () => void }
+/** A card's Join: what it does, said on hover, and whether that is to seat us. */
+export type Join = { title: string; run: () => void; seats?: boolean }
 
 /** A card's form, kept across rooms and runs. */
 function remembered(kind: 'queue' | 'spectators') {
@@ -243,13 +244,15 @@ export function WatcherCard(
 				<span class='count'>{props.count}</span>
 				<Show when={props.join}>
 					{(join) => (
-						<button
+						<EngineButton
 							class='team-join'
+							verb='join'
+							starts={join().seats ?? false}
 							title={join().title}
 							onClick={() => join().run()}
 						>
 							Join
-						</button>
+						</EngineButton>
 					)}
 				</Show>
 			</header>

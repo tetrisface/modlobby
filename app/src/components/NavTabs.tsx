@@ -10,9 +10,11 @@ import {
 } from 'solid-js'
 import type { BattleView } from '../ipc/bindings/BattleView'
 import { fitCount } from '../lib/fold'
+import { TITLE } from '../lib/wrapped/season'
 import { dismiss } from './dismiss'
 import { Glyph } from './icons'
 import { NavRoom } from './NavRoom'
+import { Thinking } from './Thinking'
 
 /**
  * The pages, in the nav's row, folding into a menu as the window narrows.
@@ -33,6 +35,7 @@ export type NavKey =
 	| 'widgets'
 	| 'replays'
 	| 'settings'
+	| 'wrapped'
 	| 'login'
 	| 'room'
 
@@ -47,6 +50,7 @@ const LINKS: readonly Link[] = [
 	{ key: 'widgets', href: '/widgets', label: 'Widgets' },
 	{ key: 'replays', href: '/replays', label: 'Replays' },
 	{ key: 'settings', href: '/settings', label: 'Settings' },
+	{ key: 'wrapped', href: '/wrapped', label: TITLE },
 	{ key: 'login', href: '/login', label: 'Log in' },
 ]
 
@@ -63,6 +67,7 @@ const KEPT: readonly NavKey[] = [
 	'widgets',
 	'replays',
 	'settings',
+	'wrapped',
 	'login',
 ]
 
@@ -116,6 +121,12 @@ export function NavTabs(props: {
 	news: number
 	/** Widget updates the Widgets page has not shown yet. */
 	widgets?: number
+	/** Whether a Wrapped generation ended that its tab has not shown yet, 1 or 0. */
+	generated?: number
+	/** What stands behind Wrapped's title: a celebration, or a film being made. */
+	mark?: 'party' | 'dots' | null
+	/** Whether the season's Wrapped is offered. */
+	wrapped: boolean
 	/** Whether the row's empty space drags the window. */
 	drag: boolean
 	measure?: Measure
@@ -126,6 +137,7 @@ export function NavTabs(props: {
 		KEPT.filter((key) => {
 			if (key === 'room') return props.room !== undefined
 			if (key === 'login') return props.loggedOut
+			if (key === 'wrapped') return props.wrapped
 			return true
 		}),
 	)
@@ -179,6 +191,8 @@ export function NavTabs(props: {
 		props.unread
 		props.news
 		props.widgets
+		props.generated
+		props.mark
 		layout(true)
 	})
 	onMount(() => {
@@ -198,10 +212,15 @@ export function NavTabs(props: {
 		if (key === 'chat') return props.unread
 		if (key === 'news') return props.news
 		if (key === 'widgets') return props.widgets ?? 0
+		if (key === 'wrapped') return props.generated ?? 0
 		return 0
 	}
-	const titleOf = (key: NavKey) =>
-		key === 'chat' && props.unread > 0 ? props.unreadWhere : undefined
+	const titleOf = (key: NavKey) => {
+		if (badgeOf(key) === 0) return undefined
+		if (key === 'chat') return props.unreadWhere
+		if (key === 'wrapped') return 'Your video generation has finished'
+		return undefined
+	}
 	/** Unread inside the folded pages, shown on the button that hides them. */
 	const foldedBadge = () => folded().reduce((sum, key) => sum + badgeOf(key), 0)
 
@@ -240,6 +259,7 @@ export function NavTabs(props: {
 							badge={badgeOf(link.key)}
 							named={link.key === 'chat' && props.named}
 							title={titleOf(link.key)}
+							mark={link.key === 'wrapped' ? props.mark : null}
 							watch={watch}
 						/>
 					</Show>
@@ -291,6 +311,7 @@ export function NavTabs(props: {
 										badge={badgeOf(link.key)}
 										named={link.key === 'chat' && props.named}
 										title={titleOf(link.key)}
+										mark={link.key === 'wrapped' ? props.mark : null}
 										onPick={() => setOpen(false)}
 									/>
 								)}
@@ -309,6 +330,7 @@ function Tab(props: {
 	badge: number
 	named: boolean
 	title?: string
+	mark?: 'party' | 'dots' | null
 	watch?: Watch
 	onPick?: () => void
 }) {
@@ -322,6 +344,11 @@ function Tab(props: {
 			onClick={() => props.onPick?.()}
 		>
 			{props.link.label}
+			<Show when={props.mark}>
+				<span class='nav-mark'>
+					{props.mark === 'dots' ? <Thinking title='Making your film' /> : '🎉'}
+				</span>
+			</Show>
 			<Show when={props.badge > 0}>
 				<span class='badge' classList={{ named: props.named }}>
 					{props.badge}

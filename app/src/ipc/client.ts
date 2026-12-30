@@ -7,6 +7,7 @@ import type { AutoLogin } from './bindings/AutoLogin'
 import type { BarConfig } from './bindings/BarConfig'
 import type { BattleOn } from './bindings/BattleOn'
 import type { ArrangementView } from './bindings/ArrangementView'
+import type { BuildOrders } from './bindings/BuildOrders'
 import type { Check } from './bindings/Check'
 import type { CommitView } from './bindings/CommitView'
 import type { Encoded } from './bindings/Encoded'
@@ -20,14 +21,19 @@ import type { TranslationProgress } from './bindings/TranslationProgress'
 import type { NewsFeed } from './bindings/NewsFeed'
 import type { Prepared } from './bindings/Prepared'
 import type { RapidSummary } from './bindings/RapidSummary'
+import type { Reel } from './bindings/Reel'
 import type { Published } from './bindings/Published'
 import type { ReplayView } from './bindings/ReplayView'
 import type { SkirmishOptions } from './bindings/SkirmishOptions'
 import type { BoxesView } from './bindings/BoxesView'
 import type { Book } from './bindings/Book'
 import type { GameOptions } from './bindings/GameOptions'
+import type { Generation } from './bindings/Generation'
 import type { ModOption } from './bindings/ModOption'
 import type { ModSetView } from './bindings/ModSetView'
+import type { FootageBattle } from './bindings/FootageBattle'
+import type { FootageNeeds } from './bindings/FootageNeeds'
+import type { FootageProgress } from './bindings/FootageProgress'
 import type { FoldKinds } from './bindings/FoldKinds'
 import type { HistoryView } from './bindings/HistoryView'
 import type { HostChoice } from './bindings/HostChoice'
@@ -52,6 +58,9 @@ import type { UiMessage } from './bindings/UiMessage'
 import type { UpdateProgress } from './bindings/UpdateProgress'
 import type { ValuesView } from './bindings/ValuesView'
 import type { VersionView } from './bindings/VersionView'
+import type { WrappedAnswer } from './bindings/WrappedAnswer'
+import type { WrappedFile } from './bindings/WrappedFile'
+import type { WrappedProgress } from './bindings/WrappedProgress'
 
 /** The shape every failed command rejects with (`ApiError` in commands.rs). */
 export type ApiError = { code: string; message: string }
@@ -173,6 +182,66 @@ export const api = {
 	warmMapPictures: (maps: string[], tiles: Tile[], whole: Tile[]) =>
 		invoke<void>('warm_map_pictures', { maps, tiles, whole }),
 
+	// ---- Wrapped ----
+	/** One account's PvE year. `progress` hears the download, if there is one. */
+	wrappedSeason: (account: number, progress: Channel<WrappedProgress>) =>
+		invoke<WrappedAnswer>('wrapped_season', { account, progress }),
+	/** The footage there is of a film's battles, by their place. */
+	wrappedFootage: (account: number, battles: FootageBattle[]) =>
+		invoke<Reel>('wrapped_footage', { account, battles }),
+	/** What filming them would download first. */
+	wrappedFootageNeeds: (account: number, battles: FootageBattle[]) =>
+		invoke<FootageNeeds>('wrapped_footage_needs', { account, battles }),
+	/**
+	 * How many of them would be searched side by side now. It answers after a
+	 * second, in which it sees what the computer is busy with.
+	 */
+	wrappedEngines: (battles: number) =>
+		invoke<number>('wrapped_engines', { battles }),
+	/** How many bytes deleting the account's footage frees. */
+	wrappedFootageSize: (account: number) =>
+		invoke<number>('wrapped_footage_size', { account }),
+	/** Deletes what was filmed and searched of all the account's battles. */
+	wrappedFootageDelete: (account: number) =>
+		invoke<void>('wrapped_footage_delete', { account }),
+	/**
+	 * Films them, and answers why for each that could not be. Of those being
+	 * filmed already it tells how far they are, and answers when they are done.
+	 */
+	wrappedFilm: (
+		account: number,
+		battles: FootageBattle[],
+		progress: Channel<FootageProgress>,
+	) =>
+		invoke<(string | null)[]>('wrapped_film', { account, battles, progress }),
+	/** What is being filmed; `null` when nothing is. */
+	wrappedFilming: () => invoke<Generation | null>('wrapped_filming'),
+	wrappedFilmCancel: () => invoke<void>('wrapped_film_cancel'),
+	/** A battle's build orders, from its recording: fetched once and kept. */
+	wrappedBuildOrders: (
+		account: number,
+		gameId: string,
+		recording: string | null,
+	) =>
+		invoke<BuildOrders>('wrapped_build_orders', {
+			account,
+			gameId,
+			recording,
+		}),
+	wrappedSaveBegin: () => invoke<void>('wrapped_save_begin'),
+	wrappedSaveWrite: (position: number, bytes: Uint8Array) =>
+		invoke<void>('wrapped_save_write', bytes, {
+			headers: { position: String(position) },
+		}),
+	/**
+	 * Moves the file to Downloads and answers where it is. `battle` is in its
+	 * name, where it is of one.
+	 */
+	wrappedSaveFinish: (player: string, kind: WrappedFile, battle?: string) =>
+		invoke<string>('wrapped_save_finish', { player, kind, battle }),
+	wrappedSaveCancel: () => invoke<void>('wrapped_save_cancel'),
+	wrappedShowSaved: () => invoke<void>('wrapped_show_saved'),
+
 	// ---- news ----
 	/** The feed and how much of it is new, in one answer so the two agree. */
 	news: () => invoke<NewsFeed>('news'),
@@ -189,6 +258,18 @@ export const api = {
 	keptUpdate: () => invoke<string | null>('kept_update'),
 	/** What that install came to; answers only when it did not install. */
 	resumeUpdate: () => invoke<UpdateProgress | null>('resume_update'),
+	/** The view on screen, for an update's restart to come back to. */
+	noteView: (view: string) => invoke<void>('note_view', { view }),
+	/** The generation under way, or to go on by itself; `null` with neither. */
+	noteGeneration: (generation: Generation | null) =>
+		invoke<void>('note_generation', { generation }),
+	/** What was noted last, by this page or its earlier self. */
+	notedGeneration: () => invoke<Generation | null>('noted_generation'),
+	/**
+	 * Answers once the way back to the lobby an update's restart left is over,
+	 * with what there is to say about it.
+	 */
+	rejoined: () => invoke<string | null>('rejoined'),
 	/** Something went wrong this session: the next look for a fix comes sooner. */
 	noteTrouble: () => invoke<void>('note_trouble'),
 	ring: (user: string) => invoke<void>('ring', { user }),

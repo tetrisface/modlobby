@@ -58,6 +58,8 @@ pub enum ClientError {
 	/// refused for flooding (the retry's wait answers that one).
 	#[error("{0}")]
 	Refused(String),
+	#[error("a download is already running")]
+	Downloading,
 	/// The server refused the account that logged in: a wrong password, an
 	/// unknown name, a ban. Trying the same again cannot help; a person can.
 	#[error("{0}")]
@@ -158,6 +160,11 @@ pub type OnAdopt = Arc<dyn Fn(u32) + Send + Sync>;
 
 /// Asks a game, by process id, to end by itself. Whether it could be asked.
 pub type AskToEnd = Arc<dyn Fn(u32) -> bool + Send + Sync>;
+
+/// Whether an engine started now would end something the player is having
+/// made. Asked before a launch nobody clicked for, never before one they did,
+/// and when a skirmish opens, which seats the player otherwise.
+pub type LaunchHold = Arc<dyn Fn() -> bool + Send + Sync>;
 
 /// What the room's host is asked for, and what proves the asking.
 ///
@@ -591,6 +598,11 @@ enum Command {
 		reply: Reply<()>,
 	},
 	Snapshot(oneshot::Sender<Snapshot>),
+	/// Answered once there is a session on `server`; see [`Client::logged_in`].
+	LoggedIn {
+		server: String,
+		reply: oneshot::Sender<()>,
+	},
 	/// Opens the room with no server behind it, or replaces the one there.
 	OpenSkirmish {
 		room: Box<skirmish::Room>,
@@ -769,6 +781,11 @@ enum Command {
 		path: String,
 		reply: Reply<()>,
 	},
+	FetchForReplay {
+		dirs: DataDirs,
+		path: String,
+		reply: Reply<()>,
+	},
 	FriendAction {
 		server: String,
 		action: lobby_core::FriendAction,
@@ -819,6 +836,7 @@ enum Command {
 	/// Where a game comes from when it is not the room's rapid's.
 	SetGameSources(GameSources),
 	SetBarCheck(crate::games::BarCheck),
+	SetLaunchHold(LaunchHold),
 	/// The disk changed under us — an engine was installed — so the room's
 	/// content is worth asking about again.
 	RecheckContent,
@@ -890,10 +908,41 @@ struct Probe {
 /// anywhere; longer only delays the answer for a machine that is down.
 const PROBE_TIMEOUT: Duration = Duration::from_secs(1);
 
+impl Command {
+	/// Whether the player asking this does something in `room` (server,
+	/// battle id), the one we are in. Leaving it is not staying to play.
+	fn acts_in(&self, (at, room): &(String, u32)) -> bool {
+		match self {
+			Self::JoinBattle { server, id, .. } => server == at && id == room,
+			Self::Launch { .. }
+			| Self::Say { .. }
+			| Self::SetOption { .. }
+			| Self::DownloadMissing { .. }
+			| Self::Ring { .. }
+			| Self::AddBot { .. }
+			| Self::UpdateBot { .. }
+			| Self::RemoveBot { .. }
+			| Self::AllowModsOnce { .. }
+			| Self::TakeSeat { .. }
+			| Self::SetReady { .. }
+			| Self::SetSide { .. }
+			| Self::ReleaseSeat => true,
+			_ => false,
+		}
+	}
+}
+
+/// A command, and whether the app asks it by itself; see [`Client::by_app`].
+struct Asked {
+	command: Command,
+	by_app: bool,
+}
+
 /// Handle to the runtime; cheap to clone.
 #[derive(Clone)]
 pub struct Client {
-	tx: mpsc::Sender<Command>,
+	tx: mpsc::Sender<Asked>,
+	by_app: bool,
 }
 
 impl Client {
@@ -944,12 +993,24 @@ impl Client {
 			confinement,
 		);
 		tokio::spawn(runtime.run());
-		Self { tx }
+		Self { tx, by_app: false }
+	}
+
+	/// The handle for what no press of the player's asks. Nothing is fetched
+	/// by itself for a room joined through it, whatever the setting says,
+	/// until the player does something there: a room's host names the files,
+	/// and on the local network may be the one who sends them.
+	pub fn by_app(&self) -> Self {
+		Self {
+			tx: self.tx.clone(),
+			by_app: true,
+		}
 	}
 
 	async fn send(&self, command: Command) -> Result<(), ClientError> {
+		let by_app = self.by_app;
 		self.tx
-			.send(command)
+			.send(Asked { command, by_app })
 			.await
 			.map_err(|_| ClientError::Stopped)
 	}
@@ -1049,6 +1110,15 @@ impl Client {
 	pub async fn snapshot(&self) -> Result<Snapshot, ClientError> {
 		let (tx, rx) = oneshot::channel();
 		self.send(Command::Snapshot(tx)).await?;
+		rx.await.map_err(|_| ClientError::Stopped)
+	}
+
+	/// Resolves once `server` is logged in to and its lobby is complete: at
+	/// once when it is, else when a login there lands, whoever makes it -- the
+	/// app, a person, or the runtime trying again after a refusal.
+	pub async fn logged_in(&self, server: String) -> Result<(), ClientError> {
+		let (reply, rx) = oneshot::channel();
+		self.send(Command::LoggedIn { server, reply }).await?;
 		rx.await.map_err(|_| ClientError::Stopped)
 	}
 
@@ -1418,6 +1488,13 @@ impl Client {
 			.await
 	}
 
+	/// Fetches the game and map of a replay file, where they are missing.
+	/// Answered when that has ended: a download that fails says so itself.
+	pub async fn fetch_for_replay(&self, dirs: DataDirs, path: String) -> Result<(), ClientError> {
+		self.ask(|reply| Command::FetchForReplay { dirs, path, reply })
+			.await
+	}
+
 	pub async fn friend_action(
 		&self,
 		server: String,
@@ -1531,6 +1608,11 @@ impl Client {
 	/// Who says whether a game is BAR; see [`crate::games::BarCheck`].
 	pub async fn set_bar_check(&self, check: crate::games::BarCheck) -> Result<(), ClientError> {
 		self.send(Command::SetBarCheck(check)).await
+	}
+
+	/// What a game we only watch waits for; see [`LaunchHold`].
+	pub async fn set_launch_hold(&self, hold: LaunchHold) -> Result<(), ClientError> {
+		self.send(Command::SetLaunchHold(hold)).await
 	}
 
 	/// Points the content check at a data directory; `None` uses the launcher's.
@@ -1687,7 +1769,7 @@ struct Game {
 }
 
 enum Next {
-	Command(Command),
+	Command(Asked),
 	Inbound(String, Inbound),
 	Opened(Opened),
 	/// The exit code, where there is one to be had.
@@ -1737,7 +1819,7 @@ fn unix_ms_after(wait: std::time::Duration) -> u64 {
 }
 
 struct Runtime {
-	rx: mpsc::Receiver<Command>,
+	rx: mpsc::Receiver<Asked>,
 	policy: ThrottlePolicy,
 	hardware: Hardware,
 	connector: Connector,
@@ -1760,6 +1842,7 @@ struct Runtime {
 	/// Whether to start the engine ourselves when the room's game starts.
 	/// Pushed from settings, like the data directory.
 	auto_launch_always: bool,
+	launch_hold: LaunchHold,
 	/// The faction a new session's seats start on. Pushed from settings.
 	preferred_side: u8,
 	/// Whether joining a room fetches its missing game and map unasked.
@@ -1770,6 +1853,8 @@ struct Runtime {
 	/// The join being answered, the server it went to, and every ask waiting
 	/// on it: a second click on the room on its way joins the first.
 	join_reply: Option<(String, Vec<Reply<()>>)>,
+	/// Whoever waits for a session, and the server they wait for it on.
+	awaiting_login: Vec<(String, oneshot::Sender<()>)>,
 	/// The server the running game was reported in-game on, to report its end to.
 	in_game_on: Option<String>,
 	/// Whether the idle limit is to be ignored, for as long as somebody says so.
@@ -1853,6 +1938,9 @@ struct Runtime {
 	/// not have would otherwise be retried forever, since every failed
 	/// download ends in another content check.
 	auto_fetched: Option<RoomContent>,
+	/// The room (server, battle id) the app joined by itself, until the
+	/// player does something in it; see [`Client::by_app`].
+	held: Option<(String, u32)>,
 	download_tx: mpsc::Sender<DownloadEvent>,
 	download_rx: mpsc::Receiver<DownloadEvent>,
 	latency: Arc<dyn Latency>,
@@ -1899,6 +1987,8 @@ struct Runtime {
 	/// A replay asked for while its game or map was still missing, started
 	/// once the download that fetches them is done, and the Watch waiting on it.
 	replay_waiting: Option<(DataDirs, String, Reply<()>)>,
+	/// Who waits for the download of a replay's content and starts it no game.
+	fetch_waiting: Option<Reply<()>>,
 }
 
 /// A room's engine, and its game and map by name, each with the hash the
@@ -2370,7 +2460,7 @@ fn failure_reason(tail: &[String]) -> String {
 
 impl Runtime {
 	fn new(
-		rx: mpsc::Receiver<Command>,
+		rx: mpsc::Receiver<Asked>,
 		policy: ThrottlePolicy,
 		hardware: Hardware,
 		connector: Connector,
@@ -2413,10 +2503,12 @@ impl Runtime {
 			game: None,
 			auto_launch: None,
 			auto_launch_always: true,
+			launch_hold: Arc::new(|| false),
 			preferred_side: 0,
 			auto_download: true,
 			content_ready: false,
 			join_reply: None,
+			awaiting_login: Vec::new(),
 			in_game_on: None,
 			keep_awake: false,
 			join_asked: None,
@@ -2458,6 +2550,7 @@ impl Runtime {
 			download_stop: None,
 			download_stopping: false,
 			auto_fetched: None,
+			held: None,
 			download_tx,
 			download_rx,
 			latency,
@@ -2476,6 +2569,7 @@ impl Runtime {
 			skirmish_checked: None,
 			skirmish_path: None,
 			replay_waiting: None,
+			fetch_waiting: None,
 			projector: Projector::new(),
 			batcher: Batcher::default(),
 			unheard: Vec::new(),
@@ -2632,8 +2726,8 @@ impl Runtime {
 	/// Starts fetching what of the replay's game and map is missing, and says
 	/// whether it did.
 	async fn fetch_for_replay(&mut self, dirs: &DataDirs, path: &str) -> Result<bool, ClientError> {
-		let script = content::demo::script(path)
-			.map(|text| recoil::script_read::parse(&text))
+		let (version, script) = content::demo::head(path)
+			.map(|head| (head.engine, recoil::script_read::parse(&head.script)))
 			.unwrap_or_default();
 		let named = |key: &str| script.game.get(key).cloned().unwrap_or_default();
 		let (game, map) = (named("gametype"), named("mapname"));
@@ -2645,7 +2739,6 @@ impl Runtime {
 		if complete {
 			return Ok(false);
 		}
-		let version = content::replays::engine_of(std::path::Path::new(path)).unwrap_or_default();
 		self.fetch((version, game, map), Vec::new(), None, true)
 			.await?;
 		Ok(true)
@@ -2758,6 +2851,14 @@ impl Runtime {
 			Some(Engine::Started(_)) => self.engine_run.as_ref().is_some_and(|run| run.replay),
 			Some(_) => false,
 		}
+	}
+
+	/// Whether `server` shows us in a seat of the lobby we are in there.
+	fn seated_on(&self, server: &str) -> bool {
+		self.link(server)
+			.map(|conn| &conn.session.state)
+			.and_then(|state| state.users.get(state.me.as_deref()?)?.battle_status)
+			.is_some_and(|status| status.player)
 	}
 
 	/// The displays a game is fitted one column short of, read as it starts:
@@ -2911,7 +3012,7 @@ impl Runtime {
 		by_hand: bool,
 	) -> Result<(), ClientError> {
 		if self.downloading.is_some() {
-			return Err(ClientError::Refused("a download is already running".into()));
+			return Err(ClientError::Downloading);
 		}
 		let Some(dirs) = self.data_dirs() else {
 			return Err(ClientError::Refused("no BAR data directory".into()));
@@ -3229,6 +3330,9 @@ impl Runtime {
 					};
 					let _ = reply.send(result);
 				}
+				if let Some(reply) = self.fetch_waiting.take() {
+					let _ = reply.send(Ok(()));
+				}
 			}
 		}
 	}
@@ -3344,18 +3448,17 @@ impl Runtime {
 			},
 			dirs,
 		);
+		let held = self.held.as_ref() == Some(&lobby);
 		self.checked = Some(key.clone());
 		self.checked_lobby = Some(lobby);
-		self.content_view = Some(ContentView {
+		let view = ContentView {
 			engine: available.engine,
 			game: available.game,
 			map: available.map,
-		});
-		self.batcher.push(Delta::Content {
-			engine: available.engine,
-			game: available.game,
-			map: available.map,
-		});
+			held,
+		};
+		self.content_view = Some(view);
+		self.batcher.push(Delta::Content(view));
 		// A mutator missing is a game that cannot start: the engine stops at
 		// an archive it cannot find. One that asks is a game that must not.
 		self.content_ready = available.complete() && mutators_here && all_trusted;
@@ -3370,6 +3473,7 @@ impl Runtime {
 		let fetchable = !available.game || !available.map || mutators_to_fetch;
 		if fetchable
 			&& self.auto_download
+			&& !held
 			&& available.engine
 			&& self.downloading.is_none()
 			&& self.auto_fetched.as_ref() != Some(&key)
@@ -3597,7 +3701,7 @@ impl Runtime {
 			let end_overdue = self.ending.map(|(_, at)| at.saturating_duration_since(now));
 			let next = tokio::select! {
 				command = self.rx.recv() => match command {
-					Some(command) => Next::Command(command),
+					Some(asked) => Next::Command(asked),
 					None => return,
 				},
 				(server, inbound) = recv_any(&mut self.servers, self.turn) => Next::Inbound(server, inbound),
@@ -3613,14 +3717,17 @@ impl Runtime {
 				() = sleep_until_paste_quiet(&self.paste) => Next::PasteQuiet,
 			};
 			match next {
-				Next::Command(Command::Shutdown) => {
+				Next::Command(Asked {
+					command: Command::Shutdown,
+					..
+				}) => {
 					for server in self.linked() {
 						self.disconnect(&server).await;
 					}
 					self.flush();
 					return;
 				}
-				Next::Command(command) => self.handle_command(command).await,
+				Next::Command(asked) => self.handle_asked(asked).await,
 				Next::Opened(opened) => self.on_opened(opened).await,
 				Next::Download(event) => self.on_download(event).await,
 				Next::Probe(probe) => self.on_probe(probe).await,
@@ -3655,7 +3762,26 @@ impl Runtime {
 		}
 	}
 
-	async fn handle_command(&mut self, command: Command) {
+	/// Runs what was asked. The player's first act in a room the app joined
+	/// ends the hold on its files, and what is missing is fetched as in any.
+	async fn handle_asked(&mut self, Asked { command, by_app }: Asked) {
+		let held = self.held.as_ref();
+		if by_app || !held.is_some_and(|room| command.acts_in(room)) {
+			return self.handle_command(command, by_app).await;
+		}
+		self.held = None;
+		// A Download that fails or is stopped is not begun again behind it.
+		if matches!(command, Command::DownloadMissing { .. }) {
+			self.auto_fetched = self.checked.clone();
+		}
+		self.handle_command(command, by_app).await;
+		if !self.content_ready {
+			self.checked = None;
+			self.refresh_content().await;
+		}
+	}
+
+	async fn handle_command(&mut self, command: Command, by_app: bool) {
 		match command {
 			Command::Subscribe(transport) => {
 				self.ui = Some(transport);
@@ -3705,6 +3831,16 @@ impl Runtime {
 			Command::Snapshot(tx) => {
 				let _ = tx.send(self.snapshot());
 			}
+			Command::LoggedIn { server, reply } => {
+				let ready = self
+					.link(&server)
+					.is_some_and(|conn| conn.session.state.phase == Some(lobby_core::Phase::Ready));
+				if ready {
+					let _ = reply.send(());
+				} else {
+					self.awaiting_login.push((server, reply));
+				}
+			}
 			Command::JoinBattle {
 				server,
 				id,
@@ -3745,6 +3881,9 @@ impl Runtime {
 				let effects = conn
 					.session
 					.join_battle(id, password.as_deref(), script_password);
+				if by_app {
+					self.held = Some((server.clone(), id));
+				}
 				self.join_reply = Some((server.clone(), vec![reply]));
 				self.join_asked = Some(Instant::now());
 				tracing::info!(server, id, "join: asked");
@@ -3904,6 +4043,14 @@ impl Runtime {
 			}
 			Command::PlayReplay { dirs, path, reply } => {
 				self.play_replay(dirs, path, reply).await;
+			}
+			Command::FetchForReplay { dirs, path, reply } => {
+				match self.fetch_for_replay(&dirs, &path).await {
+					Ok(true) => self.fetch_waiting = Some(reply),
+					fetched => {
+						let _ = reply.send(fetched.map(drop));
+					}
+				}
 			}
 			Command::DownloadMissing { reply } => {
 				let result = self.start_download(true).await;
@@ -4146,6 +4293,7 @@ impl Runtime {
 			Command::SetFromHost(from_host) => self.from_host = from_host,
 			Command::SetGameSources(sources) => self.game_sources = sources,
 			Command::SetBarCheck(check) => self.bar_check = check,
+			Command::SetLaunchHold(hold) => self.launch_hold = hold,
 			Command::SetDataDir(data_dir) => {
 				// Told on every save of the settings, of which most change
 				// something else: the scan below is too slow to repeat for
@@ -4477,6 +4625,10 @@ impl Runtime {
 					self.reply_login(server, Ok(()));
 					// The snapshot carries `retry_in: None` for the corner.
 					self.send_session(server);
+					let landed = self.awaiting_login.extract_if(.., |(on, _)| on == server);
+					for (_, waiting) in landed {
+						let _ = waiting.send(());
+					}
 					// The friend listings come only when asked for: once here,
 					// after the login flood, and after that only when the server
 					// says one moved.
@@ -4666,12 +4818,16 @@ impl Runtime {
 						.game
 						.as_ref()
 						.is_some_and(|game| recoil::may_join_hosted_game_at(&game.view.ip));
+					// Nor, while a launch is held, for a game we only watch. One
+					// we play in starts all the same: the others count on us.
+					let held = !self.seated_on(server) && (self.launch_hold)();
 					let wanted = self.auto_launch.take().or_else(|| {
 						(just_started
 							&& self.auto_launch_always
 							&& self.content_ready
 							&& self.slot_free_for_game()
-							&& may_join)
+							&& may_join
+							&& !held)
 							.then(|| self.data_dirs())
 							.flatten()
 					});
@@ -5293,9 +5449,12 @@ impl Runtime {
 	/// Keeps the one already open rather than replacing it: "open the room" is
 	/// a request for there to be one, and arriving at the page twice should
 	/// not throw away what was set up the first time.
-	fn open_skirmish(&mut self, room: skirmish::Room) {
+	fn open_skirmish(&mut self, mut room: skirmish::Room) {
 		if self.skirmish.is_some() {
 			return;
+		}
+		if (self.launch_hold)() {
+			room.watch_for_now();
 		}
 		self.skirmish = Some(room);
 		self.skirmish_checked = None;
@@ -5393,7 +5552,7 @@ impl Runtime {
 			let _ = std::fs::remove_file(path);
 			return;
 		};
-		let Ok(text) = serde_json::to_string(room) else {
+		let Ok(text) = serde_json::to_string(&room.kept()) else {
 			return;
 		};
 		if let Some(dir) = path.parent() {
@@ -5422,11 +5581,7 @@ impl Runtime {
 	/// Re-read only when one of the three changes: the answer comes from
 	/// scanning the rapid index, which is far too slow to repeat per click.
 	fn skirmish_content(&mut self) -> ContentView {
-		let absent = ContentView {
-			engine: false,
-			game: false,
-			map: false,
-		};
+		let absent = ContentView::default();
 		let Some(room) = self.skirmish.as_ref() else {
 			return absent;
 		};
@@ -5444,6 +5599,7 @@ impl Runtime {
 			engine: available.engine,
 			game: available.game,
 			map: available.map,
+			held: false,
 		};
 		self.skirmish_checked = Some((key, content));
 		content
@@ -5470,14 +5626,10 @@ impl Runtime {
 		// Joined on here rather than built into either constructor, because a
 		// skirmish belongs to the machine and a snapshot describes a session.
 		snapshot.skirmish = self.skirmish.as_ref().map(|room| {
-			let content = self.skirmish_checked.as_ref().map_or(
-				ContentView {
-					engine: false,
-					game: false,
-					map: false,
-				},
-				|(_, content)| *content,
-			);
+			let content = self
+				.skirmish_checked
+				.as_ref()
+				.map_or(ContentView::default(), |(_, content)| *content);
 			Box::new(room.view(content))
 		});
 		snapshot
@@ -6821,6 +6973,36 @@ mod tests {
 				("b".to_owned(), Some(Phase::Ready))
 			]
 		);
+		client.shutdown().await;
+	}
+
+	/// Waiting for a login is waiting for one on that server, however long it
+	/// takes and whoever makes it; one already there is no wait.
+	#[tokio::test]
+	async fn a_wait_for_a_login_ends_with_that_servers() {
+		let (connector, mut servers) = in_memory_hosts(&["a", "b"]);
+		let client = spawn(connector);
+		let mut waiting = tokio::spawn({
+			let client = client.clone();
+			async move { client.logged_in("a".into()).await }
+		});
+
+		let b = log_in(&client, "b");
+		let _b = accept_login(servers.remove("b").unwrap()).await;
+		b.await.unwrap().unwrap();
+		let early = tokio::time::timeout(Duration::from_millis(100), &mut waiting).await;
+		assert!(early.is_err(), "b is not a");
+
+		let a = log_in(&client, "a");
+		let _a = accept_login(servers.remove("a").unwrap()).await;
+		a.await.unwrap().unwrap();
+		waiting.await.unwrap().unwrap();
+
+		let again = client.logged_in("a".into());
+		tokio::time::timeout(Duration::from_secs(2), again)
+			.await
+			.expect("there already")
+			.unwrap();
 		client.shutdown().await;
 	}
 
@@ -8207,6 +8389,21 @@ mod tests {
 		)
 	}
 
+	/// Its failure is a notice of the download's own, and whoever waits looks on
+	/// the disk for what came.
+	#[tokio::test]
+	async fn a_failed_download_still_answers_who_waits_for_a_replays_content() {
+		let mut runtime = in_game();
+		let (reply, answer) = oneshot::channel();
+		runtime.fetch_waiting = Some(reply);
+		let over = DownloadEvent::Finished {
+			what: "Beyond All Reason test-1".into(),
+			failure: Some("not found".into()),
+		};
+		runtime.on_download(over).await;
+		assert!(matches!(answer.await, Ok(Ok(()))));
+	}
+
 	/// A sandboxed launch remakes the directories the test of the sandbox is
 	/// using, so it waits for that test to end; an open one uses none of them.
 	#[tokio::test]
@@ -8934,6 +9131,81 @@ mod tests {
 		seen()
 	}
 
+	/// [`in_the_rooms`], which play a map this machine lacks and only their
+	/// host has, and the maps that host is asked for. It sends none.
+	async fn short_of_the_map(
+		dir: &std::path::Path,
+	) -> (
+		Client,
+		mpsc::UnboundedReceiver<String>,
+		Lines,
+		tokio::io::WriteHalf<DuplexStream>,
+	) {
+		let dirs = content_of_the_rooms(dir);
+		std::fs::remove_file(dirs.write.join("maps/m.sd7")).unwrap();
+		std::fs::write(
+			dirs.write.join("engine/v").join(recoil::DOWNLOADER_BINARY),
+			"",
+		)
+		.unwrap();
+		let (client, _, lines, write) = in_the_rooms(dir, dirs, true).await;
+		let (tell, asked) = mpsc::unbounded_channel();
+		client
+			.set_from_host(Arc::new(move |ask, _| {
+				tell.send(ask.map).unwrap();
+				Box::pin(async { Err("not sent".to_owned()) })
+			}))
+			.await
+			.unwrap();
+		(client, asked, lines, write)
+	}
+
+	async fn next_asked(asked: &mut mpsc::UnboundedReceiver<String>) -> Option<String> {
+		let next = tokio::time::timeout(Duration::from_millis(300), asked.recv());
+		next.await.ok().flatten()
+	}
+
+	#[tokio::test]
+	async fn a_room_joined_by_hand_asks_its_host_for_the_map_at_once() {
+		let dir = tempfile::tempdir().unwrap();
+		let (client, mut asked, mut lines, mut write) = short_of_the_map(dir.path()).await;
+
+		enter(&client, &mut lines, &mut write, 6).await;
+		assert_eq!(next_asked(&mut asked).await.as_deref(), Some("m"));
+		assert!(!client.snapshot().await.unwrap().content.unwrap().held);
+		client.shutdown().await;
+	}
+
+	/// The setting is on, as it is by default, and is not what fetches here:
+	/// the player's first act is, whatever it is, and the app's own is none.
+	#[tokio::test]
+	async fn a_room_the_app_joined_asks_its_host_for_nothing_before_the_player_acts() {
+		for download in [true, false] {
+			let dir = tempfile::tempdir().unwrap();
+			let (client, mut asked, mut lines, mut write) = short_of_the_map(dir.path()).await;
+			let app = client.by_app();
+
+			enter(&app, &mut lines, &mut write, 6).await;
+			app.take_seat(0, 0, false).await.unwrap();
+			client.set_auto_download(false).await.unwrap();
+			client.set_auto_download(true).await.unwrap();
+			assert_eq!(next_asked(&mut asked).await, None);
+			let content = client.snapshot().await.unwrap().content.unwrap();
+			assert!(content.held && !content.map, "{content:?}");
+
+			if download {
+				client.download_missing().await.unwrap();
+			} else {
+				client.set_ready(true).await.unwrap();
+			}
+			assert_eq!(next_asked(&mut asked).await.as_deref(), Some("m"));
+			// The host has said no once, which is not asked over again.
+			assert_eq!(next_asked(&mut asked).await, None, "{download}");
+			assert!(!client.snapshot().await.unwrap().content.unwrap().held);
+			client.shutdown().await;
+		}
+	}
+
 	/// While a game runs nothing is tested, so its end is when a room entered
 	/// or changed meanwhile gets its test. The verdict taken away here stands
 	/// for one the running game kept from being made.
@@ -9002,6 +9274,80 @@ mod tests {
 				[sandbox::Network::Outbound, sandbox::Network::Private],
 				"holds: {holds}"
 			);
+			client.shutdown().await;
+		}
+	}
+
+	/// Only a game we watch waits while a launch is held. A seat in it is a
+	/// promise to the others, and with nothing held every game brings its
+	/// engine up. The launch shows as the in-game status that goes before it;
+	/// the engine here is an empty file, so nothing runs.
+	#[tokio::test]
+	async fn a_held_launch_keeps_back_only_a_game_we_watch() {
+		for (held, seat, launches) in [(false, 0, true), (true, 0, false), (true, 1 << 10, true)] {
+			let dir = tempfile::tempdir().unwrap();
+			let dirs = content_of_the_rooms(dir.path());
+			let (client, tests, mut lines, mut write) = in_the_rooms(dir.path(), dirs, false).await;
+			client
+				.set_launch_hold(Arc::new(move || held))
+				.await
+				.unwrap();
+			enter(&client, &mut lines, &mut write, 6).await;
+			// Tested once the content is known to be here.
+			tested(&tests, 1).await;
+
+			let start = format!("CLIENTBATTLESTATUS me {seat} 0\nCLIENTSTATUS lan 65\n");
+			write.write_all(start.as_bytes()).await.unwrap();
+			// The start is dealt with once a snapshot has the game, so a launch
+			// it brought is said before this line.
+			let told = tokio::time::timeout(Duration::from_secs(5), async {
+				let started = |snapshot: Snapshot| {
+					let session = snapshot.session();
+					session.is_some_and(|session| session.game_running.is_some())
+				};
+				while !started(client.snapshot().await.unwrap()) {
+					tokio::time::sleep(Duration::from_millis(20)).await;
+				}
+			});
+			told.await.expect("the game's start is seen");
+			client.say("after".into()).await.unwrap();
+			let next = tokio::time::timeout(Duration::from_secs(5), async {
+				loop {
+					let line = lines.next_line().await.unwrap().expect("client hung up");
+					if line == "MYSTATUS 1" || line == "SAYBATTLE after" {
+						return line;
+					}
+				}
+			})
+			.await
+			.expect("a launch, or the word after it");
+			assert_eq!(next == "MYSTATUS 1", launches, "held: {held}, seat: {seat}");
+			client.shutdown().await;
+		}
+	}
+
+	/// A skirmish seats the player as it opens, but not while a launch is
+	/// held. The seat they had is still the one written down.
+	#[tokio::test]
+	async fn a_skirmish_opened_while_launches_are_held_is_watched_for_now() {
+		for held in [false, true] {
+			let dir = tempfile::tempdir().unwrap();
+			let path = dir.path().join("skirmish.json");
+			let client = spawn(in_memory().0);
+			client
+				.set_launch_hold(Arc::new(move || held))
+				.await
+				.unwrap();
+			client.set_skirmish_path(Some(path.clone())).await.unwrap();
+			let mut room = skirmish::Room::new("me", "game", "map", "engine");
+			room.set_side(3);
+			client.open_skirmish(room.clone()).await.unwrap();
+
+			let open = client.skirmish_room().await.unwrap().unwrap();
+			assert_eq!(open.seat().is_none(), held);
+			let text = std::fs::read_to_string(&path).unwrap();
+			let kept: skirmish::Room = serde_json::from_str(&text).unwrap();
+			assert_eq!(kept.seat(), room.seat(), "held: {held}");
 			client.shutdown().await;
 		}
 	}

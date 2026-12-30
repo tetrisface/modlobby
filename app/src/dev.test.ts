@@ -245,7 +245,7 @@ describe('the dev console hooks', () => {
 				my: fixture.myBattle({ id: 0 }),
 				users: [fixture.user('me')],
 				me: 'me',
-				content: { engine: true, game: true, map: true },
+				content: { engine: true, game: true, map: true, held: false },
 			},
 		})
 		location.hash = '#/skirmish'

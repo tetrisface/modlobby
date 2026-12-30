@@ -43,6 +43,10 @@
             libsoup_3
             libayatana-appindicator
             xdotool
+            # What WebKitGTK plays sound and writes video with.
+            gst_all_1.gstreamer
+            gst_all_1.gst-plugins-base
+            gst_all_1.gst-plugins-good
           ];
 
           # Runtime libraries required by the downloaded engine (Spring/Recoil) and pr-downloader

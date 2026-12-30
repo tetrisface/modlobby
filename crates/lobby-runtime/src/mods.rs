@@ -98,6 +98,15 @@ pub struct View {
 /// missing or has no content subdirectory gets none. The real roots are
 /// never written to; only the links are made and removed.
 pub fn views(mods: &ModsLayout, roots: impl IntoIterator<Item = PathBuf>) -> io::Result<Vec<View>> {
+	views_of(mods, roots, CONTENT_SUBDIRS)
+}
+
+/// [`views`] that show only `subdirs` of each root.
+pub fn views_of(
+	mods: &ModsLayout,
+	roots: impl IntoIterator<Item = PathBuf>,
+	subdirs: &[&str],
+) -> io::Result<Vec<View>> {
 	// std's remove_dir_all unlinks a junction rather than descending into it.
 	match std::fs::remove_dir_all(&mods.views) {
 		Ok(()) => {}
@@ -111,7 +120,7 @@ pub fn views(mods: &ModsLayout, roots: impl IntoIterator<Item = PathBuf>) -> io:
 			continue;
 		}
 		seen.push(real.clone());
-		let shown: Vec<(&str, PathBuf)> = CONTENT_SUBDIRS
+		let shown: Vec<(&str, PathBuf)> = subdirs
 			.iter()
 			.map(|sub| (*sub, content_dir(&real, sub)))
 			.filter(|(_, target)| target.is_dir())

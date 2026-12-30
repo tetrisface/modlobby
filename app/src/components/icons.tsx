@@ -423,6 +423,17 @@ export function IconSprite() {
 						stroke-linejoin='round'
 					/>
 				</symbol>
+				{/* An arrow down to a line: saves what it is on as a file. */}
+				<symbol id='act-download' viewBox='0 0 20 20'>
+					<path
+						d='M10 3.5 V12.5 M6 8.8 L10 12.8 L14 8.8 M4 16.5 H16'
+						fill='none'
+						stroke='currentColor'
+						stroke-width='1.8'
+						stroke-linecap='round'
+						stroke-linejoin='round'
+					/>
+				</symbol>
 				{/* A chevron that turns: the row it sits on opens to its versions. */}
 				<symbol id='act-expand' viewBox='0 0 20 20'>
 					<path

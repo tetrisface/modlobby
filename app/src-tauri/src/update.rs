@@ -28,6 +28,8 @@
 //! and exits this process, and NSIS relaunches the app with the arguments it
 //! had. On Linux the AppImage is rewritten in place and `install` returns, so
 //! the restart is asked for here. Nothing runs after a successful install.
+//! The start that follows comes back to where the player was
+//! ([`crate::resume`]).
 
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -43,6 +45,7 @@ use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_plugin_updater::{Update, UpdaterExt};
 
 use crate::commands::{ApiError, Result};
+use crate::resume::Resume;
 use crate::state::App;
 
 /// What this build is, for the corner of the nav.
@@ -424,7 +427,12 @@ async fn install_pending(
 		return Ok(progress);
 	}
 
-	let outcome = install(handle, staged, &update, &bytes);
+	let resume = handle.state::<Resume>();
+	let outcome = resume
+		.across(&handle.state::<App>(), || {
+			install(handle, staged, &update, &bytes)
+		})
+		.await;
 	if let Err(err) = &outcome {
 		// Still downloaded, still on offer; the next click tries again.
 		*staged.held.lock().expect("staged update") = Some(Pending::Downloaded(update, bytes));

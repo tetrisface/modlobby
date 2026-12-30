@@ -9,6 +9,7 @@ import {
 } from 'solid-js'
 import { useNavigate } from '@solidjs/router'
 import { ActionCell, CellButton } from '../components/ActionCell'
+import { EngineButton } from '../components/EngineButton'
 import { openExternal } from '../components/Linkify'
 import { ModsConsent } from '../components/ModsConsent'
 import { LoginForm } from '../components/LoginForm'
@@ -203,14 +204,15 @@ function Intro() {
 								do, and you are logged in there as {session()?.me}.
 							</p>
 							<div class='mods-ways'>
-								<button
+								<EngineButton
 									class='primary'
+									verb='host'
 									disabled={hosting()}
 									title={`An empty lobby on ${serverName(entry()!)} becomes yours; you leave this one`}
 									onClick={() => void host(id())}
 								>
 									{hosting() ? 'Hosting…' : 'Host a lobby'}
-								</button>
+								</EngineButton>
 								<button
 									title='The battle list with the lobbies that load mods first'
 									onClick={() => void browse()}
