@@ -328,6 +328,27 @@ test('the featured battle by itself says where it is from and which it is, in ea
 	}
 })
 
+test.each<[missing: string[]]>([
+	[[]],
+	[['wide']],
+	[['damage']],
+	[['damage', 'kills']],
+])(
+	'the featured battle says once where it is from, at every moment, without %j too',
+	async (missing) => {
+		const { ctx, told } = written()
+		const film = filmed(true, missing)
+		vi.spyOn(Relief.prototype, 'draw').mockReturnValue()
+		for (let t = 24; t < 48; t++) {
+			told.length = 0
+			await prepare(film, t * FPS, 0)
+			draw(ctx, t * FPS, film)
+			expect(told.join('').split('pve.bar Wrapped')).toHaveLength(2)
+		}
+		vi.restoreAllMocks()
+	},
+)
+
 test('the board moves on while it dissolves into the battle, and the two have one camera', async () => {
 	const board = vi.spyOn(Relief.prototype, 'draw').mockReturnValue()
 	const want = vi.spyOn(Stills.prototype, 'want')

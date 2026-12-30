@@ -44,13 +44,22 @@ export function masthead(
 	caption: string,
 	{ left, right, y } = { left: 134, right: 1800, y: 122 },
 ) {
-	label(ctx, left, y, `pve.bar Wrapped   /   ${year}`, 26, { space: 4 })
+	source(ctx, year, left, y)
 	label(ctx, right, y, caption, 23, {
 		color: ICE,
 		align: 'right',
 		space: 4,
 		width: 900,
 	})
+}
+
+const source = (ctx: Ctx, year: number, x: number, y: number) =>
+	label(ctx, x, y, `pve.bar Wrapped   /   ${year}`, 26, { space: 4 })
+
+/** Where the film is from, over a battle: where the masthead has it. */
+export function mark(ctx: Ctx, year: number) {
+	glow(ctx, 350, 118, 1500, 360, DARK, 240)
+	source(ctx, year, 134, 122)
 }
 
 /** Whose game is seen in the footage: small, at the very foot of the picture. */

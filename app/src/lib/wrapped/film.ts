@@ -361,6 +361,7 @@ function scene(ctx: Ctx, n: number, film: Film) {
 		const cut = action[slot]
 		if (!cut) return card.record(ctx, season, t - FEATURE_AT)
 		still(ctx, film, n)
+		card.mark(ctx, season.year)
 		const since = t - ACTION_AT - slot * ACTION_SECONDS
 		return card.counter(ctx, cut.shot, Math.round(since * FPS))
 	}
@@ -415,6 +416,7 @@ function approach(ctx: Ctx, film: Film, n: number) {
 		still(ctx, film, n)
 		ctx.globalAlpha = 1
 	}
+	card.mark(ctx, film.season.year)
 	if (live && t >= LIVE_AT)
 		card.readout(ctx, 'DAMAGE SO FAR', live.damage[index] ?? 0, frame)
 	else if (relief) {
