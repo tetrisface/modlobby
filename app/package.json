@@ -47,7 +47,6 @@
 		"vitest": "4.1.12"
 	},
 	"overrides": {
-		"dompurify": "3.5.0",
 		"parse5": "8.1.1"
 	}
 }
