@@ -106,7 +106,7 @@ function Download(props: Omit<ClipOrder, 'way'> & { ways: Ways }) {
 		close()
 		const { clip, player, ways } = props
 		const name =
-			quality === 'high' ? props.battle : `${props.battle} compressed`
+			quality === 'high' ? props.battle : `${props.battle} ${quality}`
 		const order = { clip, player, battle: name, way: ways[quality] }
 		void save(id, (progress, signal) => saveClip(order, progress, signal))
 	}
@@ -136,6 +136,9 @@ function Download(props: Omit<ClipOrder, 'way'> & { ways: Ways }) {
 			</button>
 			<Show when={open()}>
 				<div class='popover wr-menu' role='menu'>
+					<button type='button' role='menuitem' onClick={() => press('max')}>
+						Download Max
+					</button>
 					<button type='button' role='menuitem' onClick={() => press('high')}>
 						Download High Quality
 					</button>

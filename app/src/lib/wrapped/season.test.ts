@@ -45,12 +45,17 @@ test('the video is of a kind the webview can encode, picture and sound', async (
 	expect(await videoFile()).toBeNull()
 })
 
-test('a clip is saved at the highest rate the webview can encode', async () => {
+test('a clip is saved at the highest rates the webview can encode', async () => {
 	const levels = ['avc1.640028', 'avc1.640029', 'avc1.640033']
 	const rates = []
 	for (const known of [1, 2, 3]) {
 		webview(levels.slice(0, known))
-		rates.push((await clipWays(false))?.high.bits)
+		const ways = await clipWays(false)
+		rates.push([ways?.high.bits, ways?.max.bits])
 	}
-	expect(rates).toEqual([24_000_000, 40_000_000, 80_000_000])
+	expect(rates).toEqual([
+		[24_000_000, 24_000_000],
+		[40_000_000, 40_000_000],
+		[80_000_000, 120_000_000],
+	])
 })

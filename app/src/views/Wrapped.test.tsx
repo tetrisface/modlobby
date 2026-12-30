@@ -58,7 +58,7 @@ vi.mock('../store/settings', async (original) => ({
 }))
 vi.mock('../lib/wrapped/encoding', () => ({
 	videoFile: async () => null,
-	clipWays: async () => ({ high: 'best', compressed: 'small' }),
+	clipWays: async () => ({ max: 'most', high: 'best', compressed: 'small' }),
 }))
 vi.mock('../lib/wrapped/fonts', () => ({ pageFonts: async () => {} }))
 const saveClip = vi.hoisted(() => vi.fn())
@@ -303,7 +303,7 @@ test('a victory with its shot in the film is a video over its words, and any oth
 	expect(page.getByText('94.6%')).toBeTruthy()
 })
 
-test("the arrow's menu saves a battle's video in either quality, one at a time", async () => {
+test("the arrow's menu saves a battle's video in each quality, one at a time", async () => {
 	api.wrappedFootage.mockResolvedValue({ ...SHOTS, whole: true })
 	const page = await show()
 	const arrow = await page.findByLabelText(
@@ -315,7 +315,11 @@ test("the arrow's menu saves a battle's video in either quality, one at a time",
 	const names = () =>
 		page.queryAllByRole('menuitem').map((item) => item.textContent)
 	fireEvent.click(arrow)
-	expect(names()).toEqual(['Download High Quality', 'Download Compressed'])
+	expect(names()).toEqual([
+		'Download Max',
+		'Download High Quality',
+		'Download Compressed',
+	])
 	fireEvent.keyDown(document, { key: 'Escape' })
 	expect(names()).toEqual([])
 	fireEvent.click(arrow)
@@ -340,11 +344,16 @@ test("the arrow's menu saves a battle's video in either quality, one at a time",
 	await page.findByText('Saved.')
 	expect(page.getAllByText('Show in folder')).toHaveLength(1)
 
+	fireEvent.click(arrow)
+	fireEvent.click(page.getByText('Download Max'))
+	finish('C:/clip.mp4')
+	await page.findByText('Saved.')
 	fireEvent.click(other)
 	fireEvent.click(page.getByText('Download Compressed'))
 	const orders = saveClip.mock.calls.map(([{ battle, way }]) => [battle, way])
 	expect(orders).toEqual([
 		['Supreme Isthmus 19 May', 'best'],
+		['Supreme Isthmus 19 May max', 'most'],
 		['All That Glitters 25 Mar compressed', 'small'],
 	])
 	fireEvent.click(page.getByText('Cancel'))
