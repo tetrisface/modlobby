@@ -4,11 +4,10 @@ import { api } from '../../ipc/client'
 import type { Clip } from './clip'
 import {
 	AUDIO_BITS,
-	FORMATS,
 	SAMPLE_RATE,
-	VIDEO_BITS,
 	type VideoFile,
 	type Way,
+	filmWay,
 } from './encoding'
 import { type Film, draw, frames } from './film'
 import { pageFonts } from './fonts'
@@ -82,9 +81,9 @@ export async function saveFilm(
 	signal: AbortSignal,
 ): Promise<string> {
 	progress(0)
-	const way = { kind, codec: FORMATS[kind].video, bits: VIDEO_BITS }
+	const way = await filmWay(kind, film.material.footage.some(Boolean))
 	const order = { film, way, music: await music() }
-	return saved(film.player, kind, async () => {
+	return saved(film.player, way.kind, async () => {
 		await encoded(order, progress, signal)
 	})
 }

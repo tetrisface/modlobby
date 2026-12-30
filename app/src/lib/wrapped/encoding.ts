@@ -52,15 +52,19 @@ const COMPRESSED = { bits: 12_600_000, limit: LIMIT }
 export const widthAt = (bits: number) => (bits < 5_000_000 ? 1600 : WIDTH)
 
 export type Quality = 'high' | 'compressed'
-/** Each quality's ways, the one that is wanted most first. */
+/** A film with a battle's pictures in it. The way that is wanted most is first. */
+const PICTURED: readonly Way[] = [
+	// Level 4.1: 4.0 ends at 25 Mbit/s.
+	{ kind: 'mp4', codec: 'avc1.640029', bits: 40_000_000 },
+	{ kind: 'mp4', codec: FORMATS.mp4.video, bits: 24_000_000 },
+	{ kind: 'webm', codec: 'vp09.00.50.08', bits: 40_000_000 },
+	{ kind: 'webm', codec: FORMATS.webm.video, bits: 18_000_000 },
+]
+/** The same for a clip, by its quality. */
 const WAYS: Record<Quality, readonly Way[]> = {
-	high: [
-		// Level 4.1: 4.0 ends at 25 Mbit/s.
-		{ kind: 'mp4', codec: 'avc1.640029', bits: 40_000_000 },
-		{ kind: 'mp4', codec: FORMATS.mp4.video, bits: 24_000_000 },
-		{ kind: 'webm', codec: 'vp09.00.50.08', bits: 40_000_000 },
-		{ kind: 'webm', codec: FORMATS.webm.video, bits: 18_000_000 },
-	],
+	// Level 5.1: 4.1 ends at 62 Mbit/s. A battle's sparks and ground take this
+	// much to look as they do on the page.
+	high: [{ kind: 'mp4', codec: 'avc1.640033', bits: 80_000_000 }, ...PICTURED],
 	compressed: [
 		{ kind: 'mp4', codec: FORMATS.mp4.video, ...COMPRESSED },
 		{ kind: 'webm', codec: FORMATS.webm.video, ...COMPRESSED },
@@ -74,13 +78,21 @@ export type Ways = Record<Quality, Way>
  */
 export async function clipWays(music: boolean): Promise<Ways | null> {
 	if (typeof VideoEncoder === 'undefined') return null
-	async function first(quality: Quality) {
-		for (const way of WAYS[quality])
-			if ((await films(way)) && (!music || (await sounds(way.kind)))) return way
-		return null
-	}
-	const [high, compressed] = [await first('high'), await first('compressed')]
+	const high = await first(WAYS.high, music)
+	const compressed = await first(WAYS.compressed, music)
 	return high && compressed ? { high, compressed } : null
+}
+
+/** How the film is encoded where `kind` can be, by whether a battle is in it. */
+export async function filmWay(kind: VideoFile, pictured: boolean) {
+	const drawn: Way = { kind, codec: FORMATS[kind].video, bits: VIDEO_BITS }
+	return (pictured && (await first(PICTURED, true))) || drawn
+}
+
+async function first(ways: readonly Way[], music: boolean) {
+	for (const way of ways)
+		if ((await films(way)) && (!music || (await sounds(way.kind)))) return way
+	return null
 }
 
 /** The kind of video this webview can encode, or `null` when it has none. */

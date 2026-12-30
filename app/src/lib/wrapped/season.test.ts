@@ -1,6 +1,6 @@
 import { afterEach, expect, test, vi } from 'vitest'
 import type { WrappedSeason } from '../../ipc/bindings/WrappedSeason'
-import { videoFile } from './encoding'
+import { clipWays, videoFile } from './encoding'
 import { celebrates, filmSeconds, victoryAt, wrappedOffered } from './season'
 import seasons from './seasons.sample.json'
 
@@ -43,4 +43,14 @@ test('the video is of a kind the webview can encode, picture and sound', async (
 	expect(await videoFile()).toBe('webm')
 	webview(['avc1.640028', 'opus'])
 	expect(await videoFile()).toBeNull()
+})
+
+test('a clip is saved at the highest rate the webview can encode', async () => {
+	const levels = ['avc1.640028', 'avc1.640029', 'avc1.640033']
+	const rates = []
+	for (const known of [1, 2, 3]) {
+		webview(levels.slice(0, known))
+		rates.push((await clipWays(false))?.high.bits)
+	}
+	expect(rates).toEqual([24_000_000, 40_000_000, 80_000_000])
 })

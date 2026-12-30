@@ -1,9 +1,10 @@
 import { beforeEach, expect, test, vi } from 'vitest'
 import type { FilmedShot } from '../../ipc/bindings/FilmedShot'
+import type { Footage } from '../../ipc/bindings/Footage'
 import type { WrappedSeason } from '../../ipc/bindings/WrappedSeason'
 import type { Clip } from './clip'
 import { AUDIO_BITS, SAMPLE_RATE } from './encoding'
-import { saveClip } from './save'
+import { saveClip, saveFilm } from './save'
 import type { Order, Report } from './save.worker'
 import seasons from './seasons.sample.json'
 
@@ -97,6 +98,24 @@ test('a clip within its limit, or without one, is made once', async () => {
 	await save(LIMIT * 4000)
 	expect(asked).toEqual([LIMIT * 999, LIMIT * 4000])
 	expect(heard).toEqual([null, null])
+})
+
+test('a film with a battle in it is given more than drawings need', async () => {
+	const supported = async () => ({ supported: true })
+	vi.stubGlobal('VideoEncoder', { isConfigSupported: supported })
+	vi.stubGlobal('AudioEncoder', { isConfigSupported: supported })
+	for (const footage of [[null], [null, {} as Footage]])
+		await saveFilm(
+			{
+				season: seasons[0] as unknown as WrappedSeason,
+				player: 'Sample_Commander',
+				material: { orders: [], footage, stills: '' },
+				kind: 'mp4',
+			},
+			() => {},
+			new AbortController().signal,
+		)
+	expect(asked).toEqual([8_000_000, 40_000_000])
 })
 
 test('shots and their music share the limit, and each try is given the passage they are seen with', async () => {
