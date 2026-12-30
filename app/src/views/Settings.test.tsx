@@ -18,10 +18,11 @@ import { applySettings } from '../store/settings'
 import { SettingsView } from './Settings'
 
 // The view talks to Rust when it saves. Nothing here waits for that, but the
-// call must not be a missing import. The models are asked for once a run, by
-// whichever test draws the view first.
+// call must not be a missing import. The models and the sandbox are asked for
+// once a run, by whichever test draws the view first.
 vi.mock('@tauri-apps/api/core', () => ({
 	invoke: vi.fn(async (command: string) => {
+		if (command === 'sandbox_unavailable') return null
 		if (command !== 'translation_models') throw new Error('not in this test')
 		const pairs = ['zh-Hans', 'ru'].map((from) => ({ from, to: 'en', size: 1 }))
 		return { engine: 1, pairs }

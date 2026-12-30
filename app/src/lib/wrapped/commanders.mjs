@@ -112,7 +112,7 @@ function commander(ctx, t, index, built) {
 			const color =
 				typeof material === 'string'
 					? material
-					: 'rgb(' + material.map((c) => Math.round(c * shade)).join(',') + ')'
+					: `rgb(${material.map((c) => Math.round(c * shade)).join(',')})`
 			const done = part(points, high)
 			lid.push(...done.filter((p) => Math.abs(p[1] - high) < 1e-6))
 			add(done, color)
@@ -188,8 +188,8 @@ function commander(ctx, t, index, built) {
 	// A fill, then edges as colour and width: a wide faint one under a thin
 	// bright one glows.
 	const looks = {
-		[FRAME]: [VEIL, [light + '30', 4], [light + 'd8', 1]],
-		[LINE]: [light + 'd8', [light + '58', 6], ['#fff', 1.6]],
+		[FRAME]: [VEIL, [`${light}30`, 4], [`${light}d8`, 1]],
+		[LINE]: [`${light}d8`, [`${light}58`, 6], ['#fff', 1.6]],
 	}
 	ctx.lineJoin = 'round'
 	for (const face of faces.sort((l, r) => r.depth - l.depth)) {
@@ -220,7 +220,7 @@ function nano(ctx, t, source, target) {
 	ctx.save()
 	ctx.globalCompositeOperation = 'lighter'
 	ctx.fillStyle = source.light
-	ctx.strokeStyle = source.light + '55'
+	ctx.strokeStyle = `${source.light}55`
 	ctx.lineWidth = 1.3
 	path(ctx, [project(a), project(b)])
 	ctx.stroke()
@@ -238,8 +238,8 @@ function nano(ctx, t, source, target) {
 		const [x, y] = project(end)
 		const g = ctx.createRadialGradient(x, y, 0, x, y, 60)
 		g.addColorStop(0, '#e1eaff')
-		g.addColorStop(0.15, source.light + 'a0')
-		g.addColorStop(1, source.light + '00')
+		g.addColorStop(0.15, `${source.light}a0`)
+		g.addColorStop(1, `${source.light}00`)
 		ctx.fillStyle = g
 		ctx.fillRect(x - 60, y - 60, 120, 120)
 	}

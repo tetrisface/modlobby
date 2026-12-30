@@ -61,7 +61,7 @@ const page = document.documentElement.style
 /** The card's distance from each edge of the window, as it is drawn. */
 const edges = () =>
 	['top', 'right', 'bottom', 'left'].map((side) =>
-		Number.parseInt(page.getPropertyValue(`--card-${side}`)),
+		Number.parseInt(page.getPropertyValue(`--card-${side}`), 10),
 	)
 
 describe('the card over a game', () => {

@@ -33,6 +33,11 @@ export default defineConfig(({ mode }) => ({
 	// is the tree that ships.
 	test: {
 		environment: 'happy-dom',
+		// No `localStorage` here: Node's warns when read, happy-dom's outlives a test.
+		execArgv: [
+			'--import',
+			"data:text/javascript,Object.defineProperty(globalThis,'localStorage',{configurable:true,value:undefined})",
+		],
 		include: ['src/**/*.test.{ts,tsx}', 'scripts/**/*.test.ts'],
 	},
 }))

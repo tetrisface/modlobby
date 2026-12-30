@@ -574,6 +574,7 @@ describe('PveScore', () => {
 		;(getByLabelText('Open PvE stats') as HTMLButtonElement).click()
 
 		asked.mockRejectedValueOnce({ code: 'pve', message: 'busy' })
+		const quiet = vi.spyOn(console, 'warn').mockImplementation(() => {})
 		joins('friend')
 		vi.advanceTimersByTime(ANY_ASK)
 		await settle()
@@ -581,6 +582,7 @@ describe('PveScore', () => {
 		expect(recordRow(container, 'friend')?.querySelector('.thinking')).toBe(
 			null,
 		)
+		quiet.mockRestore()
 	})
 
 	test('a newcomer at another handicap waits for the service', async () => {
