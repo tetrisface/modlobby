@@ -413,14 +413,9 @@ export function battleTitles(
 	foot: number,
 ) {
 	const pick = victories(season)[index]!
-	const place = { left: 94, right: 1836, y: 85 }
-	masthead(ctx, season.year, numbered(season, index), place)
-	const right = { align: 'right', width: 615 } as const
-	const map = pick.map.toUpperCase()
-	label(ctx, 79, 167, map, 86, { width: 1010, reveal: ease(t * 2.4) })
-	label(ctx, 1836, 145, met(pick), 29, { ...right, color: GOLD, space: 4 })
-	const team = `${teamOf(pick).toUpperCase()}   /   ${clock(live.seconds)} OF ${clock(pick.seconds)}`
-	label(ctx, 1836, 192, team, 25, { ...right, space: 3 })
+	const time = `${clock(live.seconds)} OF ${clock(pick.seconds)}`
+	const caption = numbered(season, index)
+	heading(ctx, season.year, pick, t, { caption, time, left: 94, right: 1836 })
 	label(ctx, 1826, foot, momentOf(live.shot), 28.8, {
 		color: GOLD,
 		align: 'right',
@@ -428,6 +423,28 @@ export function battleTitles(
 		width: 590,
 	})
 	settings(ctx, pick, 94, foot)
+}
+
+/** Where a clip is from and which battle it is, at the top of it. */
+export function heading(
+	ctx: Ctx,
+	year: number,
+	pick: WrappedPick,
+	t: number,
+	{
+		caption,
+		time = `${minutes(pick.seconds)} MIN`,
+		left,
+		right,
+	}: { caption: string; time?: string; left: number; right: number },
+) {
+	masthead(ctx, year, caption, { left, right, y: 85 })
+	const map = pick.map.toUpperCase()
+	label(ctx, left - 15, 167, map, 86, { width: 1010, reveal: ease(t * 2.4) })
+	const side = { align: 'right', width: 615 } as const
+	label(ctx, right, 145, met(pick), 29, { ...side, color: GOLD, space: 4 })
+	const team = `${teamOf(pick).toUpperCase()}   /   ${time}`
+	label(ctx, right, 192, team, 25, { ...side, space: 3 })
 }
 
 /** What made the battle harder, at the foot of it. */

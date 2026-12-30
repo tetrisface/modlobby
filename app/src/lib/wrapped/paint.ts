@@ -202,11 +202,11 @@ export function lintels(ctx: Ctx) {
 	ctx.fillRect(0, 0, WIDTH, HEIGHT)
 }
 
-/** Darkens the foot of a battle, and its top where that has titles too. */
-export function edges(ctx: Ctx, headed: boolean) {
+/** Darkens the top and the foot of a battle, where its titles are. */
+export function edges(ctx: Ctx) {
 	const gradient = ctx.createLinearGradient(0, 0, 0, HEIGHT)
 	for (const [at, alpha] of [
-		[0.149, headed ? 203 : 0],
+		[0.149, 203],
 		[0.3, 0],
 		[0.84, 0],
 		[0.945, 203],

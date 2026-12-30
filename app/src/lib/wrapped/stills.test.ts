@@ -268,8 +268,8 @@ test('the board stays over a base that is out of sight from the first fight, and
 	expect(far.at(-1)!.come).toBeLessThanOrEqual(1)
 })
 
-test('a victory without a team is called solo', () => {
-	const { season } = filmed()
+/** A canvas, and what is written on it. */
+function written() {
 	const told: string[] = []
 	class Page extends Canvas {
 		getContext(): unknown {
@@ -293,6 +293,12 @@ test('a victory without a team is called solo', () => {
 	}
 	vi.stubGlobal('OffscreenCanvas', Page)
 	const ctx = new Page().getContext() as Ctx
+	return { ctx, told }
+}
+
+test('a victory without a team is called solo', () => {
+	const { season } = filmed()
+	const { ctx, told } = written()
 	const says = (size: number) => {
 		told.length = 0
 		const picks = season.picks.map((pick) => ({ ...pick, size }))
@@ -306,6 +312,20 @@ test('a victory without a team is called solo', () => {
 	const solo = says(1)
 	expect(solo).toContain('SOLO')
 	expect(solo).not.toMatch(/YOUR TEAM|OTHER TEAMS/)
+})
+
+test('the featured battle by itself says where it is from and which it is, in each of its shots', async () => {
+	const { ctx, told } = written()
+	const film = filmed()
+	const video = clipVideo(battleClip(film, '')!)
+	for (const n of [90, 270, 450]) {
+		told.length = 0
+		await video.prepare(n, 0)
+		video.draw(ctx, n)
+		const says = told.join('').toUpperCase()
+		for (const word of ['PVE.BAR', film.season.picks[0]!.map, 'BEST MOMENTS'])
+			expect(says).toContain(word.toUpperCase())
+	}
 })
 
 test('the board moves on while it dissolves into the battle, and the two have one camera', async () => {

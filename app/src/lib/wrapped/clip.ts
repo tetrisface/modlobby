@@ -17,6 +17,7 @@ import {
 	battleTitles,
 	counter,
 	credit,
+	heading,
 	income,
 	readout,
 	settings,
@@ -65,8 +66,8 @@ const SHOT = SHOT_SECONDS * FPS
 const POSTER = 78
 /** Where the titles under the battle go. */
 const FOOT = 1020
-/** The left edge of the film's counts. */
-const COUNTS = 125
+/** The edges of the film's counts. */
+const COUNTS = { left: 125, right: 1790 }
 
 /** `clip` at the speed it was filmed, under what the film writes over it. */
 export function clipVideo({
@@ -99,11 +100,14 @@ export function clipVideo({
 			const picture = held.show(nameOf(now))
 			if (!picture) return
 			ctx.drawImage(picture, 0, 0, WIDTH, HEIGHT)
-			edges(ctx, !counted)
+			edges(ctx)
 			const { shot, still } = now
 			if (counted) {
+				const pick = victories(season)[index]!
+				const caption = 'BEST MOMENTS'
+				heading(ctx, season.year, pick, n / FPS, { caption, ...COUNTS })
 				counts(ctx, counted, shot, still)
-				settings(ctx, victories(season)[index]!, COUNTS, FOOT)
+				settings(ctx, pick, COUNTS.left, FOOT)
 			} else {
 				const seconds = Math.floor((shot.start + still) / FPS)
 				battleTitles(ctx, season, index, n / FPS, { shot, seconds }, FOOT)
