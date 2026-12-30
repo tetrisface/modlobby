@@ -18,6 +18,7 @@ import type { WrappedAnswer } from '../ipc/bindings/WrappedAnswer'
 import type { WrappedSeason } from '../ipc/bindings/WrappedSeason'
 import { BUILD_MS } from '../lib/wrapped/commanders.mjs'
 import type { Material } from '../lib/wrapped/film'
+import { victoryAt } from '../lib/wrapped/season'
 import seasons from '../lib/wrapped/seasons.sample.json'
 
 const api = vi.hoisted(() => ({
@@ -176,7 +177,11 @@ async function start(page: Page) {
 async function watch(page: Page) {
 	await start(page)
 	film.end()
+	await lightsUp(page)
 }
+
+const lightsUp = (page: Page) =>
+	vi.waitFor(() => expect(scene(page)).toEqual([]))
 
 /** Which of the two layouts the page is in, and whether its lights are down. */
 const scene = (page: Page) =>
@@ -203,8 +208,16 @@ function storage(held: Record<string, string> = {}) {
 async function show(name?: string) {
 	const { markWatched } = await import('../store/wrapped')
 	markWatched(4242)
-	return open(name)
+	const page = await open(name)
+	await opened(page)
+	return page
 }
+
+/** The statistics are there first, and then what the film is made of. */
+const opened = (page: Page) =>
+	vi.waitFor(() =>
+		expect(page.container.querySelector('.wr-opening')).toBeNull(),
+	)
 
 const NEW: BattleStages = { searched: false, planned: null, filmed: 0 }
 const reel = (...battles: Reel['battles']): Reel => ({
@@ -473,7 +486,17 @@ test('the first viewing: nothing is fetched before the button, then the fetching
 	const line = page.getByLabelText('Download') as HTMLProgressElement
 	expect(line.value).toBeCloseTo(0.2)
 
+	// The statistics are there to scroll to from when the year is here.
+	let read = (_: BuildOrders) => {}
+	api.wrappedBuildOrders.mockReturnValue(
+		new Promise((resolve) => {
+			read = resolve
+		}),
+	)
 	arrive(answer(commander))
+	await page.findByText('Notable victories')
+	expect(page.queryByText('filmed,filmed,filmed')).toBeNull()
+	read(ORDERS)
 	await page.findByText('filmed,filmed,filmed')
 	expect(api.wrappedFilm).not.toHaveBeenCalled()
 	// With all of it here at once the fetching is still seen: a second press
@@ -489,12 +512,39 @@ test('the first viewing: nothing is fetched before the button, then the fetching
 	fireEvent.click(page.getByText('Start the film'))
 	expect(film.play).toHaveBeenCalledWith(0)
 	// The lights go down on the one scene, and the press asks for the whole
-	// screen, once. The summary comes after the film, and nothing has moved
-	// the page.
+	// screen, once. Nothing has moved the page.
 	expect(scene(page)).toEqual(['wr-first', 'wr-dark'])
 	expect(film.fill.mock.calls).toEqual([[true]])
-	expect(page.queryByText('Notable victories')).toBeNull()
+	expect(page.getByText('Notable victories')).toBeTruthy()
 	expect(scrolled).not.toHaveBeenCalled()
+})
+
+test("a scene of the film asked for from the statistics is the first viewing's too", async () => {
+	const page = await ask()
+	await page.findByText('filmed,filmed,filmed')
+	fireEvent.click(page.getByText('▶ Film scene'))
+	expect(film.play).toHaveBeenCalledWith(victoryAt(0))
+	expect(scene(page)).toEqual(['wr-first', 'wr-dark'])
+	expect(film.fill.mock.calls).toEqual([[true]])
+})
+
+test('who reads the statistics when the film ends is left where they are', async () => {
+	const page = await open()
+	await start(page)
+	const wrapped = page.container.querySelector('.wrapped')!
+	wrapped.scrollTop = 500
+	const scrollTo = vi.fn()
+	Object.assign(wrapped, { scrollTo })
+	// The film gets a place of its own over the summary.
+	vi.spyOn(HTMLElement.prototype, 'offsetTop', 'get').mockImplementation(() =>
+		scene(page).length > 0 ? 400 : 1000,
+	)
+	film.end()
+	await lightsUp(page)
+	expect(scrollTo.mock.calls).toEqual([[{ top: 1100, behavior: 'instant' }]])
+	window.dispatchEvent(new Event('resize'))
+	expect(scrolled).not.toHaveBeenCalled()
+	expect(page.container.querySelector('.wr-ended')).toBeNull()
 })
 
 test('the first viewing can be left for the summary: the film stops, and it counts as seen', async () => {
@@ -502,7 +552,7 @@ test('the first viewing can be left for the summary: the film stops, and it coun
 	await start(page)
 	film.skip!()
 	expect(film.pause).toHaveBeenCalled()
-	await page.findByText('Notable victories')
+	await lightsUp(page)
 	expect(film.fill.mock.calls).toEqual([[true], [false]])
 	expect(scrolled.mock.calls).toEqual([['wr-content']])
 	expect(scene(page)).toEqual([])
@@ -540,12 +590,11 @@ test('a film seen to its end opens the summary, and from then on the tab opens t
 	// The film lets go of the screen before the page changes behind it.
 	let behind: unknown = 'not asked'
 	film.fill.mockImplementation(async (on: boolean) => {
-		if (!on) behind = page.queryByText('Notable victories')
+		if (!on) behind = scene(page)
 	})
 	await watch(page)
-	await page.findByText('Notable victories')
 	expect(film.fill.mock.calls).toEqual([[true], [false]])
-	expect(behind).toBeNull()
+	expect(behind).toEqual(['wr-first', 'wr-dark'])
 	expect(scrolled.mock.calls).toEqual([['wr-content']])
 	// A window that takes its size back a moment later finds the summary at
 	// the top again; one resized after that is left where the player has it.
@@ -569,7 +618,6 @@ test('who has seen the film is kept beyond the run, for that account alone', asy
 	storage()
 	const page = await open()
 	await watch(page)
-	await page.findByText('Notable victories')
 	cleanup()
 
 	// A new run: the year is fetched with the tab, which opens at the summary.
@@ -577,7 +625,7 @@ test('who has seen the film is kept beyond the run, for that account alone', asy
 	vi.useRealTimers()
 	scrolled.mockClear()
 	const again = await open()
-	await again.findByText('Notable victories')
+	await opened(again)
 	expect(scrolled.mock.calls).toEqual([['wr-content']])
 	expect(api.wrappedSeason).toHaveBeenCalledTimes(2)
 	cleanup()
@@ -591,7 +639,6 @@ test('a film seen is the film of its year: the next edition is a first viewing a
 	storage()
 	const page = await open()
 	await watch(page)
-	await page.findByText('Notable victories')
 	cleanup()
 
 	edition.year = 2027

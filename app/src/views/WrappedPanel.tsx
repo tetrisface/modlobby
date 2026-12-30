@@ -166,8 +166,9 @@ function fetched(account: number): number {
 
 /**
  * The first viewing is one scene: the way in, the fetching, the generation, the
- * offer and the film follow each other in one place. Once the film has been seen
- * to its end the page scrolls, and opens at its summary.
+ * offer and the film follow each other in one place, over the summary. Once the
+ * film has been seen to its end it has a place of its own, and the page opens at
+ * the summary.
  */
 function Year(props: Replays & { player: Player }) {
 	const account = props.player.account
@@ -219,9 +220,9 @@ function Year(props: Replays & { player: Player }) {
 	const built = () =>
 		made() ? 1 : FETCH_SHARE * share() + (1 - FETCH_SHARE) * work.done()
 
-	function start() {
+	function start(seconds: number) {
 		if (!watched()) setDark(true)
-		playback()?.play(0)
+		playback()?.play(seconds)
 		// The first time the film has the whole screen, where this press may
 		// ask for it. The music is started first: the asking uses the press up.
 		if (!watched()) void playback()?.fill(true)
@@ -234,9 +235,17 @@ function Year(props: Replays & { player: Player }) {
 		// after that, at the size the tab then has.
 		await playback()?.fill(false)
 		if (watched()) return
-		setEnded(true)
+		const page = summary.closest('.wrapped')!
+		/** How far into the summary the player has scrolled on already. */
+		const read = page.scrollTop - summary.offsetTop
+		setEnded(read <= 0)
 		setDark(false)
 		markWatched(account)
+		if (read > 0) {
+			page.scrollTo({ top: summary.offsetTop + read, behavior: 'instant' })
+			return
+		}
+		toSummary()
 		// A window may take its size back a moment after the screen was let go
 		// of: the summary is at the top of that tab too.
 		addEventListener('resize', toSummary)
@@ -246,7 +255,7 @@ function Year(props: Replays & { player: Player }) {
 	onCleanup(() => removeEventListener('resize', toSummary))
 	createEffect(() => {
 		// A film that is made while its generation is looked at moves nothing.
-		if (season() && watched() && untrack(made)) toSummary()
+		if (season() && untrack(() => watched() && made())) toSummary()
 	})
 
 	return (
@@ -281,7 +290,11 @@ function Year(props: Replays & { player: Player }) {
 						<Match when={offer()}>
 							{/* Its music is a moment behind it. */}
 							<Show when={playback()?.ready()}>
-								<button type='button' class='wr-action' onClick={start}>
+								<button
+									type='button'
+									class='wr-action'
+									onClick={() => start(0)}
+								>
 									Start the film
 								</button>
 							</Show>
@@ -316,7 +329,7 @@ function Year(props: Replays & { player: Player }) {
 					</Show>
 				</div>
 			</Stage>
-			<Show when={season()} keyed>
+			<Show when={seasonOf(account)} keyed>
 				{(season) => (
 					<Season
 						season={season}
@@ -327,6 +340,7 @@ function Year(props: Replays & { player: Player }) {
 						made={made()}
 						work={work}
 						onEnd={end}
+						play={start}
 						playback={setPlayback}
 						summary={(el) => {
 							summary = el
@@ -504,13 +518,15 @@ function Season(
 	props: Replays & {
 		season: WrappedSeason
 		player: Player
-		/** Whether the first viewing is over: the summary follows the film. */
+		/** Whether the first viewing is over. */
 		watched: boolean
 		/** Whether there is a film to see. */
 		made: boolean
 		work: Work
 		/** The film came to its end, or the player went past it. */
 		onEnd: () => void
+		/** Plays the film from a scene of it. */
+		play: (seconds: number) => void
 		playback: (controls: Playback) => void
 		summary: (content: HTMLElement) => void
 	},
@@ -591,72 +607,70 @@ function Season(
 					<Combat work={props.work} />
 				</section>
 			</Show>
-			<Show when={props.watched}>
-				<div class='wr-content' ref={props.summary}>
-					<Summary season={props.season} player={props.player.name} />
-					<Show when={won().length}>
-						<h3 class='wr-caption'>Notable victories</h3>
-						<div class='wr-choices'>
-							<For each={won()}>
-								{(win, i) => (
-									<Victory
-										clip={clipOf(i())}
-										player={props.player.name}
-										battle={`${win.map} ${day(win.day)}`}
-										ways={silent() ?? null}
-										chosen={chosen() === i()}
-										choose={() => setPressed(i())}
-									>
-										<span class='wr-caption'>
-											0{i() + 1}　/　{day(win.day)}
-										</span>
-										<strong>{win.map}</strong>
-										{win.opponent}　·　{clock(win.seconds)}
-									</Victory>
-								)}
-							</For>
-							<Show when={battle()}>
-								{(clip) => {
-									const { map, day: date } = won()[0]!
-									const place = won().length
-									return (
-										<Victory
-											clip={clip()}
-											player={props.player.name}
-											battle={`${map} ${day(date)} best moments`}
-											ways={sounding() ?? null}
-											chosen={chosen() === place}
-											choose={() => setPressed(place)}
-										>
-											<span class='wr-caption'>Best moments</span>
-											<strong>{map}</strong>
-											{[day(date), ...bests(clip())].join(' · ')}
-										</Victory>
-									)
-								}}
-							</Show>
-						</div>
-						<Show when={won()[selected()]} keyed>
-							{(win) => (
-								<Battle
-									win={win}
-									season={props.season}
-									watch={(id) => {
-										pauseVideo()
-										props.watch(id)
-									}}
-									watching={props.watching}
-									jump={
-										props.made
-											? () => playback?.play(victoryAt(selected()))
-											: undefined
-									}
-								/>
+			<div class='wr-content' ref={props.summary}>
+				<Summary season={props.season} player={props.player.name} />
+				<Show when={won().length}>
+					<h3 class='wr-caption'>Notable victories</h3>
+					<div class='wr-choices'>
+						<For each={won()}>
+							{(win, i) => (
+								<Victory
+									clip={clipOf(i())}
+									player={props.player.name}
+									battle={`${win.map} ${day(win.day)}`}
+									ways={silent() ?? null}
+									chosen={chosen() === i()}
+									choose={() => setPressed(i())}
+								>
+									<span class='wr-caption'>
+										0{i() + 1}　/　{day(win.day)}
+									</span>
+									<strong>{win.map}</strong>
+									{win.opponent}　·　{clock(win.seconds)}
+								</Victory>
 							)}
+						</For>
+						<Show when={battle()}>
+							{(clip) => {
+								const { map, day: date } = won()[0]!
+								const place = won().length
+								return (
+									<Victory
+										clip={clip()}
+										player={props.player.name}
+										battle={`${map} ${day(date)} best moments`}
+										ways={sounding() ?? null}
+										chosen={chosen() === place}
+										choose={() => setPressed(place)}
+									>
+										<span class='wr-caption'>Best moments</span>
+										<strong>{map}</strong>
+										{[day(date), ...bests(clip())].join(' · ')}
+									</Victory>
+								)
+							}}
 						</Show>
+					</div>
+					<Show when={won()[selected()]} keyed>
+						{(win) => (
+							<Battle
+								win={win}
+								season={props.season}
+								watch={(id) => {
+									pauseVideo()
+									props.watch(id)
+								}}
+								watching={props.watching}
+								jump={
+									props.made
+										? () => props.play(victoryAt(selected()))
+										: undefined
+								}
+							/>
+						)}
 					</Show>
-				</div>
-			</Show>
+				</Show>
+			</div>
 		</>
 	)
 }

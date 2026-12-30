@@ -5,6 +5,8 @@
 	--edge: #8dbfca38;
 	height: 100%;
 	overflow: auto;
+	/* The summary comes under the first step without moving it aside. */
+	scrollbar-gutter: stable;
 	container-type: size;
 	color: #f2f2eb;
 	background:
@@ -135,8 +137,8 @@
    what is done with a film waits for the lights. */
 .wr-first > .wr-film {
 	position: absolute;
-	inset: 0;
-	min-height: 0;
+	inset: 0 0 auto;
+	height: 100cqh;
 	background: #03070a;
 	visibility: hidden;
 	opacity: 0;
@@ -151,17 +153,17 @@
 	visibility: hidden;
 	transition: visibility 0s 0.45s;
 }
-.wr-first .wr-screen {
+.wr-first > .wr-film .wr-screen {
 	width: min(100%, (100cqh - 2rem) * 16 / 9);
 	opacity: 0;
 	background: none;
 	box-shadow: none;
 }
-.wr-first.wr-dark .wr-screen {
+.wr-first.wr-dark > .wr-film .wr-screen {
 	opacity: 1;
 	transition: opacity 0.6s 0.3s;
 }
-.wr-first :is(.wr-controls, .wr-combat) {
+.wr-first > .wr-film :is(.wr-controls, .wr-combat) {
 	display: none;
 }
 /* The lights come up on the summary. */
