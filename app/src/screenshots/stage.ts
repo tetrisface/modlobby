@@ -267,6 +267,7 @@ const ANSWERS: Record<string, unknown> = {
 	pve_listed_scores: scores,
 	pve_score: SCORE,
 	remembered_battle: null,
+	request_game_status: null,
 	sandbox_unavailable: null,
 	start_boxes: null,
 	tweak_check: { problems: [], outline: [] },

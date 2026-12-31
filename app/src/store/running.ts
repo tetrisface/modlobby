@@ -1,7 +1,8 @@
 import { createSignal } from 'solid-js'
 import { api } from '../ipc/client'
-import { battleKey } from '../lib/battles'
+import { type Row, battleKey, isVsAi } from '../lib/battles'
 import { type Running, told, track } from '../lib/running'
+import { lobby } from './lobby'
 
 /**
  * How long each running game has been going.
@@ -27,7 +28,7 @@ export function noteRunning(
 ): void {
 	// A game that ended takes its answer with it: the next one in that room is a
 	// different game, and worth asking about again.
-	for (const key of answered) if (!keys.has(key)) answered.delete(key)
+	for (const key of checked.keys()) if (!keys.has(key)) checked.delete(key)
 	setRunning((held) => track(held, keys, settled, Date.now()))
 }
 
@@ -38,7 +39,7 @@ export function noteToldStart(
 	secondsAgo: number,
 ): void {
 	const key = battleKey(server, id)
-	answered.add(key)
+	checked.set(key, Date.now())
 	if (asking() === key) setAsking(null)
 	setRunning((held) => told(held, key, secondsAgo, Date.now()))
 }
@@ -49,11 +50,10 @@ export function noteToldStart(
  * This is a private message to a real account, so it is rationed the way
  * Chobby rations it (`gui_tooltip.lua:250-266`): at most one every 400ms, and
  * only for the room the pointer is on when that moment arrives, so running the
- * cursor down the list sends one message rather than thirty. Once a host has
- * answered we never ask again for that game — the clock runs on its own from
- * the start it gave us.
+ * cursor down the list sends one message rather than thirty. The clock runs
+ * on its own from the start a host gave us, so it is not asked again until
+ * that answer is `RECHECK_EVERY` old.
  */
-const answered = new Set<string>()
 let wanted: { server: string; key: string; founder: string } | null = null
 let nextAsk = 0
 let timer: ReturnType<typeof setTimeout> | undefined
@@ -77,7 +77,7 @@ export function askAboutGame(
 	key: string,
 	founder: string,
 ): void {
-	if (answered.has(key)) return
+	if (fresh(key)) return
 	wanted = { server, key, founder }
 	if (timer) return
 	const wait = Math.max(0, nextAsk - Date.now())
@@ -85,7 +85,7 @@ export function askAboutGame(
 		timer = undefined
 		const ask = wanted
 		wanted = null
-		if (!ask || answered.has(ask.key)) return
+		if (!ask || fresh(ask.key)) return
 		nextAsk = Date.now() + ASK_EVERY
 		setAsking(ask.key)
 		clearTimeout(giveUp)
@@ -98,3 +98,54 @@ export function askAboutGame(
 }
 
 const ASK_EVERY = 400
+
+/** How often a recheck goes out, and how long an answer is taken to hold. */
+export const RECHECK_EVERY = 4 * 60_000
+
+/** When each running game's host last answered, or was asked in a recheck. */
+const checked = new Map<string, number>()
+let lastRecheck = 0
+
+const checkedAt = (key: string) => checked.get(key) ?? Number.NEGATIVE_INFINITY
+const fresh = (key: string) => Date.now() - checkedAt(key) < RECHECK_EVERY
+
+/**
+ * Asks two hosts how long their games have been going, one PvE and one PvP,
+ * at most once every `RECHECK_EVERY`.
+ *
+ * A game that ended and began again unseen counts on from the old start, so
+ * the time that has run longest without a check is the likeliest to be wrong.
+ * Counting from the check rather than the start lets the next room have its
+ * turn when the longest game really is that long. A room is never asked two
+ * rounds running, and a host who is a person never is: they would get the
+ * question as chat.
+ *
+ * None of this is activity, which only input is (`lib/activity`), so a lobby
+ * left on the list still logs out.
+ */
+export function recheckGames(rows: readonly Row[]): void {
+	const now = Date.now()
+	if (document.visibilityState === 'hidden') return
+	if (now - lastRecheck < RECHECK_EVERY) return
+	const due = rows.filter(
+		({ running, key, server, battle }) =>
+			running &&
+			checkedAt(key) < lastRecheck &&
+			lobby.servers[server]?.users[battle.founder]?.status.bot,
+	)
+	lastRecheck = now
+
+	const knownFrom = ({ key }: Row) =>
+		Math.max(checkedAt(key), running()[key]?.since ?? now)
+	for (const pve of [true, false]) {
+		const [longest] = due
+			.filter((row) => isVsAi(row.battle) === pve)
+			.sort((a, b) => knownFrom(a) - knownFrom(b))
+		if (!longest) continue
+		checked.set(longest.key, now)
+		// As for a hover: a host that will not answer is not worth a notice.
+		void api
+			.requestGameStatus(longest.server, longest.battle.founder)
+			.catch(() => {})
+	}
+}

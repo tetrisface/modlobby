@@ -34,6 +34,7 @@ import {
 	asking as askingAbout,
 	askAboutGame,
 	noteRunning,
+	recheckGames,
 	running as runningGames,
 } from '../store/running'
 import {
@@ -324,8 +325,14 @@ export function BattleList() {
 	})
 
 	// A minute is the resolution the label has, so it is the rate it needs.
-	const tick = setInterval(() => setNow(Date.now()), 30_000)
+	const tick = setInterval(() => {
+		setNow(Date.now())
+		recheckGames(sorted())
+	}, 30_000)
 	onCleanup(() => clearInterval(tick))
+	// Games are only watched from here, so coming back is when a restart was
+	// likeliest missed.
+	onMount(() => recheckGames(sorted()))
 
 	// Measured, not assumed: the virtualiser positions rows in pixels, and the
 	// stylesheet draws them in rem.
