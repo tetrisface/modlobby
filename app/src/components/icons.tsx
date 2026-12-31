@@ -837,6 +837,8 @@ export function SideGlyph(props: { side: number }) {
 	)
 }
 
+const COUNTRIES = new Intl.DisplayNames(['en'], { type: 'region' })
+
 /**
  * `ADDUSER`'s country field. Drawn from `flag-icons`, never emoji: Windows
  * ships no regional-indicator glyphs, so a flag emoji renders as two boxed
@@ -853,7 +855,7 @@ export function Flag(props: { country: string }) {
 		>
 			<span
 				class={`flag fi fi-${code()}`}
-				title={props.country.toUpperCase()}
+				title={COUNTRIES.of(code().toUpperCase())}
 				role='img'
 			/>
 		</Show>

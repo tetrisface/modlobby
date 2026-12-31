@@ -61,6 +61,7 @@ describe('a player row', () => {
 		// status, rank, faction. The flag is a styled span, the skill is text.
 		expect(icons(container)).toEqual(['#st-ready', '#chev1', '#side-armada'])
 		expect(container.querySelector('.flag')?.className).toContain('fi-se')
+		expect(container.querySelector('.flag')).toHaveProperty('title', 'Sweden')
 		expect(container.querySelector('.skill')?.textContent).toBe('23')
 		expect(container.querySelector('.pname')?.textContent).toBe('DrDandy')
 	})

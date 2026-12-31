@@ -1,7 +1,7 @@
 import { For, Show, createEffect, createSignal } from 'solid-js'
 import type { BotView } from '../ipc/bindings/BotView'
 import { api, describeError } from '../ipc/client'
-import { ensureRoom, privateRoom, pushNotice } from '../store/chat'
+import { privateRoom, pushNotice } from '../store/chat'
 import { lobby, mainServer, roomServer, roomSession } from '../store/lobby'
 import { partyAct, visit } from '../store/party'
 import { hideLeavers, showsLeavers } from '../store/settings'
@@ -384,8 +384,9 @@ export function PlayerMenu() {
 							'Message',
 							() => {
 								const at = server()
-								if (at !== undefined) ensureRoom(privateRoom(at, name()))
-								location.hash = '#/chat'
+								if (at === undefined) return
+								const room = encodeURIComponent(privateRoom(at, name()))
+								location.hash = `#/chat?room=${room}`
 							},
 						],
 					]

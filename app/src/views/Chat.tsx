@@ -7,6 +7,7 @@ import {
 	createEffect,
 	createMemo,
 	createSignal,
+	on,
 	onCleanup,
 } from 'solid-js'
 import type { ChatLine } from '../ipc/bindings/ChatLine'
@@ -218,13 +219,25 @@ export function Chat() {
 	const exists = (key: string) => rooms().includes(key) || returns(key)
 	/** The address names what is open, so coming back to it is coming back here. */
 	const [params, setParams] = useSearchParams()
-	const named = [params.room].flat()[0]
-	if (named !== undefined && isPrivate(named)) ensureRoom(named)
+	const addressed = () => {
+		const named = [params.room].flat()[0]
+		if (named === undefined) return undefined
+		if (isPrivate(named)) ensureRoom(named)
+		return exists(named) ? named : undefined
+	}
 	/** Opened from a count on the Chat tab, the page shows where it came from. */
 	const [room, setRoom] = createSignal(
-		named !== undefined && exists(named)
-			? named
-			: (urgentRoom(rooms(), settings()?.chat.muted ?? []) ?? BATTLE_ROOM),
+		addressed() ??
+			urgentRoom(rooms(), settings()?.chat.muted ?? []) ??
+			BATTLE_ROOM,
+	)
+	// Ahead of the effect that writes the address, which would put it back.
+	createEffect(
+		on(
+			() => params.room,
+			() => setRoom(addressed() ?? room()),
+			{ defer: true },
+		),
 	)
 	createEffect(() => {
 		if (params.room !== room()) setParams({ room: room() }, { replace: true })
