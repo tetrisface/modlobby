@@ -139,15 +139,27 @@ export const begunOf = begun.has
 
 /** Who asked for their film, however far that came. */
 const pressed = notes('modlobby.wrappedPressed')
+
+/** Who has opened the tab, 0 being whoever was not logged in to BAR. */
+const visited = notes('modlobby.wrappedVisited')
+const [firstVisit, setFirstVisit] = createSignal(false)
+/** Notes a visit to the tab, until what it returns is called. */
+export function visitWrapped(): () => void {
+	setFirstVisit(!visited.any())
+	visited.set(barPlayer()?.account ?? 0, true)
+	return () => setFirstVisit(false)
+}
+
 /** Whether what a film asked for is made of is being fetched. */
 const [preparing, setPreparing] = createSignal(false)
 /**
- * What stands behind the tab's title: a celebration until the first film is
- * asked for on this computer, and dots while one is made.
+ * What stands behind the tab's title: a celebration until the first visit to
+ * the tab on this computer ends or asks for a film, and dots while one is made.
  */
 export function wrappedMark(): 'party' | 'dots' | null {
 	if (preparing() || filming().phase === 'busy') return 'dots'
-	return celebrates() && !pressed.any() ? 'party' : null
+	const fresh = firstVisit() || !visited.any()
+	return celebrates() && fresh && !pressed.any() ? 'party' : null
 }
 
 /** Whose generation ended, and who has not opened the tab since. */

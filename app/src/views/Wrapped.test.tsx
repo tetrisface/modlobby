@@ -1129,6 +1129,24 @@ test('the tab celebrates until a film is asked for, has dots while it is made, a
 	expect(again.wrappedMark()).toBeNull()
 })
 
+test('the celebration lasts through the first visit to the tab, and no longer', async () => {
+	vi.useFakeTimers({ toFake: ['Date'], now: new Date('2027-01-01T12:00:00Z') })
+	storage()
+	const { wrappedMark } = await import('../store/wrapped')
+	expect(wrappedMark()).toBe('party')
+	// A visit is one with nobody logged in, too.
+	const page = await open(null)
+	expect(wrappedMark()).toBe('party')
+
+	// The app was closed with the tab open.
+	vi.resetModules()
+	const again = await import('../store/wrapped')
+	expect(again.wrappedMark()).toBeNull()
+
+	page.unmount()
+	expect(wrappedMark()).toBeNull()
+})
+
 test('footage is offered while any of it is missing, and never after', async () => {
 	api.wrappedFootage.mockResolvedValue(reel(FOOTAGE, FOOTAGE, FOOTAGE))
 	const page = await show()
