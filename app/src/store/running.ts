@@ -1,8 +1,8 @@
-import { createSignal } from 'solid-js'
+import { createEffect, createSignal } from 'solid-js'
 import { api } from '../ipc/client'
 import { type Row, battleKey, isVsAi } from '../lib/battles'
 import { type Running, told, track } from '../lib/running'
-import { lobby } from './lobby'
+import { lobby, readyServers, sessions } from './lobby'
 
 /**
  * How long each running game has been going.
@@ -19,8 +19,8 @@ const [running, setRunning] = createSignal<Record<string, Running>>({})
 export { running }
 
 /**
- * What the battle list can see: whichever games are going right now, and for
- * each room whether its server had been looked at before (see `track`).
+ * Whichever games are going right now, and for each room whether its server
+ * had been looked at before (see `track`).
  */
 export function noteRunning(
 	keys: ReadonlySet<string>,
@@ -30,6 +30,39 @@ export function noteRunning(
 	// different game, and worth asking about again.
 	for (const key of checked.keys()) if (!keys.has(key)) checked.delete(key)
 	setRunning((held) => track(held, keys, settled, Date.now()))
+}
+
+/**
+ * Notes every game that starts or ends, on every server, for as long as its
+ * owner lives: the app's shell, so that a restart is seen on every tab.
+ *
+ * It reads each room's founder and their in-game bit and nothing else, so any
+ * other status line costs nothing. A room only heard on the network is not
+ * timed: it does not say whether its game is going (`lanRows`).
+ */
+export function watchGames(): void {
+	/**
+	 * The servers whose rooms have been looked at while logged in. Anything
+	 * running at a server's first look was already running before it, and a
+	 * server whose session dropped looks for the first time again when it is
+	 * back: its games kept going while we were away.
+	 */
+	let looked = new Set<string>()
+
+	createEffect(() => {
+		const serverOf = new Map(
+			sessions().flatMap(([server, { battles, users }]) =>
+				Object.values(battles)
+					.filter(({ founder }) => users[founder]?.status.inGame)
+					.map(({ id }) => [battleKey(server, id), server] as const),
+			),
+		)
+		const before = looked
+		noteRunning(new Set(serverOf.keys()), (key) =>
+			before.has(serverOf.get(key) ?? ''),
+		)
+		looked = new Set(readyServers())
+	})
 }
 
 /** What a host told us, which beats anything we watched. */
@@ -113,8 +146,9 @@ const fresh = (key: string) => Date.now() - checkedAt(key) < RECHECK_EVERY
  * Asks two hosts how long their games have been going, one PvE and one PvP,
  * at most once every `RECHECK_EVERY`.
  *
- * A game that ended and began again unseen counts on from the old start, so
- * the time that has run longest without a check is the likeliest to be wrong.
+ * A safety net for what `watchGames` cannot see: a game from before the login
+ * has only a floor, and an end and a start in one message read as no change.
+ * The time that has run longest without a check is the likeliest to be wrong.
  * Counting from the check rather than the start lets the next room have its
  * turn when the longest game really is that long. A room is never asked two
  * rounds running, and a host who is a person never is: they would get the

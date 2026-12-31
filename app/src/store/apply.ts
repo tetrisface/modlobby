@@ -475,7 +475,7 @@ function applySessionDelta(delta: SessionDelta, server: string): void {
 			if (delta.data && !session.gameRunning)
 				rememberSet(lobby.contentCheck.mutators)
 			// One that started around us (`added` is that, on arrival) we saw begin:
-			// as good as the host saying so, and the battle list is not open to time it.
+			// as good as the host saying so.
 			if (delta.data?.added && !session.gameRunning)
 				noteToldStart(server, delta.data.id, 0)
 			setLobby('servers', server, 'gameRunning', delta.data)

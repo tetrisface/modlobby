@@ -33,7 +33,6 @@ import { listed as listedScores, watchListedScores } from '../store/listed'
 import {
 	asking as askingAbout,
 	askAboutGame,
-	noteRunning,
 	recheckGames,
 	running as runningGames,
 } from '../store/running'
@@ -304,25 +303,9 @@ export function BattleList() {
 		rows().some((row) => listedScores()[row.key] !== undefined),
 	)
 
-	// How long each running game has been going. The store holds it, because a
-	// host can also tell us outright — see `store/running`.
+	// How long each running game has been going. The store holds the starts,
+	// seen from every tab or told by a host — see `store/running`.
 	const [now, setNow] = createSignal(Date.now())
-	/**
-	 * The servers whose rooms have been looked at while logged in. Anything
-	 * running at a server's first look was already running before it, and a
-	 * server whose session dropped looks for the first time again when it is
-	 * back: its games kept going while we were away.
-	 */
-	let looked = new Set<string>()
-
-	createEffect(() => {
-		const rows = all().filter((row) => row.running)
-		const going = new Set(rows.map((row) => row.key))
-		const serverOf = new Map(rows.map((row) => [row.key, row.server]))
-		const before = looked
-		noteRunning(going, (key) => before.has(serverOf.get(key) ?? ''))
-		looked = new Set(readyServers())
-	})
 
 	// A minute is the resolution the label has, so it is the rate it needs.
 	const tick = setInterval(() => {
@@ -330,8 +313,8 @@ export function BattleList() {
 		recheckGames(sorted())
 	}, 30_000)
 	onCleanup(() => clearInterval(tick))
-	// Games are only watched from here, so coming back is when a restart was
-	// likeliest missed.
+	// Hosts are only asked from here, so coming back is when a recheck may be
+	// overdue.
 	onMount(() => recheckGames(sorted()))
 
 	// Measured, not assumed: the virtualiser positions rows in pixels, and the

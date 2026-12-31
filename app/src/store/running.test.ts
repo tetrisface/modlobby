@@ -1,14 +1,17 @@
 import { invoke } from '@tauri-apps/api/core'
+import { createRoot } from 'solid-js'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import type { UserView } from '../ipc/bindings/UserView'
 import { battleKey, type Row } from '../lib/battles'
-import { emptyServer } from './lobby'
+import { emptyServer, setLobby } from './lobby'
 import {
 	RECHECK_EVERY,
 	askAboutGame,
 	noteRunning,
 	noteToldStart,
 	recheckGames,
+	running,
+	watchGames,
 } from './running'
 import { TEST_SERVER, onlySession } from './testing'
 
@@ -138,5 +141,63 @@ describe('rechecking how long games have been going', () => {
 
 		vi.advanceTimersByTime(RECHECK_EVERY)
 		expect(hover()).toEqual([1])
+	})
+})
+
+describe('watching games start and end', () => {
+	/** Room 1 as a login hands it over, with its game going. */
+	const login = () =>
+		onlySession({
+			...emptyServer(),
+			phase: 'ready',
+			users: { host1: { status: { inGame: true } } } as unknown as Record<
+				string,
+				UserView
+			>,
+			battles: { 1: room(1, 'Raptors PvE').battle },
+		})
+	const setInGame = (inGame: boolean) =>
+		setLobby('servers', TEST_SERVER, 'users', 'host1', 'status', {
+			inGame,
+		})
+	let stop: () => void
+
+	beforeEach(() => {
+		day += 24 * 60 * MINUTE
+		vi.useFakeTimers()
+		vi.setSystemTime(day)
+		login()
+		stop = createRoot((dispose) => {
+			watchGames()
+			return dispose
+		})
+	})
+
+	afterEach(() => {
+		stop()
+		noteRunning(new Set(), () => true)
+		vi.useRealTimers()
+	})
+
+	test('a game that ends and restarts with no list open is timed afresh', () => {
+		expect(running()[key(1)]).toEqual({ since: day, exact: false })
+
+		vi.advanceTimersByTime(40 * MINUTE)
+		setInGame(false)
+		expect(running()[key(1)]).toBeUndefined()
+
+		vi.advanceTimersByTime(5 * MINUTE)
+		setInGame(true)
+		expect(running()[key(1)]).toEqual({
+			since: day + 45 * MINUTE,
+			exact: true,
+		})
+	})
+
+	test('a session that dropped gives only a floor once it is back', () => {
+		onlySession(emptyServer())
+		vi.advanceTimersByTime(MINUTE)
+		login()
+		expect(running()[key(1)]).toEqual({ since: day + MINUTE, exact: false })
 	})
 })

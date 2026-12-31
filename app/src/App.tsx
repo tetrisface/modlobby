@@ -87,6 +87,7 @@ import {
 	wrappedMark,
 } from './store/wrapped'
 import { declineEdgeLine, offersEdgeLine, over, setOver } from './store/overlay'
+import { watchGames } from './store/running'
 import { autoLogin, loginHold, noticeLoginFailure } from './store/session'
 import {
 	applySettings,
@@ -513,6 +514,9 @@ function Layout(props: ParentProps) {
 			void restoreChannels(server)
 		}
 	})
+
+	// Here rather than in the battle list, which only its own tab draws.
+	watchGames()
 
 	// Each ready server's head count, kept for its card while not logged in.
 	createEffect(() => {
