@@ -1,6 +1,9 @@
 import { createSignal } from 'solid-js'
 import type { ListedScore } from '../ipc/bindings/ListedScore'
+import type { Score } from '../ipc/bindings/Score'
 import { api } from '../ipc/client'
+import { battleKey } from '../lib/battles'
+import { lobby } from './lobby'
 import { settings } from './settings'
 
 /**
@@ -14,6 +17,75 @@ import { settings } from './settings'
 const [listed, setListed] = createSignal<Record<string, ListedScore>>({})
 
 export { listed }
+
+/** What the service told this lobby about a room it was in. */
+export type Answer = {
+	server: string
+	id: number
+	/** With the map, what tells this room from another under a reused id. */
+	founder: string
+	/** The map it was scored on. */
+	map: string
+	score: Score
+	/** The room's setup as it was asked about, in `PveScore`'s words. */
+	setup: string | undefined
+	/** Who was in the room then: whose records the score carries. */
+	present: string[]
+	/** When it was answered, as an ISO timestamp. */
+	at: string
+}
+
+/**
+ * The last answer for each room, by battle list key. The room shows it again
+ * on a rejoin, and the battle list until the service lists a newer one, whose
+ * own list is up to a minute behind.
+ */
+const answers = new Map<string, Answer>()
+
+/** Keeps a room's answer, and lists it at once. */
+export function remember(answer: Answer): void {
+	answers.set(battleKey(answer.server, answer.id), answer)
+	setListed(withOurs(listed()))
+}
+
+/** The last answer for a room, while it is still on the map it was for. */
+export function remembered(server: string, id: number): Answer | undefined {
+	const answer = answers.get(battleKey(server, id))
+	const battle = lobby.servers[server]?.battles[id]
+	return answer?.founder === battle?.founder && answer?.map === battle?.mapName
+		? answer
+		: undefined
+}
+
+/** An answer the way the service lists one; `null` for one that placed nothing. */
+function asListed({ score, at }: Answer): ListedScore | null {
+	if (score.challenge === null) return null
+	return {
+		challenge: score.challenge,
+		fullChallenge: score.full?.challenge ?? null,
+		players: score.seated,
+		sizes: Object.fromEntries(
+			score.sizes.map((size) => [size.players, size.challenge]),
+		),
+		scoredAt: at,
+	}
+}
+
+/** The service's list, with our own answer wherever it is the newer word. */
+function withOurs(
+	list: Record<string, ListedScore>,
+): Record<string, ListedScore> {
+	const merged = { ...list }
+	for (const [key, { server, id }] of answers) {
+		const answer = remembered(server, id)
+		const ours = answer && asListed(answer)
+		if (!ours) continue
+		const theirs = list[key]
+		if (!theirs || Date.parse(theirs.scoredAt) <= Date.parse(ours.scoredAt))
+			merged[key] = ours
+	}
+	return merged
+}
 
 /**
  * How often the list is asked while something shows it. A room's score
@@ -38,6 +110,7 @@ async function poll() {
 	// Read here rather than at `watchListedScores`, so flipping the setting
 	// takes effect on the next poll without reopening the page.
 	if (!enabled()) {
+		answers.clear()
 		setListed({})
 		return
 	}
@@ -45,7 +118,7 @@ async function poll() {
 	if (document.visibilityState === 'hidden' || asking) return
 	asking = true
 	try {
-		setListed(await api.pveListedScores())
+		setListed(withOurs(await api.pveListedScores()))
 	} catch {
 		// The numbers already shown stay: older is better than none, and
 		// the tooltip says how old.

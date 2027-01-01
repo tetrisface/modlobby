@@ -34,6 +34,7 @@ import {
 	type Seats,
 	uncertainSizes,
 } from '../lib/teamSize'
+import { remember, remembered } from '../store/listed'
 import { settings } from '../store/settings'
 import { PveStats } from './PveStats'
 import { useRoom, type RoomModel } from './room/model'
@@ -163,9 +164,10 @@ function samePeople(a: readonly string[], b: readonly string[]): boolean {
 }
 
 /**
- * Everything the answer depends on, as one string: the setup, then who is
- * here and where each sits. Any change to it is a reason to look again;
- * whether it is a reason to ask is for `needed` to say.
+ * Everything the answer depends on, as one string: the setup, whether the room
+ * has finished arriving, then who is here and where each sits. Any change to
+ * it is a reason to look again; whether it is a reason to ask is for `needed`
+ * to say.
  */
 function fingerprint(room: RoomModel): string | undefined {
 	const base = setup(room)
@@ -177,7 +179,7 @@ function fingerprint(room: RoomModel): string | undefined {
 			? `${name}: ${status.handicap} on ${status.allyTeam}`
 			: name
 	})
-	return [base, ...members].join('\n')
+	return [base, `settled: ${room.my()?.settled}`, ...members].join('\n')
 }
 
 /**
@@ -351,12 +353,15 @@ export function PveScore() {
 
 	/**
 	 * Whether the room needs asking about: the answer held falls short of it.
-	 * A head count its table covers does not; a failed ask does. Someone
-	 * arriving or leaving does only while the full panel is open: the records
-	 * there are the one thing who is here changes.
+	 * Never while the room is still arriving: its AIs and seats come last, and
+	 * the service has no figures for a room with nobody in it. A head count its
+	 * table covers does not; a failed ask does. Someone arriving or leaving does
+	 * only while the full panel is open: the records there are the one thing who
+	 * is here changes.
 	 */
 	const needed = () =>
 		enabled() &&
+		room.my()?.settled === true &&
 		(current() === null ||
 			failure() !== null ||
 			tweaksDue ||
@@ -374,6 +379,8 @@ export function PveScore() {
 	const asks = asker(
 		async () => {
 			const asked = room.my()?.id
+			const server = room.place()
+			const { founder, mapName: map } = room.battle() ?? {}
 			const askedFor = setup(room)
 			// Figures are on screen and only the tweaks are missing from them.
 			const forTweaks = tweaksDue && current() !== null
@@ -389,6 +396,17 @@ export function PveScore() {
 				setAskedSetup(askedFor)
 				setAskedPresent(askedWho)
 				setFailure(null)
+				if (answer && asked !== undefined && server && founder && map)
+					remember({
+						server,
+						id: asked,
+						founder,
+						map,
+						score: answer,
+						setup: askedFor,
+						present: askedWho,
+						at: new Date().toISOString(),
+					})
 				if (answer?.tweaksPending) askForTweaksLater()
 			} catch (err) {
 				console.warn('pve stats:', err)
@@ -443,12 +461,22 @@ export function PveScore() {
 			}
 			const sameRoom = before?.split('\n')[0] === now.split('\n')[0]
 			// A new room: whatever the last one scored is not this one's, and
-			// whatever changed in the last one is not its history. Before asking
-			// whether it is PvE, since a room's AIs arrive after the room.
+			// whatever changed in the last one is not its history. It starts from
+			// its own last answer, if it has one. Before asking whether it is PvE,
+			// since a room's AIs arrive after the room.
 			if (!sameRoom) {
+				const server = room.place()
+				const id = room.my()?.id
+				const held =
+					server !== undefined && id !== undefined
+						? remembered(server, id)
+						: undefined
 				forgetTweaks()
 				tweakAsks = 0
-				setScore(undefined)
+				tweaksDue = held?.score.tweaksPending ?? false
+				setScore(held?.score)
+				setAskedSetup(held?.setup)
+				setAskedPresent(held?.present)
 				setFailure(null)
 				asks.forget()
 			}

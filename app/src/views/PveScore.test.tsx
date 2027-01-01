@@ -14,6 +14,7 @@ import { TWEAKS_PENDING_HELP } from '../lib/pve'
 import { STAGGER_CAP, STAGGER_STEP } from '../lib/stagger'
 import { emptyLobby, emptyServer, setLobby } from '../store/lobby'
 import { TEST_SERVER, onlySession } from '../store/testing'
+import { listed, watchListedScores } from '../store/listed'
 import { setSettingsSignal } from '../store/settings'
 import {
 	AT_MOST_EVERY,
@@ -298,6 +299,9 @@ describe('PveScore', () => {
 		cleanup()
 		vi.useRealTimers()
 		setLobby(reconcile(emptyLobby()))
+		// The answers outlive a test; a look with the setting off drops them.
+		pveStats(false)
+		watchListedScores()()
 		setSettingsSignal(null)
 		Reflect.deleteProperty(window, 'localStorage')
 	})
@@ -1519,6 +1523,102 @@ describe('PveScore', () => {
 		await settle()
 		expect(asked).toHaveBeenCalledTimes(2)
 		expect(container.textContent).toContain('21.5/34')
+	})
+
+	/** One team against the AI, which is when the title alone is asked about. */
+	function oneTeam() {
+		setLobby('servers', TEST_SERVER, 'battles', 7, 'layout', {
+			teams: 1,
+			teamSize: 12,
+		})
+	}
+
+	test('a room still arriving is asked about once it has, and then at once', () => {
+		asked.mockReturnValue(deferred<Score>().promise)
+		enter([], [], { title: 'NuttyB Raptors | Coop', settled: false })
+		oneTeam()
+		render(panel)
+		vi.advanceTimersByTime(QUIET_FOR)
+		expect(asked).not.toHaveBeenCalled()
+
+		setLobby('servers', TEST_SERVER, 'battles', 7, 'bots', [bot('RaptorsAI')])
+		setLobby('servers', TEST_SERVER, 'myBattle', 'settled', true)
+		vi.advanceTimersByTime(0)
+		expect(asked).toHaveBeenCalledTimes(1)
+	})
+
+	/** Scores the room, leaves it, and comes back to it still arriving. */
+	async function scoreAndRejoin(answer: Score) {
+		asked.mockResolvedValueOnce(answer)
+		enter([bot('RaptorsAI')])
+		render(panel)
+		vi.advanceTimersByTime(0)
+		await settle()
+		expect(asked).toHaveBeenCalledTimes(1)
+		cleanup()
+
+		enter([bot('RaptorsAI')], [], { settled: false })
+		setLobby('servers', TEST_SERVER, 'myBattle', 'scriptTags', reconcile({}))
+	}
+
+	/** The rest of the join: the room's settings, then the server's last word. */
+	function arrive(endless: string) {
+		setLobby('servers', TEST_SERVER, 'myBattle', 'scriptTags', {
+			'game/modoptions/raptor_endless': endless,
+		})
+		setLobby('servers', TEST_SERVER, 'myBattle', 'settled', true)
+		vi.advanceTimersByTime(QUIET_FOR + STAGGER_CAP)
+	}
+
+	test('a room rejoined as it was shows its figures at once and asks nothing', async () => {
+		await scoreAndRejoin(scored)
+		const { container } = render(panel)
+		expect(container.textContent).toContain('21.5/34')
+
+		arrive('0')
+		expect(container.textContent).toContain('21.5/34')
+		expect(asked).toHaveBeenCalledTimes(1)
+	})
+
+	test('a room rejoined with another setup is asked about again', async () => {
+		await scoreAndRejoin(scored)
+		asked.mockResolvedValueOnce({ ...scored, challenge: 5 })
+		const { container } = render(panel)
+		arrive('1')
+		await settle()
+		expect(asked).toHaveBeenCalledTimes(2)
+		expect(container.textContent).toContain('5.0/34')
+	})
+
+	test('a room rejoined before its tweaks counted is asked about again', async () => {
+		await scoreAndRejoin({ ...scored, tweaksPending: true })
+		asked.mockResolvedValueOnce({ ...scored, challenge: 30 })
+		const { container } = render(panel)
+		expect(container.textContent).toContain('21.5/34')
+		arrive('0')
+		await settle()
+		expect(asked).toHaveBeenCalledTimes(2)
+		expect(container.textContent).toContain('30.0/34')
+	})
+
+	test('a room that moved map since it was scored starts without figures', async () => {
+		await scoreAndRejoin(scored)
+		setLobby('servers', TEST_SERVER, 'battles', 7, 'mapName', 'Supreme Isthmus')
+		const { container } = render(panel)
+		expect(container.textContent).not.toContain('21.5/34')
+	})
+
+	test('the battle list has the answer as soon as the room does', async () => {
+		asked.mockResolvedValueOnce({ ...scored, full: full(8, 12, 0.6, 40) })
+		enter([bot('RaptorsAI')])
+		render(panel)
+		vi.advanceTimersByTime(0)
+		await settle()
+		expect(listed()[`${TEST_SERVER}/7`]).toMatchObject({
+			challenge: 21.5,
+			fullChallenge: 12,
+			players: 1,
+		})
 	})
 
 	test('a failure is said rather than hidden', async () => {
