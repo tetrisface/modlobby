@@ -247,8 +247,7 @@ pub async fn apply_preset(
 /// What [`apply_preset`] sends, for any preset, planned by `plan`: loading a
 /// setting from the game history is the same paste. The AIs are not SPADS's
 /// to add, so they go out as the seat bar adds one: `ADDBOT`, then the bonus;
-/// any to remove go first. What they are told about themselves the host takes
-/// from chat, and only for an AI it has, so that goes last.
+/// any to remove go first.
 pub(crate) async fn send_to_room(
 	app: &App,
 	preset: &Preset,
@@ -270,6 +269,7 @@ pub(crate) async fn send_to_room(
 				seat.team,
 				seat.ally_team,
 				seat.colour,
+				seat.options.clone(),
 			)
 			.await?;
 		if seat.handicap > 0 {
@@ -283,14 +283,6 @@ pub(crate) async fn send_to_room(
 				)
 				.await?;
 		}
-	}
-	let told: Vec<String> = plan
-		.seats
-		.iter()
-		.filter_map(presets::Seating::options_line)
-		.collect();
-	if !told.is_empty() {
-		app.client.say(told.join("\n")).await?;
 	}
 	Ok(plan)
 }

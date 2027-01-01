@@ -733,6 +733,7 @@ pub fn run() {
 			commands::cancel_paste,
 			commands::ring,
 			commands::add_bot,
+			commands::set_bot_option,
 			commands::update_bot,
 			commands::remove_bot,
 			commands::set_away,

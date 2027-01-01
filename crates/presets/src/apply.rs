@@ -89,20 +89,8 @@ pub struct Seating {
 	pub ally_team: u8,
 	pub colour: u32,
 	pub handicap: u8,
-	/// What it is told about itself, as JSON; empty for nothing.
-	pub options: Map<String, Value>,
-}
-
-impl Seating {
-	/// The line that tells the host's BAR plugin this AI's options, its
-	/// difficulty among them: what `ADDBOT` has no room for.
-	pub fn options_line(&self) -> Option<String> {
-		if self.options.is_empty() {
-			return None;
-		}
-		let options = serde_json::to_string(&self.options).ok()?;
-		Some(format!("!aiProfile {} {options}", self.name))
-	}
+	/// What it is told about itself, its difficulty above all.
+	pub options: BTreeMap<String, String>,
 }
 
 /// An AI already in the room.
@@ -119,16 +107,16 @@ pub struct RoomBot {
 	pub options: BTreeMap<String, String>,
 }
 
-/// Whether an AI was told what a preset's is told. The room spells every value
-/// as the start script does, so a preset's `true` is its `true`.
-fn told_alike(held: &BTreeMap<String, String>, wanted: &Map<String, Value>) -> bool {
-	held.len() == wanted.len()
-		&& wanted.iter().all(|(key, value)| {
-			held.get(key).is_some_and(|said| match value {
-				Value::String(text) => text == said,
-				other => &other.to_string() == said,
-			})
-		})
+/// What a preset's AI is told, every value spelled as the room spells it.
+fn told(wanted: &Map<String, Value>) -> BTreeMap<String, String> {
+	let spelled = |value: &Value| match value {
+		Value::String(text) => text.clone(),
+		other => other.to_string(),
+	};
+	wanted
+		.iter()
+		.map(|(key, value)| (key.clone(), spelled(value)))
+		.collect()
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -181,8 +169,7 @@ fn seatings(preset: &Preset, room: &Room, replacing: bool) -> (Vec<Seating>, Vec
 			!claim(&mut present, |held| {
 				alike(held, bot)
 					&& (!replacing
-						|| (held.handicap == bot.handicap
-							&& told_alike(&held.options, &bot.ai_options)))
+						|| (held.handicap == bot.handicap && held.options == told(&bot.ai_options)))
 			})
 		})
 		.collect();
@@ -223,7 +210,7 @@ fn seatings(preset: &Preset, room: &Room, replacing: bool) -> (Vec<Seating>, Vec
 			ally_team: bot.ally_number,
 			colour: bot.colour().unwrap_or(fallback),
 			handicap: bot.handicap,
-			options: bot.ai_options.clone(),
+			options: told(&bot.ai_options),
 		});
 	}
 	(seats, removals)
@@ -568,7 +555,7 @@ mod tests {
 					ally_team: 1,
 					colour: 0x0000FF,
 					handicap: 60,
-					options: Map::new(),
+					options: BTreeMap::new(),
 				},
 				Seating {
 					name: "RaptorsAI".into(),
@@ -577,7 +564,7 @@ mod tests {
 					ally_team: 1,
 					colour: crate::bots::COLOURS[1],
 					handicap: 0,
-					options: Map::new(),
+					options: BTreeMap::new(),
 				},
 			]
 		);
@@ -602,16 +589,14 @@ mod tests {
 	fn an_added_ai_is_told_its_own_options() {
 		let mut barb = crate::Bot::new("BARb", "BARb", 1);
 		barb.ai_options.insert("profile".into(), "easy".into());
+		barb.ai_options.insert("cheating".into(), true.into());
 		let plain = crate::Bot::new("BARb(2)", "BARb", 1);
 		let plan = plan(&with_bots(&[barb, plain]), &Room::default(), bots_on());
-		let lines: Vec<Option<String>> = plan.seats.iter().map(Seating::options_line).collect();
-		assert_eq!(
-			lines,
-			[
-				Some(r#"!aiProfile BARb {"profile":"easy"}"#.to_owned()),
-				None
-			]
-		);
+		let options: Vec<&BTreeMap<String, String>> =
+			plan.seats.iter().map(|seat| &seat.options).collect();
+		let spelled = |(key, value): (&str, &str)| (key.to_owned(), value.to_owned());
+		let easy = BTreeMap::from([("cheating", "true"), ("profile", "easy")].map(spelled));
+		assert_eq!(options, [&easy, &BTreeMap::new()]);
 	}
 
 	#[test]

@@ -10,7 +10,9 @@ use spring_protocol::{
 use crate::hosting::{self, Rtts, SpareRoom};
 use crate::party::Parties;
 use crate::spads::{self, Announcement, VoteState};
-use crate::state::{Bot, Channel, Intent, LobbyState, MyBattle, Phase, SeatOnItsWay, StartRect};
+use crate::state::{
+	Bot, Channel, Intent, LobbyState, MyBattle, Phase, SeatOnItsWay, StartRect, Told,
+};
 use crate::welcome;
 use spring_protocol::policy::PasteBurst;
 
@@ -1074,6 +1076,10 @@ impl Session {
 	/// The AI runs on this machine when the game starts, so the caller names
 	/// one that is installed here. Whether the room lets us is the server's
 	/// call — SPADS answers a refusal in chat, where it will be seen.
+	///
+	/// `ADDBOT` has no room for the AI's `options`, so the host is told them
+	/// once the AI is there. A room a person hosts takes no such command, and
+	/// its AIs have none.
 	pub fn add_bot(
 		&mut self,
 		name: &str,
@@ -1081,10 +1087,69 @@ impl Session {
 		team: u8,
 		ally_team: u8,
 		colour: u32,
-	) -> Vec<Effect> {
+		options: BTreeMap<String, String>,
+	) -> Result<Vec<Effect>, battle::TooLong> {
+		battle::say_battle(&spads::ai_options_request(name, &options))?;
+		let tells = !options.is_empty() && self.a_program_hosts();
+		if let Some(my) = self.state.my_battle.as_mut() {
+			my.told.remove(name);
+			if tells {
+				let sent = false;
+				my.told.insert(name.to_owned(), Told { options, sent });
+			}
+		}
 		let status =
 			battle::MyBattleStatus::player(battle::Sync::Synced, team, ally_team).ready(true);
-		vec![Effect::Send(battle::add_bot(name, ai, status, colour))]
+		Ok(vec![Effect::Send(battle::add_bot(
+			name, ai, status, colour,
+		))])
+	}
+
+	/// Changes one of an AI's own options; an empty value restores its
+	/// default. Only for an AI we added: the host refuses anyone else.
+	///
+	/// The host takes the whole set at once, so the change is made to what we
+	/// last told it. What the host has said back may be one change behind.
+	pub fn set_bot_option(
+		&mut self,
+		name: &str,
+		key: &str,
+		value: &str,
+	) -> Result<Vec<Effect>, battle::TooLong> {
+		let held = self
+			.state
+			.my_room_mut()
+			.and_then(|battle| battle.bots.get(name))
+			.map(|bot| bot.options.clone().unwrap_or_default());
+		let Some(my) = self.state.my_battle.as_mut() else {
+			return Ok(vec![]);
+		};
+		let sent = held.is_some();
+		let mut options = match my.told.get(name) {
+			Some(told) => told.options.clone(),
+			None => held.unwrap_or_default(),
+		};
+		if value.is_empty() {
+			options.remove(key);
+		} else {
+			options.insert(key.to_owned(), value.to_owned());
+		}
+		let request = battle::say_battle(&spads::ai_options_request(name, &options))?;
+		my.told.insert(name.to_owned(), Told { options, sent });
+		Ok(sent.then_some(Effect::Send(request)).into_iter().collect())
+	}
+
+	/// Whether the room we are in is run by an autohost, rather than by a
+	/// person as on a LAN.
+	fn a_program_hosts(&self) -> bool {
+		let Some(my) = self.state.my_battle.as_ref() else {
+			return false;
+		};
+		self.state
+			.battles
+			.get(&my.id)
+			.and_then(|battle| self.state.users.get(&battle.founder))
+			.is_some_and(|host| host.status.bot)
 	}
 
 	/// Moves an AI, or changes its bonus, colour or faction.
@@ -1870,6 +1935,7 @@ impl Session {
 				team_colour,
 				ai,
 			} => {
+				let ours = state.me.as_deref() == Some(owner.as_str());
 				if let Some(battle) = state.battles.get_mut(&id) {
 					let bot = Bot {
 						name: name.clone(),
@@ -1879,9 +1945,23 @@ impl Session {
 						ai,
 						options: None,
 					};
-					battle.bots.insert(name, bot);
+					battle.bots.insert(name.clone(), bot);
 				}
-				vec![]
+				let Some(my) = state.my_battle.as_mut().filter(|my| my.id == id) else {
+					return vec![];
+				};
+				if !ours {
+					my.told.remove(&name);
+				}
+				let Some(told) = my.told.get_mut(&name) else {
+					return vec![];
+				};
+				told.sent = true;
+				battle::say_battle(&spads::ai_options_request(&name, &told.options))
+					.ok()
+					.map(Effect::Send)
+					.into_iter()
+					.collect()
 			}
 			E::UpdateBot {
 				id,
@@ -1902,6 +1982,10 @@ impl Session {
 			E::RemoveBot { id, name } => {
 				if let Some(battle) = state.battles.get_mut(&id) {
 					battle.bots.remove(&name);
+				}
+				// What is still to be told is for the next AI of this name.
+				if let Some(my) = state.my_battle.as_mut().filter(|my| my.id == id) {
+					my.told.retain(|bot, told| *bot != name || !told.sent);
 				}
 				vec![]
 			}
@@ -2103,6 +2187,9 @@ impl Session {
 				else {
 					return vec![];
 				};
+				// Of two changes in a row, the first one's answer is not the last word.
+				my.told
+					.retain(|name, told| *name != bot || told.options != options);
 				held.options = Some(options);
 				vec![Effect::BotChanged { id, name: bot }]
 			}
@@ -3899,6 +3986,81 @@ mod tests {
 		// The next game starts with nobody having put us in it.
 		feed(&mut s, &["CLIENTSTATUS host 64", "CLIENTSTATUS host 65"]);
 		assert_eq!(playing_with(&feed(&mut s, &[answer])), None);
+	}
+
+	/// In the room of an autohost, and the options an added AI is to have.
+	fn in_a_hosted_room() -> (Session, BTreeMap<String, String>) {
+		let mut s = ready_with_room();
+		s.join_battle(5, None, "4242".into());
+		feed(&mut s, &["CLIENTSTATUS host 64", "JOINBATTLE 5 -1"]);
+		let easy = BTreeMap::from([("profile".to_owned(), "easy".to_owned())]);
+		(s, easy)
+	}
+
+	const ADDED: &str = "ADDBOT 5 BARb me 1088 255 BARb";
+
+	#[test]
+	fn an_ai_is_told_its_options_once_the_room_has_it() {
+		let (mut s, easy) = in_a_hosted_room();
+		let sent = s.add_bot("BARb", "BARb", 1, 1, 255, easy.clone()).unwrap();
+		assert!(matches!(sent_lines(&sent)[..], [line] if line.starts_with("ADDBOT BARb ")));
+		let told = r#"SAYBATTLE !aiProfile BARb {"profile":"easy"}"#;
+		assert_eq!(sent_lines(&feed(&mut s, &[ADDED])), [told]);
+
+		// Replaced by another of its name: the one that goes takes nothing along.
+		s.add_bot("BARb", "BARb", 1, 1, 255, easy).unwrap();
+		let gone_and_back = feed(&mut s, &["REMOVEBOT 5 BARb", ADDED]);
+		assert_eq!(sent_lines(&gone_and_back), [told]);
+
+		// Added with nothing to be told, or by somebody else, it hears nothing.
+		s.add_bot("BARb", "BARb", 1, 1, 255, BTreeMap::new())
+			.unwrap();
+		let plain = feed(&mut s, &["REMOVEBOT 5 BARb", ADDED]);
+		assert!(sent_lines(&plain).is_empty());
+		let (mut s, easy) = in_a_hosted_room();
+		s.add_bot("BARb", "BARb", 1, 1, 255, easy).unwrap();
+		let theirs = feed(&mut s, &["ADDBOT 5 BARb alice 1088 255 BARb"]);
+		assert!(sent_lines(&theirs).is_empty());
+	}
+
+	#[test]
+	fn a_person_hosting_is_told_nothing_about_ais() {
+		let (mut s, easy) = in_a_hosted_room();
+		feed(&mut s, &["CLIENTSTATUS host 0"]);
+		s.add_bot("BARb", "BARb", 1, 1, 255, easy).unwrap();
+		assert!(sent_lines(&feed(&mut s, &[ADDED])).is_empty());
+	}
+
+	#[test]
+	fn a_second_change_to_an_ai_keeps_the_first() {
+		let (mut s, _) = in_a_hosted_room();
+		feed(&mut s, &[ADDED]);
+		let set = |s: &mut Session, key: &str, value: &str| {
+			sent_lines(&s.set_bot_option("BARb", key, value).unwrap())
+				.iter()
+				.filter_map(|line| line.strip_prefix("SAYBATTLE !aiProfile BARb "))
+				.collect::<String>()
+		};
+		assert_eq!(set(&mut s, "profile", "easy"), r#"{"profile":"easy"}"#);
+		// The host has not answered yet, and then answers the first alone.
+		let both = r#"{"cheating":"1","profile":"easy"}"#;
+		assert_eq!(set(&mut s, "cheating", "1"), both);
+		let says = |dict: &str| format!("SAIDBATTLEEX host * AI BARb options are set to {dict}");
+		feed(&mut s, &[&says("{'profile': 'easy'}")]);
+		assert_eq!(set(&mut s, "cheating", "1"), both);
+
+		// Once it agrees, its word is the one to go by, whoever typed it.
+		feed(&mut s, &[&says("{'cheating': '1', 'profile': 'easy'}")]);
+		feed(&mut s, &[&says("{'profile': 'medium'}")]);
+		assert_eq!(
+			set(&mut s, "cheating", "1"),
+			r#"{"cheating":"1","profile":"medium"}"#
+		);
+		assert_eq!(set(&mut s, "cheating", ""), r#"{"profile":"medium"}"#);
+
+		// Too long for a line, and nothing was told.
+		assert!(s.set_bot_option("BARb", "x", &"y".repeat(300)).is_err());
+		assert_eq!(set(&mut s, "cheating", ""), r#"{"profile":"medium"}"#);
 	}
 
 	#[test]

@@ -21,8 +21,11 @@ export const skirmishIo = {
 	// happened rather than about what it means.
 	setReady: () => Promise.resolve(),
 	setSide: (side) => act({ type: 'setSide', side }),
-	addBot: (name, ai, team, allyTeam, colour) =>
-		act({ type: 'addBot', name, ai, team, allyTeam, colour }),
+	addBot: async (name, ai, team, allyTeam, colour, options = {}) => {
+		await act({ type: 'addBot', name, ai, team, allyTeam, colour })
+		for (const [key, value] of Object.entries(options))
+			await act({ type: 'setBotOption', name, key, value })
+	},
 	updateBot: (name, team, allyTeam, handicap, colour) =>
 		act({ type: 'updateBot', name, team, allyTeam, handicap, colour }),
 	removeBot: (name) => act({ type: 'removeBot', name }),
@@ -36,10 +39,6 @@ export const skirmishIo = {
 	setStartPos: (startPos) => act({ type: 'setStartPos', startPos }),
 	setBotOption: (name, key, value) =>
 		act({ type: 'setBotOption', name, key, value }),
-	tellBot: async (name, options) => {
-		for (const [key, value] of Object.entries(options))
-			await act({ type: 'setBotOption', name, key, value })
-	},
 	startBoxes: (teams) => api.skirmishStartBoxes(teams),
 	currentArrangement: (teams) => api.skirmishCurrentArrangement(teams),
 	downloadMissing: () => api.skirmishDownloadMissing(),

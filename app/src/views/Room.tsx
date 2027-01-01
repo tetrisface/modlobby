@@ -538,8 +538,8 @@ export function Room() {
 
 	/**
 	 * Another of the same AI on the same team, bonus and own options included.
-	 * `ADDBOT` carries neither, so each is a message of its own, by the road it
-	 * always takes.
+	 * `ADDBOT` carries no bonus, so that is a message of its own, by the road
+	 * it always takes.
 	 */
 	async function clone(bot: BotView): Promise<void> {
 		const b = battle()
@@ -547,9 +547,7 @@ export function Room() {
 		const name = unusedBotName(b, bot.ai)
 		const team = freeTeam(b, room.users(), room.me())
 		const ally = bot.status.allyTeam
-		await room.io.addBot(name, bot.ai, team, ally, bot.teamColour)
-		if (Object.keys(bot.options).length > 0)
-			await room.io.tellBot(name, bot.options)
+		await room.io.addBot(name, bot.ai, team, ally, bot.teamColour, bot.options)
 		if (bot.status.handicap > 0)
 			await setBonus(
 				room,

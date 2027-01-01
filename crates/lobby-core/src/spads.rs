@@ -388,6 +388,13 @@ pub fn parse(text: &str) -> Option<Announcement> {
 	None
 }
 
+/// Tells the host's BAR plugin an AI's options, its difficulty above all. It
+/// takes the whole set and keeps nothing of the one before, only from whoever
+/// added the AI, and says back what it kept ([`Announcement::AiOptions`]).
+pub fn ai_options_request(bot: &str, options: &BTreeMap<String, String>) -> String {
+	format!("!aiProfile {bot} {}", serde_json::json!(options))
+}
+
 /// A flat Python dict as `str()` writes one: `{'profile': 'easy', 'cheating':
 /// True}`. Values come back as the start script spells them, so `True` is
 /// `true`. `None` for anything nested or cut short: half an answer about an AI

@@ -279,7 +279,11 @@ export const api = {
 		team: number,
 		allyTeam: number,
 		colour: number,
-	) => invoke<void>('add_bot', { name, ai, team, allyTeam, colour }),
+		options: Record<string, string> = {},
+	) => invoke<void>('add_bot', { name, ai, team, allyTeam, colour, options }),
+	/** Only for an AI we added. An empty value restores its default. */
+	setBotOption: (name: string, key: string, value: string) =>
+		invoke<void>('set_bot_option', { name, key, value }),
 	/** Only for an AI we added: the server drops anyone else's, silently. */
 	updateBot: (
 		name: string,

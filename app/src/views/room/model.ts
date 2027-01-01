@@ -31,6 +31,7 @@ export type RoomIo = Pick<
 	| 'setSide'
 	| 'addBot'
 	| 'updateBot'
+	| 'setBotOption'
 	| 'removeBot'
 	| 'launch'
 	| 'leaveBattle'
@@ -48,10 +49,6 @@ export type RoomIo = Pick<
 	setMap(name: string): Promise<void>
 	/** 0 the map's own, 1 random, 2 chosen in the start boxes. */
 	setStartPos(startPos: number): Promise<void>
-	/** One of an AI's own options. An empty value restores its default. */
-	setBotOption(name: string, key: string, value: string): Promise<void>
-	/** All of a new AI's own options at once, as a copy of another has them. */
-	tellBot(name: string, options: Record<string, string>): Promise<void>
 }
 
 /**
