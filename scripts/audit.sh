@@ -18,11 +18,10 @@
 # publishes a fix.
 #
 # Ignored: GHSA-hrxw-jjj6-2g2j, a bypass of the SAFE_FOR_TEMPLATES option in
-# DOMPurify before 3.5.0. monaco-editor 0.56.0 bundles its own copy of 3.4.8 and
-# never imports the npm package, so an override would quiet this audit and leave
-# the app as it is. Monaco never sets that option: grep its esm/ again on every
-# Monaco bump. Goes once monaco-editor pins 3.5.0 or later; 0.57.0 still pins
-# 3.4.15.
+# DOMPurify before 3.5.0. monaco-editor 0.58.0 bundles its own copy of 3.4.17
+# and never imports the npm package, so an override would quiet this audit and
+# leave the app as it is. Monaco never sets that option: grep its esm/ again on
+# every Monaco bump. Goes once monaco-editor pins 3.5.0 or later.
 exec bun audit --audit-level=high \
 	--ignore=GHSA-fc5q-39xc-vjpf \
 	--ignore=GHSA-hrxw-jjj6-2g2j
