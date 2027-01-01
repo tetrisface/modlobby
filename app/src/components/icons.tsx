@@ -491,6 +491,17 @@ export function IconSprite() {
 						fill='currentColor'
 					/>
 				</symbol>
+				{/* A ballot, ticked: the lobby is holding a vote. */}
+				<symbol id='act-vote' viewBox='0 0 20 20'>
+					<path
+						d='M3 3 H17 V17 H3 Z M6.5 10 L9 12.8 L13.5 7'
+						fill='none'
+						stroke='currentColor'
+						stroke-width='2.2'
+						stroke-linecap='round'
+						stroke-linejoin='round'
+					/>
+				</symbol>
 				{/* A lens: the box it sits in searches. */}
 				<symbol id='act-search' viewBox='0 0 20 20'>
 					<path

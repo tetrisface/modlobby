@@ -279,6 +279,11 @@ function Layout(props: ParentProps) {
 		const battle = myRoom()
 		return battle ? spectators(battle, roomSession()?.users ?? {}) : 0
 	}
+	const seated = () => {
+		const session = roomSession()
+		const me = session?.me
+		return (me && session?.users[me]?.battleStatus?.player) || false
+	}
 
 	/**
 	 * A room waiting on us alone rings, once, as it starts to. Here rather
@@ -633,6 +638,8 @@ function Layout(props: ParentProps) {
 					room={roomSession()?.phase === 'ready' ? myRoom() : undefined}
 					spectators={roomSpectators()}
 					roomUnread={battleUnread(muted())}
+					roomVote={roomSession()?.myBattle?.vote ?? null}
+					seated={seated()}
 					loggedOut={!anyConnected()}
 					unread={unread()}
 					named={named()}

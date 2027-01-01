@@ -9,6 +9,7 @@ import {
 	onMount,
 } from 'solid-js'
 import type { BattleView } from '../ipc/bindings/BattleView'
+import type { VoteView } from '../ipc/bindings/VoteView'
 import { fitCount } from '../lib/fold'
 import { TITLE } from '../lib/wrapped/season'
 import type { Unread } from '../store/chat'
@@ -114,6 +115,9 @@ export function NavTabs(props: {
 	spectators: number
 	/** What was said in it unread, which its card counts and Chat does not. */
 	roomUnread: Unread
+	/** The vote it is holding, and whether we have a player's seat in it. */
+	roomVote: VoteView | null
+	seated: boolean
 	/** Whether the way in is offered: there is no session to be in. */
 	loggedOut: boolean
 	/** Chat's unread count, whether any of it names you, and where it is. */
@@ -275,6 +279,8 @@ export function NavTabs(props: {
 						battle={b()}
 						spectators={props.spectators}
 						unread={props.roomUnread}
+						vote={props.roomVote}
+						seated={props.seated}
 						watch={watch}
 					/>
 				)}
@@ -312,6 +318,8 @@ export function NavTabs(props: {
 											battle={b()}
 											spectators={props.spectators}
 											unread={props.roomUnread}
+											vote={props.roomVote}
+											seated={props.seated}
 										/>
 									</span>
 								)}
@@ -374,6 +382,8 @@ function RoomTab(props: {
 	battle: BattleView
 	spectators: number
 	unread: Unread
+	vote: VoteView | null
+	seated: boolean
 	watch: Watch
 }) {
 	let el!: HTMLAnchorElement
@@ -383,6 +393,8 @@ function RoomTab(props: {
 			battle={props.battle}
 			spectators={props.spectators}
 			unread={props.unread}
+			vote={props.vote}
+			seated={props.seated}
 			ref={el}
 		/>
 	)

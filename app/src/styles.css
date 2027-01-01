@@ -471,21 +471,34 @@ textarea {
 	color: var(--faint);
 }
 
-/* At the card's far end, on the line that has room to spare: coming and going,
-   it moves neither the title nor the row. */
-.nav-room-unread {
-	float: right;
+.nav-room-unread,
+.nav-room-vote {
 	display: inline-flex;
 	align-items: center;
 	gap: 0.25rem;
 }
 
-.nav-room-unread .icon {
+/* At the card's far end, on the line that has room to spare: coming and going,
+   it moves neither the title nor the row. */
+.nav-room-unread {
+	float: right;
+}
+
+/* By the players, away from the unread count, so that neither moves the other.
+   Aligned to the line's top: on its baseline the glyph makes the line taller. */
+.nav-room-vote {
+	margin-left: 0.75rem;
+	vertical-align: top;
+}
+
+.nav-room-unread .icon,
+.nav-room-vote .icon {
 	width: 0.6875rem;
 	height: 0.6875rem;
 }
 
-.nav-room-unread.named {
+.nav-room-unread.named,
+.nav-room-vote.ours {
 	color: var(--accent);
 }
 

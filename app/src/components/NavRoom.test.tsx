@@ -3,6 +3,7 @@ import { cleanup, render } from '@solidjs/testing-library'
 import { createStore } from 'solid-js/store'
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import type { BattleView } from '../ipc/bindings/BattleView'
+import type { VoteView } from '../ipc/bindings/VoteView'
 import { NavRoom, glance } from './NavRoom'
 
 vi.mock('@tauri-apps/api/core', () => ({
@@ -34,6 +35,18 @@ const battle = (over: Partial<BattleView> = {}): BattleView => ({
 	...over,
 })
 
+const vote = (over: Partial<VoteView> = {}): VoteView => ({
+	command: 'set map Supreme Isthmus',
+	by: 'Brisk',
+	proposal: { type: 'other' },
+	yes: 2,
+	yesNeeded: 4,
+	no: 0,
+	noNeeded: 4,
+	remainingSecs: 40,
+	...over,
+})
+
 /** Lets a router transition reach the DOM. */
 async function settle() {
 	for (let turn = 0; turn < 8; turn++) await Promise.resolve()
@@ -49,6 +62,10 @@ function mount(
 	b: BattleView,
 	spectators = b.spectatorCount,
 	unread = { count: 0, named: false },
+	ask: { vote: VoteView | null; seated: boolean } = {
+		vote: null,
+		seated: false,
+	},
 ) {
 	const history = createMemoryHistory()
 	history.set({ value: at })
@@ -58,7 +75,13 @@ function mount(
 			<Route
 				path='*'
 				component={() => (
-					<NavRoom battle={room} spectators={spectators} unread={unread} />
+					<NavRoom
+						battle={room}
+						spectators={spectators}
+						unread={unread}
+						vote={ask.vote}
+						seated={ask.seated}
+					/>
 				)}
 			/>
 		</MemoryRouter>
@@ -126,6 +149,35 @@ describe('NavRoom', () => {
 			(quiet.querySelector('a.nav-room') as HTMLAnchorElement).title,
 		).toContain('2 unread')
 		expect(mark(card(2, true))?.classList).toContain('named')
+	})
+
+	test('an open vote shows how far yes has come, louder where we have a seat', () => {
+		const mark = (open: VoteView | null, seated: boolean) =>
+			mount('/battles', battle(), 3, undefined, {
+				vote: open,
+				seated,
+			}).container.querySelector('.nav-room-vote')
+		expect(mark(null, true)).toBeNull()
+		expect(mark(vote(), true)?.textContent).toBe('2/4')
+		expect(mark(vote(), true)?.classList).toContain('ours')
+		expect(mark(vote(), false)?.classList).not.toContain('ours')
+	})
+
+	test('the tooltip says what the vote is for, but never a whole tweak', () => {
+		// WebKitGTK crashes on a tooltip thousands of characters wide.
+		const title = (command: string) =>
+			(
+				mount('/battles', battle(), 3, undefined, {
+					vote: vote({ command }),
+					seated: true,
+				}).container.querySelector('a.nav-room') as HTMLAnchorElement
+			).title
+		expect(title('set map Supreme Isthmus')).toContain(
+			'vote open: set map Supreme Isthmus',
+		)
+		const tweak = title(`bSet tweakdefs1 ${'QUJD'.repeat(4000)}`)
+		expect(tweak).toContain('vote open: bSet tweakdefs1 QUJD')
+		expect(tweak.length).toBeLessThan(250)
 	})
 
 	test('is the active link on the room page and its tweak page only', async () => {
