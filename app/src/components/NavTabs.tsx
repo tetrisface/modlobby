@@ -11,6 +11,7 @@ import {
 import type { BattleView } from '../ipc/bindings/BattleView'
 import { fitCount } from '../lib/fold'
 import { TITLE } from '../lib/wrapped/season'
+import type { Unread } from '../store/chat'
 import { dismiss } from './dismiss'
 import { Glyph } from './icons'
 import { NavRoom } from './NavRoom'
@@ -111,6 +112,8 @@ export function NavTabs(props: {
 	room: BattleView | undefined
 	/** Its people watching, the autohost left out; see `lib/battles`. */
 	spectators: number
+	/** What was said in it unread, which its card counts and Chat does not. */
+	roomUnread: Unread
 	/** Whether the way in is offered: there is no session to be in. */
 	loggedOut: boolean
 	/** Chat's unread count, whether any of it names you, and where it is. */
@@ -268,7 +271,12 @@ export function NavTabs(props: {
 			{/* The room you are in, at the end of the tabs. */}
 			<Show when={isFolded('room') ? undefined : props.room}>
 				{(b) => (
-					<RoomTab battle={b()} spectators={props.spectators} watch={watch} />
+					<RoomTab
+						battle={b()}
+						spectators={props.spectators}
+						unread={props.roomUnread}
+						watch={watch}
+					/>
 				)}
 			</Show>
 			<Show when={folded().length > 0}>
@@ -300,7 +308,11 @@ export function NavTabs(props: {
 							<Show when={isFolded('room') ? props.room : undefined}>
 								{(b) => (
 									<span onClick={() => setOpen(false)}>
-										<NavRoom battle={b()} spectators={props.spectators} />
+										<NavRoom
+											battle={b()}
+											spectators={props.spectators}
+											unread={props.roomUnread}
+										/>
 									</span>
 								)}
 							</Show>
@@ -361,11 +373,17 @@ function Tab(props: {
 function RoomTab(props: {
 	battle: BattleView
 	spectators: number
+	unread: Unread
 	watch: Watch
 }) {
 	let el!: HTMLAnchorElement
 	onMount(() => props.watch('room', el))
 	return (
-		<NavRoom battle={props.battle} spectators={props.spectators} ref={el} />
+		<NavRoom
+			battle={props.battle}
+			spectators={props.spectators}
+			unread={props.unread}
+			ref={el}
+		/>
 	)
 }

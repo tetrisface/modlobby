@@ -70,6 +70,10 @@ import { putsUsInGame } from './room/starts'
  */
 const ROSTER_ROW = 19
 
+/** Where a room's unread lines are counted, in words. */
+const countedOn = (room: string) =>
+	room === BATTLE_ROOM ? "the lobby's card" : 'the Chat tab'
+
 /** A muted room's count, drawn softly — unless it names you. */
 const quiet = (room: string) => isMuted(room) && !chat.named[room]
 
@@ -776,7 +780,7 @@ export function Chat() {
 					</Show>
 					<span class='spacer' />
 					<button
-						title='Keep this room out of the count on the Chat tab. A line that names you still counts.'
+						title={`Keep this room out of the count on ${countedOn(room())}. A line that names you still counts.`}
 						onClick={() => void toggleMute(room())}
 					>
 						{isMuted(room()) ? 'Unmute' : 'Mute'}
@@ -957,8 +961,8 @@ function MuteToggle(props: { room: string; label: string }) {
 			classList={{ on: isMuted(props.room) }}
 			title={
 				isMuted(props.room)
-					? `Count ${props.label} on the Chat tab again`
-					: `Keep ${props.label} out of the count on the Chat tab`
+					? `Count ${props.label} on ${countedOn(props.room)} again`
+					: `Keep ${props.label} out of the count on ${countedOn(props.room)}`
 			}
 			aria-label={`Mute ${props.label}`}
 			aria-pressed={isMuted(props.room)}

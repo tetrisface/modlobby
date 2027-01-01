@@ -53,7 +53,9 @@ import { readiness } from './views/room/readiness'
 import type { Settings } from './ipc/bindings/Settings'
 import { build, setBuild } from './store/build'
 import {
+	battleUnread,
 	chat,
+	countedRooms,
 	countedWhere,
 	dropNotice,
 	holdNotices,
@@ -234,11 +236,11 @@ function soonest(a: number | null, b: number | null): number | null {
 
 function Layout(props: ParentProps) {
 	/**
-	 * Everything unread, anywhere. A notification is only raised while the
-	 * window is in the background, so without this a message that arrives while
-	 * you are reading the battle list leaves no mark at all. Muted rooms stay
-	 * out of it until they name you. A friend request waits on you as surely as
-	 * a message does, so each counts too.
+	 * Everything unread but the lobby's, which its card counts. A notification
+	 * is only raised while the window is in the background, so without this a
+	 * message that arrives while you are reading the battle list leaves no mark
+	 * at all. Muted rooms stay out of it until they name you. A friend request
+	 * waits on you as surely as a message does, so each counts too.
 	 */
 	const muted = () => settings()?.chat.muted ?? []
 	const requests = () =>
@@ -247,7 +249,7 @@ function Layout(props: ParentProps) {
 			0,
 		)
 	const unread = () => unreadTotal(muted()) + requests()
-	const named = () => Object.values(chat.named).some(Boolean)
+	const named = () => countedRooms(muted()).some(([room]) => chat.named[room])
 	/** The count on the Chat tab, in words, for its tooltip. */
 	const unreadWhere = () =>
 		[
@@ -630,6 +632,7 @@ function Layout(props: ParentProps) {
 				<NavTabs
 					room={roomSession()?.phase === 'ready' ? myRoom() : undefined}
 					spectators={roomSpectators()}
+					roomUnread={battleUnread(muted())}
 					loggedOut={!anyConnected()}
 					unread={unread()}
 					named={named()}

@@ -453,6 +453,7 @@ textarea {
 .nav-room-text {
 	display: flex;
 	flex-direction: column;
+	flex-grow: 1;
 	min-width: 0;
 }
 
@@ -468,6 +469,24 @@ textarea {
 
 .nav-room-spectators {
 	color: var(--faint);
+}
+
+/* At the card's far end, on the line that has room to spare: coming and going,
+   it moves neither the title nor the row. */
+.nav-room-unread {
+	float: right;
+	display: inline-flex;
+	align-items: center;
+	gap: 0.25rem;
+}
+
+.nav-room-unread .icon {
+	width: 0.6875rem;
+	height: 0.6875rem;
+}
+
+.nav-room-unread.named {
+	color: var(--accent);
 }
 
 /* The pages, between the brand and the account. The row is theirs to share:

@@ -131,6 +131,17 @@ export function watchRoom(room: string): () => void {
 	}
 }
 
+/** A command, typed in the lobby or relayed from its game: `<name> !vote y`. */
+const COMMAND = /^(?:<\S+> )?[!$]/
+
+/**
+ * Whether a lobby line is worth a count: somebody talking, or anything naming
+ * you. What the host announces and the commands people give it are not, or
+ * every vote would count a dozen lines.
+ */
+const isTalk = (line: ChatLine) =>
+	line.mention || (line.kind === 'chat' && !COMMAND.test(line.text))
+
 export function pushLine(line: ChatLine): void {
 	// Dropped rather than hidden at render: a line nobody will read should not
 	// be taking up the backlog or an unread count either.
@@ -148,7 +159,8 @@ export function pushLine(line: ChatLine): void {
 			if (
 				line.room !== watching?.room &&
 				line.kind !== 'motd' &&
-				line.room !== SKIRMISH_ROOM
+				line.room !== SKIRMISH_ROOM &&
+				(line.room !== BATTLE_ROOM || isTalk(line))
 			) {
 				state.unread[line.room] = (state.unread[line.room] ?? 0) + 1
 				if (line.mention) state.named[line.room] = true
@@ -256,14 +268,31 @@ export function muteOf(muted: readonly string[], key: string): boolean {
 	return muted.includes(roomName(key))
 }
 
+/** Whether a room's unread lines count: a muted room's do once one names you. */
+const counts = (muted: readonly string[], room: string) =>
+	(chat.unread[room] ?? 0) > 0 && (chat.named[room] || !muteOf(muted, room))
+
 /**
- * What the Chat tab counts, by room: everything outside the muted rooms, and a
- * muted room's too once one of its lines names you.
+ * What the Chat tab counts, by room. The lobby you are in is not among them:
+ * its own card carries that count (`battleUnread`).
  */
 export function countedRooms(muted: readonly string[]): [string, number][] {
 	return Object.entries(chat.unread).filter(
-		([room, count]) => count > 0 && (chat.named[room] || !muteOf(muted, room)),
+		([room]) => room !== BATTLE_ROOM && counts(muted, room),
 	)
+}
+
+/** An unread count, and whether any of it names you. */
+export type Unread = { count: number; named: boolean }
+
+/** What the lobby's card counts. */
+export function battleUnread(muted: readonly string[]): Unread {
+	return counts(muted, BATTLE_ROOM)
+		? {
+				count: chat.unread[BATTLE_ROOM] ?? 0,
+				named: chat.named[BATTLE_ROOM] ?? false,
+			}
+		: { count: 0, named: false }
 }
 
 /**
@@ -276,7 +305,6 @@ export function countedWhere(
 ): string[] {
 	return countedRooms(muted).map(([key, count]) => {
 		if (isPrivate(key)) return `${count} from ${partner(key)}`
-		if (key === BATTLE_ROOM) return `${count} in the battle room`
 		const { server, room } = parseKey(key)
 		const where =
 			room === SERVER_ROOM && server !== null ? serverName(server) : room
@@ -293,7 +321,7 @@ export function unreadTotal(muted: readonly string[]): number {
 export function unreadAmong(
 	rooms: readonly string[],
 	muted: readonly string[],
-): { count: number; named: boolean } {
+): Unread {
 	const listed = new Set(rooms)
 	const counted = countedRooms(muted).filter(([room]) => listed.has(room))
 	return {

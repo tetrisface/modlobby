@@ -484,6 +484,13 @@ export function IconSprite() {
 						stroke-linejoin='round'
 					/>
 				</symbol>
+				{/* A speech bubble, solid so that it holds at a digit's size. */}
+				<symbol id='act-chat' viewBox='0 0 20 20'>
+					<path
+						d='M5 3 H15 A3 3 0 0 1 18 6 V11 A3 3 0 0 1 15 14 H10 L5.5 17.8 V14 H5 A3 3 0 0 1 2 11 V6 A3 3 0 0 1 5 3 Z'
+						fill='currentColor'
+					/>
+				</symbol>
 				{/* A lens: the box it sits in searches. */}
 				<symbol id='act-search' viewBox='0 0 20 20'>
 					<path

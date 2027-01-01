@@ -74,6 +74,7 @@ function mount(width: number, over: Partial<Props> = {}) {
 					<NavTabs
 						room={undefined}
 						spectators={0}
+						roomUnread={{ count: 0, named: false }}
 						loggedOut={false}
 						unread={0}
 						named={false}

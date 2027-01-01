@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ChatLine } from '../ipc/bindings/ChatLine'
 import {
 	BATTLE_ROOM,
+	battleUnread,
 	byActivity,
 	chat,
 	clearChat,
@@ -166,6 +167,54 @@ describe('the count on the Chat tab', () => {
 		expect(unreadAmong(channels, ['spam'])).toEqual({ count: 1, named: false })
 		pushLine(said(on('spam'), 'hey you', true))
 		expect(unreadAmong(channels, ['spam'])).toEqual({ count: 3, named: true })
+	})
+})
+
+describe("the count on the lobby's card", () => {
+	const inLobby = (text: string, over: Partial<ChatLine> = {}): ChatLine => ({
+		...said(BATTLE_ROOM, text),
+		kind: 'chat',
+		...over,
+	})
+
+	beforeEach(() => {
+		clearChat()
+		// On another page: no view has the lobby's log up.
+		watchRoom(BATTLE_ROOM)()
+	})
+
+	it("is the lobby's own, and never the Chat tab's, even when it names you", () => {
+		pushLine(inLobby('hey you', { mention: true }))
+		expect(battleUnread([])).toEqual({ count: 1, named: true })
+		expect(unreadTotal([])).toBe(0)
+		expect(urgentRoom([BATTLE_ROOM], [])).toBeUndefined()
+	})
+
+	it('leaves private messages from the host and Coordinator on the Chat tab', () => {
+		pushLine(said(privateRoom('s', 'Coordinator'), 'hi'))
+		pushLine(said(privateRoom('s', 'Host[EU8][007]'), 'hi'))
+		expect(unreadTotal([])).toBe(2)
+		expect(battleUnread([]).count).toBe(0)
+	})
+
+	it('counts talk, and not a vote going past', () => {
+		const host = { kind: 'announcement' } as const
+		pushLine(
+			inLobby('* Vote in progress: "resign Zooxss TEAM" [y:2/3, n:0/1]', host),
+		)
+		pushLine(inLobby('* Awaiting following vote(s): diddywaffen', host))
+		pushLine(inLobby('!vote y'))
+		pushLine(inLobby('<SamwiseSpace> !vote y'))
+		expect(battleUnread([]).count).toBe(0)
+		pushLine(inLobby('<SamwiseSpace> gg'))
+		expect(battleUnread([]).count).toBe(1)
+	})
+
+	it('stays away while the lobby is muted, until a line names you', () => {
+		pushLine(inLobby('hello'))
+		expect(battleUnread([BATTLE_ROOM])).toEqual({ count: 0, named: false })
+		pushLine(inLobby('hey you', { mention: true }))
+		expect(battleUnread([BATTLE_ROOM])).toEqual({ count: 2, named: true })
 	})
 })
 

@@ -44,7 +44,12 @@ async function settle() {
  * `lobby.battles`. `A` refuses to render outside a router, so the card sits
  * under a memory router with its history set before the first render.
  */
-function mount(at: string, b: BattleView, spectators = b.spectatorCount) {
+function mount(
+	at: string,
+	b: BattleView,
+	spectators = b.spectatorCount,
+	unread = { count: 0, named: false },
+) {
 	const history = createMemoryHistory()
 	history.set({ value: at })
 	const [room, setRoom] = createStore(b)
@@ -52,7 +57,9 @@ function mount(at: string, b: BattleView, spectators = b.spectatorCount) {
 		<MemoryRouter history={history}>
 			<Route
 				path='*'
-				component={() => <NavRoom battle={room} spectators={spectators} />}
+				component={() => (
+					<NavRoom battle={room} spectators={spectators} unread={unread} />
+				)}
 			/>
 		</MemoryRouter>
 	))
@@ -104,6 +111,21 @@ describe('NavRoom', () => {
 		expect(
 			(container.querySelector('a.nav-room') as HTMLAnchorElement).title,
 		).toContain('12 players · 2 spectators')
+	})
+
+	test('what was said there unread is a count, louder once it names you', () => {
+		const card = (count: number, named: boolean) =>
+			mount('/battles', battle(), 3, { count, named }).container
+		const mark = (container: HTMLElement) =>
+			container.querySelector('.nav-room-unread')
+		expect(mark(card(0, false))).toBeNull()
+		const quiet = card(2, false)
+		expect(mark(quiet)?.textContent).toBe('2')
+		expect(mark(quiet)?.classList).not.toContain('named')
+		expect(
+			(quiet.querySelector('a.nav-room') as HTMLAnchorElement).title,
+		).toContain('2 unread')
+		expect(mark(card(2, true))?.classList).toContain('named')
 	})
 
 	test('is the active link on the room page and its tweak page only', async () => {
