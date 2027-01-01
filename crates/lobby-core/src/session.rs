@@ -108,6 +108,11 @@ pub enum Effect {
 	/// Something else the room view shows about our own part in it changed:
 	/// a pre-ready armed, taken back or spent.
 	RoomChanged,
+	/// The room's host said something about one of its AIs.
+	BotChanged {
+		id: u32,
+		name: String,
+	},
 	/// The server broadcast something to everyone.
 	ServerSaid {
 		text: String,
@@ -1872,6 +1877,7 @@ impl Session {
 						status,
 						team_colour,
 						ai,
+						options: None,
 					};
 					battle.bots.insert(name, bot);
 				}
@@ -2086,6 +2092,19 @@ impl Session {
 						.map(Effect::Send),
 				);
 				effects
+			}
+			Announcement::AiOptions { bot, options } => {
+				let id = my.id;
+				let Some(held) = self
+					.state
+					.battles
+					.get_mut(&id)
+					.and_then(|battle| battle.bots.get_mut(&bot))
+				else {
+					return vec![];
+				};
+				held.options = Some(options);
+				vec![Effect::BotChanged { id, name: bot }]
 			}
 			Announcement::SettingChanged { by, key, value } => {
 				if my.setting_changed(key.clone(), value, by) {
@@ -3880,6 +3899,52 @@ mod tests {
 		// The next game starts with nobody having put us in it.
 		feed(&mut s, &["CLIENTSTATUS host 64", "CLIENTSTATUS host 65"]);
 		assert_eq!(playing_with(&feed(&mut s, &[answer])), None);
+	}
+
+	#[test]
+	fn an_ais_options_are_the_hosts_to_say_and_go_with_it() {
+		let mut s = ready_with_room();
+		s.join_battle(5, None, "4242".into());
+		feed(
+			&mut s,
+			&[
+				"JOINBATTLE 5 -1",
+				"ADDBOT 5 BARbarianAI(1) alice 1088 16777215 BARb",
+			],
+		);
+		let options = |s: &Session| s.state.battles[&5].bots["BARbarianAI(1)"].options.clone();
+		assert_eq!(options(&s), None);
+
+		// Anyone can type the line; only the host's is the host's.
+		let line = "* AI BARbarianAI(1) options are set to {'profile': 'easy'}";
+		feed(&mut s, &[format!("SAIDBATTLEEX alice {line}").as_str()]);
+		assert_eq!(options(&s), None);
+		let effects = feed(&mut s, &[format!("SAIDBATTLEEX host {line}").as_str()]);
+		assert!(effects.contains(&Effect::BotChanged {
+			id: 5,
+			name: "BARbarianAI(1)".into()
+		}));
+		assert_eq!(options(&s).unwrap()["profile"], "easy");
+
+		// A new seat or bonus is the same AI; a new AI by its name is not.
+		feed(&mut s, &["UPDATEBOT 5 BARbarianAI(1) 1092 16777215"]);
+		assert!(options(&s).is_some());
+		feed(
+			&mut s,
+			&[
+				"REMOVEBOT 5 BARbarianAI(1)",
+				"ADDBOT 5 BARbarianAI(1) alice 1088 16777215 BARb",
+			],
+		);
+		assert_eq!(options(&s), None);
+
+		// An AI nobody has here changes nothing.
+		let other = "SAIDBATTLEEX host * AI Nobody options are set to {'profile': 'easy'}";
+		assert!(
+			!feed(&mut s, &[other])
+				.iter()
+				.any(|effect| matches!(effect, Effect::BotChanged { .. }))
+		);
 	}
 
 	#[test]

@@ -73,6 +73,7 @@ import {
 	emptySeats,
 	freeTeam,
 	isBoss,
+	isGameMode,
 	filled,
 	unusedBotName,
 	teamRows,
@@ -536,8 +537,9 @@ export function Room() {
 	}
 
 	/**
-	 * Another of the same AI on the same team, bonus included. `ADDBOT` carries
-	 * no bonus, so that is a second message, by the road a bonus always takes.
+	 * Another of the same AI on the same team, bonus and own options included.
+	 * `ADDBOT` carries neither, so each is a message of its own, by the road it
+	 * always takes.
 	 */
 	async function clone(bot: BotView): Promise<void> {
 		const b = battle()
@@ -546,6 +548,8 @@ export function Room() {
 		const team = freeTeam(b, room.users(), room.me())
 		const ally = bot.status.allyTeam
 		await room.io.addBot(name, bot.ai, team, ally, bot.teamColour)
+		if (Object.keys(bot.options).length > 0)
+			await room.io.tellBot(name, bot.options)
 		if (bot.status.handicap > 0)
 			await setBonus(
 				room,
@@ -560,6 +564,13 @@ export function Room() {
 				bot.status.handicap,
 				ally,
 			)
+	}
+
+	/** Whether this AI can be told its options. A game's own AIs have none. */
+	const tellable = (bot: BotView): boolean => {
+		if (room.caps.tellsBots === 'all') return true
+		if (room.caps.tellsBots === 'none') return false
+		return bot.owner === room.me() && !isGameMode(bot.ai)
 	}
 
 	/** A team's header offers a seat on it unless we already hold one there. */
@@ -1321,7 +1332,7 @@ export function Room() {
 															<BotRow
 																bot={bot}
 																onOptions={
-																	room.caps.picksContent
+																	tellable(bot)
 																		? () => setBotOptions(bot.name)
 																		: undefined
 																}

@@ -23,6 +23,7 @@ import {
 	TOP,
 	TWEAKS_PENDING_HELP,
 	WIN_HELP,
+	assumedProfile,
 	declinedText,
 	headline,
 	miniature,
@@ -103,7 +104,8 @@ function setup(room: RoomModel): string | undefined {
 		.map(([key, value]) => `${key}=${value}`)
 		.sort()
 	const bots = battle.bots.map(
-		(bot) => `${bot.ai}@${bot.status.handicap} on ${bot.status.allyTeam}`,
+		(bot) =>
+			`${bot.ai} ${bot.options.profile ?? ''}@${bot.status.handicap} on ${bot.status.allyTeam}`,
 	)
 	// News of its own when read off the title: that lands as the join replay
 	// ends, with nothing else in here moving.
@@ -554,6 +556,12 @@ export function PveScore() {
 		return `Almost no games have been played with ${players}, so that figure is an uncertain projection: the model extrapolates from smaller teams rather than measuring this one.`
 	}
 
+	/** The difficulty the service took the BARbs to play, where nobody said. */
+	const assumed = () => {
+		const held = shown()
+		return held ? assumedProfile(held) : ''
+	}
+
 	/** Why there is no figure at all: the opponent is not one the service scores. */
 	const declined = () => {
 		const held = shown()
@@ -667,6 +675,17 @@ export function PveScore() {
 						<span class='chip warn' title={uncertain()}>
 							uncertain projection
 						</span>
+					</Show>
+
+					<Show when={!waiting() && assumed()}>
+						{(profile) => (
+							<span
+								class='chip'
+								title={`The host says how hard a BARb plays once, when it is set, and has not said it of every BARb here since you joined. Those are scored as ${profile()}, what a BARb plays when nobody picks. Easy or medium ones make the real win chance higher.`}
+							>
+								{profile()} assumed
+							</span>
+						)}
 					</Show>
 
 					<Show when={!waiting() && shown()?.bestEffort}>

@@ -134,15 +134,9 @@ impl Projector {
 				status: (*status).into(),
 				team_colour: *team_colour,
 			}),
-			E::AddBot { id, name, .. } | E::UpdateBot { id, name, .. } => out.push(Delta::Bot {
-				id: *id,
-				name: name.clone(),
-				bot: state
-					.battles
-					.get(id)
-					.and_then(|b| b.bots.get(name))
-					.map(BotView::from),
-			}),
+			E::AddBot { id, name, .. } | E::UpdateBot { id, name, .. } => {
+				out.push(bot_delta(state, *id, name))
+			}
 			E::RemoveBot { id, name } => out.push(Delta::Bot {
 				id: *id,
 				name: name.clone(),
@@ -309,6 +303,7 @@ impl Projector {
                 NoticeLevel::Warning,
                 format!("party: {}", if reason.is_empty() { "refused" } else { reason }),
             )),
+            Effect::BotChanged { id, name } => out.push(bot_delta(state, *id, name)),
             Effect::BossChanged | Effect::RoomChanged => {
                 out.push(Delta::MyBattle(
                     state.my_battle.as_ref().map(MyBattleView::from),
@@ -492,6 +487,18 @@ fn alert_if_named(line: &ChatLine, out: &mut Vec<Delta>) {
 }
 
 /// A channel as it now stands, or its removal if we are no longer in it.
+fn bot_delta(state: &LobbyState, id: u32, name: &str) -> Delta {
+	Delta::Bot {
+		id,
+		name: name.to_owned(),
+		bot: state
+			.battles
+			.get(&id)
+			.and_then(|battle| battle.bots.get(name))
+			.map(BotView::from),
+	}
+}
+
 fn channel_delta(state: &LobbyState, room: &str) -> Delta {
 	Delta::Channel {
 		name: room.to_owned(),

@@ -24,6 +24,7 @@ const ONLINE: RoomCaps = {
 	ready: true,
 	// SPADS starts the game; what this end does is join the one that started.
 	startsGame: false,
+	tellsBots: 'own',
 	leave: true,
 	// The host's room, and `!map` is how anyone asks it to change.
 	picksContent: false,
@@ -62,16 +63,29 @@ export function onlineRoom(): RoomModel {
 			renameRoom: (title) => api.sayBattle(`!rename ${title}`),
 			setMap: (name) => api.sayBattle(`!map ${name}`),
 			setStartPos: (startPos) => api.sayBattle(`!set startPosType ${startPos}`),
-			// SPADS keeps no per-AI options, and there is no command that would
-			// set one. The room does not offer it, and this says so rather than
-			// pretending.
-			setBotOption: () =>
-				Promise.reject(new Error('a room on the server keeps no AI options')),
+			setBotOption: (name, key, value) => {
+				const bot = myRoom()?.bots.find((held) => held.name === name)
+				const { [key]: _, ...others } = bot?.options ?? {}
+				return tellBot(
+					name,
+					value === '' ? others : { ...others, [key]: value },
+				)
+			},
+			tellBot,
 		},
 		// A preset is read from and written to a room, so outside one there is
 		// nothing to offer -- which is what greys Save and Load on the page.
 		presets: () => (myRoom() === undefined ? null : api),
 	}
+}
+
+/**
+ * The BAR plugin's own command, as BAR's lobby sends it. It takes the whole set
+ * and keeps nothing of the one before, and only from whoever added the AI. The
+ * host says back what it kept, which is where the room's record comes from.
+ */
+function tellBot(name: string, options: Record<string, string>): Promise<void> {
+	return api.sayBattle(`!aiProfile ${name} ${JSON.stringify(options)}`)
 }
 
 function started(): Running | null {

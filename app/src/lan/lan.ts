@@ -43,6 +43,8 @@ export function lanCaps(founder: () => boolean): RoomCaps {
 		},
 		leave: true,
 		picksContent: false,
+		// Our own host takes no command for it, and `ADDBOT` has no room for it.
+		tellsBots: 'none',
 		plays: true,
 		// Already open; this is what the button makes.
 		opensToLan: false,

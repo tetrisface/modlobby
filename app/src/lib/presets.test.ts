@@ -148,7 +148,6 @@ describe('what a load says it did', () => {
 		lines: number,
 		alreadySet = 0,
 		bots = 0,
-		botOptionsUnsent = false,
 		botsRemoved = 0,
 	): Plan => ({
 		lines: Array.from({ length: lines }, (_, at) => `!bSet a${at} 1`),
@@ -157,7 +156,6 @@ describe('what a load says it did', () => {
 		alreadySet,
 		bots,
 		botsRemoved,
-		botOptionsUnsent,
 	})
 
 	test('the AIs a load adds are counted', () => {
@@ -171,17 +169,11 @@ describe('what a load says it did', () => {
 	})
 
 	test('the AIs a played game takes out are counted', () => {
-		expect(loadOutcome(plan(0, 0, 1, false, 2), true)).toBe(
+		expect(loadOutcome(plan(0, 0, 1, 2), true)).toBe(
 			'the settings already match, 1 AI added, 2 AIs removed',
 		)
-		expect(loadOutcome(plan(0, 0, 0, false, 1), true)).toBe(
+		expect(loadOutcome(plan(0, 0, 0, 1), true)).toBe(
 			'the settings already match, 1 AI removed',
-		)
-	})
-
-	test("an added AI's own options are said to stay behind", () => {
-		expect(loadOutcome(plan(0, 0, 1, true), true)).toBe(
-			"the settings already match, 1 AI added. The AIs' own options stay behind: a room on the server keeps none.",
 		)
 	})
 

@@ -247,7 +247,8 @@ pub async fn apply_preset(
 /// What [`apply_preset`] sends, for any preset, planned by `plan`: loading a
 /// setting from the game history is the same paste. The AIs are not SPADS's
 /// to add, so they go out as the seat bar adds one: `ADDBOT`, then the bonus;
-/// any to remove go first.
+/// any to remove go first. What they are told about themselves the host takes
+/// from chat, and only for an AI it has, so that goes last.
 pub(crate) async fn send_to_room(
 	app: &App,
 	preset: &Preset,
@@ -282,6 +283,14 @@ pub(crate) async fn send_to_room(
 				)
 				.await?;
 		}
+	}
+	let told: Vec<String> = plan
+		.seats
+		.iter()
+		.filter_map(presets::Seating::options_line)
+		.collect();
+	if !told.is_empty() {
+		app.client.say(told.join("\n")).await?;
 	}
 	Ok(plan)
 }
@@ -341,7 +350,6 @@ pub(crate) async fn put_in_skirmish(
 		already_set: done.already_set,
 		bots: done.bots,
 		bots_removed: 0,
-		bot_options_unsent: false,
 		seats: Vec::new(),
 		removals: Vec::new(),
 	})
@@ -583,6 +591,11 @@ fn pve_ask(
 			// Exact names, whatever the mode: the service classifies the
 			// opponent from these and says in its answer what it made of them.
 			enemy_ai_names: opponent.names,
+			// What each was told to be, as far as the host has said: four easy
+			// BARbs are not the four hard ones the service assumes.
+			enemy_ai_profiles: matches!(kind, pve::AiType::Barbarian)
+				.then(|| pve::enemy_ai_profiles(roster.bots.iter().map(|bot| &bot.options)))
+				.unwrap_or_default(),
 			// Each BARbarian is its own opponent with its own handicap, and
 			// the service will not place a Barbarian room without hearing
 			// them. Raptors and scavengers are one controller however many
@@ -710,6 +723,7 @@ async fn current_room(app: &App) -> Result<presets::Room> {
 				ally_team: bot.status.ally_team,
 				handicap: bot.status.handicap,
 				mine: session.me.as_deref() == Some(bot.owner.as_str()),
+				options: bot.options.clone(),
 			})
 			.collect(),
 		teams: players
@@ -1013,6 +1027,25 @@ mod tests {
 			ask.encounter_context.enemy_ai_names,
 			["SMRTBARb", "SMRTBARb"]
 		);
+	}
+
+	#[test]
+	fn each_barbarians_profile_is_sent_where_the_host_said_one() {
+		let mut easy = bot("BARb", 0);
+		easy.options.insert("profile".into(), "easy".into());
+		let profiles = |bots: Vec<BotView>| {
+			let ask = pve_ask(&my(None), &room(bots), &users(), None).unwrap();
+			ask.encounter_context.enemy_ai_profiles
+		};
+		assert_eq!(
+			profiles(vec![easy.clone(), bot("BARb", 0)]),
+			[Some("easy".to_owned()), None]
+		);
+		assert!(profiles(vec![bot("BARb", 0)]).is_empty());
+		// A raptor room has no profiles, whatever its controller was told.
+		let mut raptors = bot("RaptorsAI", 0);
+		raptors.options = easy.options;
+		assert!(profiles(vec![raptors]).is_empty());
 	}
 
 	#[test]

@@ -436,6 +436,10 @@ pub struct Bot {
 	pub status: BattleStatus,
 	pub team_colour: u32,
 	pub ai: String,
+	/// What the host said it was told (`!aiProfile`), its difficulty above
+	/// all. `None` until the host says: `ADDBOT` carries none of it, and who
+	/// joins later is not told.
+	pub options: Option<BTreeMap<String, String>>,
 }
 
 impl Bot {
@@ -448,6 +452,7 @@ impl Bot {
 			status: BattleStatus::default(),
 			team_colour: 0,
 			ai: ai.to_owned(),
+			options: None,
 		}
 	}
 }

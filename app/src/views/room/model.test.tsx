@@ -561,6 +561,27 @@ describe('copying an AI', () => {
 		expect(said?.[1][0]).toMatch(/^!force %\S+ bonus 25$/)
 	})
 
+	test('brings its difficulty along, told to the host as its own', async () => {
+		const calls: Calls = []
+		const barb = bot('BARb', { options: { profile: 'easy' } })
+		const { container } = await open(
+			fakeRoom({
+				caps: SERVED,
+				battle: () => battle({ bots: [barb] }),
+				users: () => ({ me: user('me') }),
+				io: recordingIo(calls),
+			}),
+		)
+		expect(container.querySelector('.bot-profile')?.textContent).toBe('easy')
+		fireEvent.click(container.querySelector('.bot-clone') as HTMLElement)
+		await settle()
+		const names = calls.map(([name]) => name)
+		expect(names.indexOf('tellBot')).toBeGreaterThan(names.indexOf('addBot'))
+		const added = calls.find(([name]) => name === 'addBot')
+		const told = calls.find(([name]) => name === 'tellBot')
+		expect(told?.[1]).toEqual([added?.[1][0], { profile: 'easy' }])
+	})
+
 	test('and says nothing more when there is no bonus to bring', async () => {
 		const calls: Calls = []
 		const { container } = await open(

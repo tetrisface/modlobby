@@ -4873,6 +4873,7 @@ impl Runtime {
 				| Effect::PartyRefused { .. }
 				| Effect::BossChanged
 				| Effect::RoomChanged
+				| Effect::BotChanged { .. }
 				| Effect::ServerSaid { .. }
 				| Effect::Motd { .. }
 				| Effect::Rung { .. }

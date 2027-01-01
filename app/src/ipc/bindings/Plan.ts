@@ -31,9 +31,4 @@ export type Plan = {
 	 * did not have.
 	 */
 	botsRemoved: number
-	/**
-	 * Set when an AI added has options of its own, which a room on the
-	 * server keeps nowhere.
-	 */
-	botOptionsUnsent: boolean
 }

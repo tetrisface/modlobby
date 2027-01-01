@@ -150,9 +150,9 @@ pub struct BotView {
 	pub status: BattleStatusView,
 	pub team_colour: u32,
 	pub ai: String,
-	/// What the AI has been told about itself, where a room can tell it
-	/// anything. A room on the server keeps this nowhere, so it is empty
-	/// there rather than absent.
+	/// What the AI has been told about itself. Empty when nobody has said: a
+	/// room on the server hears it from the host as it happens, and never what
+	/// was said before it was joined.
 	pub options: BTreeMap<String, String>,
 }
 
@@ -164,9 +164,7 @@ impl From<&Bot> for BotView {
 			status: bot.status.into(),
 			team_colour: bot.team_colour,
 			ai: bot.ai.clone(),
-			// `ADDBOT` carries no options, so a room on the server has none
-			// to report.
-			options: BTreeMap::new(),
+			options: bot.options.clone().unwrap_or_default(),
 		}
 	}
 }

@@ -36,6 +36,10 @@ export const skirmishIo = {
 	setStartPos: (startPos) => act({ type: 'setStartPos', startPos }),
 	setBotOption: (name, key, value) =>
 		act({ type: 'setBotOption', name, key, value }),
+	tellBot: async (name, options) => {
+		for (const [key, value] of Object.entries(options))
+			await act({ type: 'setBotOption', name, key, value })
+	},
 	startBoxes: (teams) => api.skirmishStartBoxes(teams),
 	currentArrangement: (teams) => api.skirmishCurrentArrangement(teams),
 	downloadMissing: () => api.skirmishDownloadMissing(),
@@ -52,6 +56,7 @@ const ALONE: RoomCaps = {
 	chat: false,
 	ready: false,
 	startsGame: true,
+	tellsBots: 'all',
 	leave: false,
 	picksContent: true,
 	// A skirmish is this machine's own game; nothing about it reaches a server.

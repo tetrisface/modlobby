@@ -112,6 +112,7 @@ const SCORE: Score = {
 		totalHashColumns: 9,
 		unknownSettingCount: 0,
 		derivedHashColumnNames: ['a'],
+		assumedAiProfile: null,
 	},
 	players: [
 		player('me', {

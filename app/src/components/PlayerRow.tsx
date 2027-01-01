@@ -181,6 +181,13 @@ export function BotRow(props: {
 			>
 				{props.bot.name}
 			</span>
+			<Show when={props.bot.options.profile}>
+				{(profile) => (
+					<span class='bot-profile' title='Difficulty the AI was told to play'>
+						{profile()}
+					</span>
+				)}
+			</Show>
 			{/* An AI has no rating, rank or country, so the columns those would sit
           in are the AI's to use: a bonus reads there rather than pushing the
           name into an ellipsis. */}

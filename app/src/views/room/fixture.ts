@@ -148,6 +148,7 @@ export function recordingIo(calls: Calls): RoomIo {
 		setStartPos: async (startPos) => note('setStartPos', startPos),
 		setBotOption: async (name, key, value) =>
 			note('setBotOption', name, key, value),
+		tellBot: async (name, options) => note('tellBot', name, options),
 		startBoxes: async (teams) => {
 			note('startBoxes', teams)
 			return null
@@ -176,6 +177,7 @@ export const ALONE: RoomCaps = {
 	chat: false,
 	ready: false,
 	startsGame: true,
+	tellsBots: 'all',
 	leave: false,
 	picksContent: true,
 	plays: true,
@@ -189,6 +191,7 @@ export const SERVED: RoomCaps = {
 	chat: true,
 	ready: true,
 	startsGame: false,
+	tellsBots: 'own',
 	leave: true,
 	opensToLan: false,
 	picksContent: false,
