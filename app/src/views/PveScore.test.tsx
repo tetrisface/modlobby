@@ -1621,6 +1621,49 @@ describe('PveScore', () => {
 		})
 	})
 
+	/** Two people with a seat and a higher rank, who ask before this client. */
+	const ahead = () => [
+		user('ann', { player: true, rank: 7 }),
+		user('bo', { player: true, rank: 6 }),
+	]
+
+	test('on arriving the room is asked about at once, whoever is ahead', () => {
+		asked.mockReturnValue(deferred<Score>().promise)
+		enter([bot('RaptorsAI')], ahead(), { settled: false })
+		render(panel)
+		setLobby('servers', TEST_SERVER, 'myBattle', 'settled', true)
+		vi.advanceTimersByTime(0)
+		expect(asked).toHaveBeenCalledTimes(1)
+	})
+
+	test('an AI added to a room long arrived in is asked about in turn', () => {
+		asked.mockReturnValue(deferred<Score>().promise)
+		enter([], ahead())
+		render(panel)
+		vi.advanceTimersByTime(QUIET_FOR)
+
+		setLobby('servers', TEST_SERVER, 'battles', 7, 'bots', [bot('RaptorsAI')])
+		vi.advanceTimersByTime(2 * STAGGER_STEP - 1)
+		expect(asked).not.toHaveBeenCalled()
+		vi.advanceTimersByTime(1)
+		expect(asked).toHaveBeenCalledTimes(1)
+	})
+
+	test('an answer that lands after leaving is still the battle list’s', async () => {
+		const slow = deferred<Score>()
+		asked.mockReturnValueOnce(slow.promise)
+		enter([bot('RaptorsAI')])
+		render(panel)
+		vi.advanceTimersByTime(0)
+		expect(asked).toHaveBeenCalledTimes(1)
+
+		cleanup()
+		setLobby('servers', TEST_SERVER, 'myBattle', null)
+		slow.resolve(scored)
+		await settle()
+		expect(listed()[`${TEST_SERVER}/7`]?.challenge).toBe(21.5)
+	})
+
 	test('a failure is said rather than hidden', async () => {
 		asked.mockRejectedValue({ code: 'pve', message: 'pve stats answered 504' })
 		const quiet = vi.spyOn(console, 'warn').mockImplementation(() => {})

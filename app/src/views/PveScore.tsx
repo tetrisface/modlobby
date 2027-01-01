@@ -329,6 +329,8 @@ export function PveScore() {
 	/** It is time to ask about them once more. */
 	let tweaksDue = false
 	let tweakTimer: ReturnType<typeof setTimeout> | undefined
+	/** In a room that has not yet been looked at whole. */
+	let arriving = false
 
 	/**
 	 * The answer as it reads for the room right now: the answer itself while
@@ -373,7 +375,8 @@ export function PveScore() {
 	 * at the same moment. One ask out at a time, at once after a quiet spell
 	 * but once at the end of a run of changes, a floor between asks, and a
 	 * wait by seat rank so the room's clients arrive one after another rather
-	 * than all at once. Rust reads the room afresh for each ask, so a single
+	 * than all at once. Arriving is nobody else's change, so it waits for
+	 * nobody. Rust reads the room afresh for each ask, so a single
 	 * follow-up covers whatever changed while one was out.
 	 */
 	const asks = asker(
@@ -390,12 +393,8 @@ export function PveScore() {
 			const due = setTimeout(() => setOverdue(true), DOTS_AFTER)
 			try {
 				const answer = await room.io.pveScore()
-				// A room since left is not this one, and a cold start outlasts a visit.
-				if (room.my()?.id !== asked) return
-				setScore(answer)
-				setAskedSetup(askedFor)
-				setAskedPresent(askedWho)
-				setFailure(null)
+				// Before asking whether we are still there: the battle list wants
+				// it all the same.
 				if (answer && asked !== undefined && server && founder && map)
 					remember({
 						server,
@@ -407,6 +406,12 @@ export function PveScore() {
 						present: askedWho,
 						at: new Date().toISOString(),
 					})
+				// A room since left is not this one, and a cold start outlasts a visit.
+				if (room.my()?.id !== asked) return
+				setScore(answer)
+				setAskedSetup(askedFor)
+				setAskedPresent(askedWho)
+				setFailure(null)
 				if (answer?.tweaksPending) askForTweaksLater()
 			} catch (err) {
 				console.warn('pve stats:', err)
@@ -425,7 +430,7 @@ export function PveScore() {
 		{
 			quiet: QUIET_FOR,
 			floor: AT_MOST_EVERY,
-			stagger: () => myStagger(room),
+			stagger: () => (arriving ? 0 : myStagger(room)),
 		},
 		needed,
 	)
@@ -479,9 +484,10 @@ export function PveScore() {
 				setAskedPresent(held?.present)
 				setFailure(null)
 				asks.forget()
+				arriving = true
 			}
-			if (!isPve(room)) return
-			asks.ask()
+			if (isPve(room)) asks.ask()
+			if (room.my()?.settled) arriving = false
 		}),
 	)
 	// Opening the panel is news to its records: whoever came or went while it
