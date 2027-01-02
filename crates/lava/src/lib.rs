@@ -22,11 +22,11 @@
 //! contract (`los-4`: the handicap and win chance the app's balancer assumes)
 //! is treated as no document at all.
 //!
-//! **A better balance than LOS alone, where the mirror publishes one.** The
+//! **A second chance beside LOS, where the mirror publishes one.** The
 //! document may carry a model ([`LavaModel`]) and how much each player played
-//! in the past week. The app then evens those out too. Without them, or with a
-//! model of a form it does not know, it balances exactly as lavabalance does,
-//! so the mirror can withdraw a model that stops predicting results.
+//! in the past week. The app then states that model's win chance too. Without
+//! them, or with a model of a form it does not know, it states LOS alone, so
+//! the mirror can withdraw a model that stops predicting results.
 
 use std::collections::{HashMap, HashSet};
 use std::io::{Read, Write};

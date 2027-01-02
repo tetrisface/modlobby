@@ -70,7 +70,7 @@ Little: one contained change to how teams are picked, and now and then a look at
 - No live result. The forecasts were checked on real games, but the fairer teams come from a simulation that takes the model's formula as true. A test with frozen constants on games after 24 December should finish in late January.
 - Parties are not in the public feed, so their effect is not measured.
 - lavabalance has no OpenSkill for someone new to lava, so the patch counts them as average.
-- modlobby has picked teams this way since 25 December (0.2.35), in 8v8 lava rooms where lavabalance's bot isn't a boss ([its code](../app/src/lib/lava/model.ts)). Those games land in the same feed.
+- modlobby picked teams this way from 25 December (0.2.35) to 1 January (0.2.47), in 8v8 lava rooms where lavabalance's bot isn't a boss ([its code](../app/src/lib/lava/model.ts)). Those games land in the same feed. It now picks by LOS, as lavabalance does, and shows how even the model's own teams would be beside it until the test is done.
 
 ## Replicate it
 

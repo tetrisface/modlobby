@@ -51,7 +51,7 @@ export function lavaAction(
 	if (split.moved.length === 0) {
 		return {
 			kind: 'none',
-			reason: 'The teams are already the most even split.',
+			reason: 'The teams are already even by LOS, or as even as they can be.',
 		}
 	}
 	const quiet = unheard(room as RoomModel)
@@ -118,27 +118,25 @@ function statedOs(skill: Skill | null): number | null {
 const percent = (chance: number) => `${(chance * 100).toFixed(1)}%`
 
 /** `92.4% → 50.0%`, or the split's chance alone where nothing is compared. */
-const oddsText = ({ split, now }: Odds, compared: boolean) =>
-	compared
-		? `${now === null ? 'n/a' : percent(now)} → ${percent(split)}`
-		: percent(split)
+const oddsText = ({ split, now }: Odds) =>
+	now === null ? percent(split) : `${percent(now)} → ${percent(split)}`
 
 /** A chance by each way of counting, with how it counts under the pointer. */
-function Chances<T>(props: {
-	los: T
-	model: T | null
-	text: (chance: T) => string
-}): JSX.Element {
+function Chances(props: { los: Odds; model: Odds | null }): JSX.Element {
 	return (
 		<>
 			<span title='By lava skill (LOS) alone, as lavabalance counts it'>
-				LOS {props.text(props.los)}
+				LOS {oddsText(props.los)}
 			</span>
-			<Show when={props.model !== null}>
-				{' · '}
-				<span title='By lava skill (LOS), the three best of each side, lava games in the past 7 days and OpenSkill (OS). A split evens out each of them.'>
-					LOS+OS {props.text(props.model as T)}
-				</span>
+			<Show when={props.model}>
+				{(model) => (
+					<>
+						{' · '}
+						<span title='By lava skill (LOS), the three best of each side, lava games in the past 7 days and OpenSkill (OS). On trial: its best split is its own, but the teams shown are by LOS.'>
+							LOS+OS {oddsText(model())}
+						</span>
+					</>
+				)}
 			</Show>
 		</>
 	)
@@ -203,8 +201,8 @@ export function LavaPanel(props: {
 		<Show when={started()}>
 			{(odds) => (
 				<div class='lava-odds'>
-					{'This game, as started: Team 1 wins '}
-					<Chances los={odds().los} model={odds().model} text={percent} />
+					{'This game, as started → best split: Team 1 wins '}
+					<Chances los={odds().los} model={odds().model} />
 				</div>
 			)}
 		</Show>
@@ -214,15 +212,18 @@ export function LavaPanel(props: {
 		const s = split()
 		return s?.kind === 'split' && s.los.now !== null
 	}
-	/** While a game runs, the split's figures are the next game's. */
+	/**
+	 * Each way of counting is given its own best split; the teams above are the
+	 * one by LOS. While a game runs, the figures are the next game's.
+	 */
 	const splitLabel = () => {
 		if (room.running() !== null)
 			return compared()
-				? 'Next game, current teams → this split: Team 1 wins '
-				: 'Next game, with this split: Team 1 wins '
+				? 'Next game, current teams → best split: Team 1 wins '
+				: 'Next game, with the best split: Team 1 wins '
 		return compared()
-			? 'Team 1 wins, current teams → this split: '
-			: 'Team 1 wins with this split: '
+			? 'Team 1 wins, current teams → best split: '
+			: 'Team 1 wins with the best split: '
 	}
 	const asOf = () => {
 		const at = new Date(props.lava?.checkedAt ?? '')
@@ -315,11 +316,7 @@ export function LavaPanel(props: {
 										{startedLine()}
 										<div class='lava-odds'>
 											{splitLabel()}
-											<Chances
-												los={s().los}
-												model={s().model}
-												text={(odds) => oddsText(odds, compared())}
-											/>
+											<Chances los={s().los} model={s().model} />
 											{' · '}
 											{s().moved.length} change side
 										</div>

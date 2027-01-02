@@ -1,5 +1,5 @@
 /**
- * The even split by the model the mirror publishes, for 8 against 8.
+ * The model the mirror publishes: a win chance, and the even split by it.
  *
  * LOS alone misses three things that tell who wins a lava game: a side's three
  * best count for more than the rest, whoever played lately wins more, and the
@@ -11,6 +11,11 @@
  * The split makes LOS, the three best, activity with OpenSkill, and the total
  * each even, not the total alone. That is what keeps a split fair when the
  * weights are off: a weight only matters where its ingredient is uneven.
+ *
+ * The weights are fitted on 8 against 8. Each person brings luck of their own,
+ * which grows with the square root of a side and a gap does not, so for n
+ * against n every weight counts for √(8 / n) as much. BAR's own games from
+ * 2 against 2 to 8 against 8 follow that.
  */
 
 import type { LavaMember } from '../../ipc/bindings/LavaMember'
@@ -22,8 +27,8 @@ import {
 } from './vendor/balancer'
 import { losEffectiveRating, predictWinFromSums } from './vendor/lava'
 
-/** The only size the weights are fitted and tested on. */
-export const SIDE = 8
+/** The size of a side the weights are fitted on. */
+const SIDE = 8
 /** How many of a side's best carry the greater weight. */
 const TOP = 3
 
@@ -71,9 +76,11 @@ function sumOf(side: Strength[]) {
 /** Both sides against each other: the chance, and how far from even it all is. */
 function compare(a: Strength[], b: Strength[], model: LavaModel) {
 	const [x, y] = [sumOf(a), sumOf(b)]
-	const top = x.top - y.top
-	const form = x.form - y.form
-	const total = model.wTop * top + model.wRest * (x.rest - y.rest) + form
+	const scale = Math.sqrt((2 * SIDE) / (a.length + b.length))
+	const top = scale * (x.top - y.top)
+	const rest = scale * (x.rest - y.rest)
+	const form = scale * (x.form - y.form)
+	const total = model.wTop * top + model.wRest * rest + form
 	const los = predictWinFromSums(
 		{ mu: x.top + x.rest, variance: x.variance, players: a.length },
 		{ mu: y.top + y.rest, variance: y.variance, players: b.length },
@@ -109,21 +116,23 @@ function bitsIn(mask: number): number {
 }
 
 /** Every way to pick the first person's side, once each, as bits. */
-const HALVES = Array.from(
-	{ length: 1 << (2 * SIDE - 1) },
-	(_, bits) => (bits << 1) | 1,
-).filter((mask) => bitsIn(mask) === SIDE)
+const halvesOf = (people: number) =>
+	Array.from(
+		{ length: 1 << (people - 1) },
+		(_, bits) => (bits << 1) | 1,
+	).filter((mask) => Math.abs(2 * bitsIn(mask) - people) < 2)
 
 /**
- * The most even split of sixteen people. Among splits within lavabalance's
- * tolerance of the best, its own tie-break: newcomers spread most evenly.
+ * The most even split into sides as equal as they go. Among splits within
+ * lavabalance's tolerance of the best, its own tie-break: newcomers spread
+ * most evenly.
  */
 export function evenSplit<T extends Strength>(
 	people: T[],
 	model: LavaModel,
 ): { a: T[]; b: T[]; chance: number } {
 	const ranked = [...people].sort((a, b) => b.mu - a.mu)
-	const splits = HALVES.map((mask) => {
+	const splits = halvesOf(people.length).map((mask) => {
 		const a = ranked.filter((_, i) => mask & (1 << i))
 		const b = ranked.filter((_, i) => !(mask & (1 << i)))
 		return { a, b, ...compare(a, b, model) }

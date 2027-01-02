@@ -120,7 +120,7 @@ describe('what the balance button does', () => {
 		)
 		expect(lavaAction(fakeRoom({ boss: 'a' }), even)).toEqual({
 			kind: 'none',
-			reason: 'The teams are already the most even split.',
+			reason: 'The teams are already even by LOS, or as even as they can be.',
 		})
 	})
 
@@ -200,7 +200,7 @@ describe('the panel', () => {
 
 	test('states the chance by LOS and by the model, told apart by name', () => {
 		expect(opened('plugin', model)).toBe(
-			'Team 1 wins, current teams → this split: LOS 50.0% → 50.0% · LOS+OS 98.2% → 50.0% · 8 change side',
+			'Team 1 wins, current teams → best split: LOS 50.0% → 50.0% · LOS+OS 98.2% → 50.0% · 0 change side',
 		)
 	})
 
@@ -210,17 +210,13 @@ describe('the panel', () => {
 
 	test('states LOS alone without a model', () => {
 		expect(opened('plugin', null)).toMatch(
-			/^Team 1 wins, current teams → this split: LOS 50\.0% → 50\.0% · \d+ change side$/,
+			/^Team 1 wins, current teams → best split: LOS 50\.0% → 50\.0% · \d+ change side$/,
 		)
 	})
 
-	test('says so where the current teams cannot be counted', () => {
-		// The model counts eight against eight only; LOS counts nine against seven.
-		expect(opened('plugin', model, 9)).toContain('· LOS+OS n/a → 50.0% ·')
-		cleanup()
-		// Everybody on one side is no two teams to anybody.
+	test('states the split alone where everybody sits on one side', () => {
 		expect(opened('plugin', model, 16)).toContain(
-			'Team 1 wins with this split: LOS 50.0% · LOS+OS 50.0% ·',
+			'Team 1 wins with the best split: LOS 50.0% · LOS+OS 50.0% ·',
 		)
 	})
 
@@ -259,8 +255,8 @@ describe('the panel', () => {
 
 		test('states the game by who started it, and the next by who sits', () => {
 			expect(lines(seatsOf('[20]'), start())).toEqual([
-				'This game, as started: Team 1 wins LOS 75.6% · LOS+OS 61.7%',
-				'Next game, current teams → this split: Team 1 wins LOS 50.0% → 50.0% · LOS+OS 98.2% → 50.0% · 8 change side',
+				'This game, as started → best split: Team 1 wins LOS 75.6% → 50.0% · LOS+OS 61.7% → 50.0%',
+				'Next game, current teams → best split: Team 1 wins LOS 50.0% → 50.0% · LOS+OS 98.2% → 50.0% · 0 change side',
 			])
 		})
 
@@ -282,7 +278,7 @@ describe('the panel', () => {
 			))
 			fireEvent.click(container.querySelector('.lava-open')!)
 			expect(container.querySelector('.lava-split')!.textContent).toBe(
-				'This game, as started: Team 1 wins LOS 75.6% · LOS+OS 61.7%Nobody to balance yet.',
+				'This game, as started → best split: Team 1 wins LOS 75.6% → 50.0% · LOS+OS 61.7% → 50.0%Nobody to balance yet.',
 			)
 		})
 
@@ -306,7 +302,7 @@ describe('the panel', () => {
 
 		test('leaves LOS+OS out where a starter’s OpenSkill is not known', () => {
 			expect(lines(seatsOf(null), start())[0]).toBe(
-				'This game, as started: Team 1 wins LOS 75.6%',
+				'This game, as started → best split: Team 1 wins LOS 75.6% → 50.0%',
 			)
 			cleanup()
 			// Known to have none is what the model has a figure for.
@@ -315,7 +311,9 @@ describe('the panel', () => {
 
 		test('names the next game where the current teams cannot be counted', () => {
 			expect(lines(null, null, 16)).toEqual([
-				expect.stringMatching(/^Next game, with this split: Team 1 wins LOS /),
+				expect.stringMatching(
+					/^Next game, with the best split: Team 1 wins LOS /,
+				),
 			])
 		})
 	})

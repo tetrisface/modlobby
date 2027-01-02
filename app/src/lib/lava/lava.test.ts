@@ -136,6 +136,40 @@ describe('the split', () => {
 		expect(again.kind === 'split' && again.moved).toEqual([])
 	})
 
+	/** Ally team 0 against 1, by the lava mu of who sits there. */
+	const facing = (zero: number[], one: number[]) => {
+		const members = [...zero, ...one].map((mu, i) => rated(`p${i}`, mu))
+		const split = lavaSplit(
+			room(members),
+			members.map((m, i) => ({
+				name: m.name,
+				allyTeam: i < zero.length ? 0 : 1,
+			})),
+		)
+		if (split.kind !== 'split') throw new Error(split.reason)
+		return split
+	}
+
+	it('leaves teams alone that LOS has within a point of even', () => {
+		// 50.9% as seated; the other way round p1 and p3 it is 49.8%.
+		const split = facing([40, 20.15], [39.9, 20])
+		expect(split.los.now).toBeCloseTo(0.509, 3)
+		expect(split.moved).toEqual([])
+		expect(split.los.split).toBe(split.los.now)
+	})
+
+	it('moves people for more than a point', () => {
+		const split = facing([40, 20.3], [39.9, 20])
+		expect(split.los.now).toBeCloseTo(0.514, 3)
+		expect(split.moved).toHaveLength(2)
+	})
+
+	it('evens out the sides however even LOS has them', () => {
+		const split = facing([60], [20, 20, 20])
+		expect(split.los.now).toBeCloseTo(0.5, 6)
+		expect(split.teams.map((side) => side.length)).toEqual([2, 2])
+	})
+
 	it('balances newcomers as debutants', () => {
 		const members = [rated('a', 40), rated('b', 20), fresh('c'), fresh('d')]
 		const split = lavaSplit(
