@@ -633,7 +633,7 @@ pub async fn ai_options(
 		let Ok(text) = std::fs::read_to_string(path) else {
 			return Ok(Vec::new());
 		};
-		modoptions::parse(&text).map_err(|err| ApiError::new("aiOptions", err.to_string()))
+		modoptions::ai::parse(&ai, &text).map_err(|err| ApiError::new("aiOptions", err.to_string()))
 	})
 	.await?
 }

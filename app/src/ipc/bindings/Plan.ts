@@ -31,4 +31,9 @@ export type Plan = {
 	 * did not have.
 	 */
 	botsRemoved: number
+	/**
+	 * Set when the preset's AIs have options of their own and the room has no
+	 * way to tell an AI any, those already there included.
+	 */
+	botOptionsUnsent: boolean
 }

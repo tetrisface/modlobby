@@ -1837,11 +1837,15 @@ body.resizing-y {
 	grid-template-columns: 1.125rem minmax(0, 1fr);
 }
 
-/* An AI's difficulty, in a column of its own beside its name. */
+/* An AI's difficulty, in a column of its own beside its name. Its owner can
+   type anything there, so it is cut just past `hard_aggressive`. */
 .bot-profile {
+	max-width: 6rem;
 	font-size: 0.75rem;
 	color: var(--muted);
 	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
 }
 
 /* After the marks in a player's name cell, and its own column in an AI's

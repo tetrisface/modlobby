@@ -38,13 +38,20 @@ pub enum Announcement {
 		key: String,
 		value: String,
 	},
-	/// `* AI <bot> options are set to {'profile': 'easy'}`: the BAR plugin
-	/// answering `!aiProfile` (`barmanager.py` `hAiProfile`). Said once, when
-	/// it happens: who joins later is never told.
+	/// `* AI <bot> options are set to {'profile': 'easy'}`: the host's plugin
+	/// answering `!aiProfile`, be it BAR's (`barmanager.py` `hAiProfile`) or
+	/// SPADS's own, which says `profile: "easy"` (`BarChobby.pm`
+	/// `hSpadsAiProfile`). Said once, when it happens: who joins later is
+	/// never told.
 	AiOptions {
 		bot: String,
 		options: BTreeMap<String, String>,
 	},
+	/// `* Failed to configure AI bot "<bot>": invalid JSON data`
+	/// (`BarChobby.pm`), or `* "<option>" is not an option an AI can be given
+	/// here.`: the host took none of what `!aiProfile` told an AI, which keeps
+	/// what it had.
+	AiOptionsRefused,
 	/// `* BarManager|{…}`: the structured side-channel the BAR plugin adds.
 	BarManager { json: String },
 	/// `* A game is in progress since 28 minutes and 4 seconds.`
@@ -345,8 +352,13 @@ pub fn parse(text: &str) -> Option<Announcement> {
 	{
 		return Some(Announcement::AiOptions {
 			bot: bot.into(),
-			options: python_dict(options)?,
+			options: python_dict(options).or_else(|| perl_pairs(options))?,
 		});
+	}
+	if body.starts_with("Failed to configure AI bot ")
+		|| body.ends_with(" is not an option an AI can be given here.")
+	{
+		return Some(Announcement::AiOptionsRefused);
 	}
 	if let Some(rest) = body.strip_prefix("Adding player ")
 		&& let Some((name, rest)) = rest.split_once(" in ID ")
@@ -396,9 +408,9 @@ pub fn ai_options_request(bot: &str, options: &BTreeMap<String, String>) -> Stri
 }
 
 /// A flat Python dict as `str()` writes one: `{'profile': 'easy', 'cheating':
-/// True}`. Values come back as the start script spells them, so `True` is
-/// `true`. `None` for anything nested or cut short: half an answer about an AI
-/// is not one.
+/// True}`. JSON reads the same. Values come back as the start script spells
+/// them, so `True` is `true`. `None` for anything nested or cut short: half an
+/// answer about an AI is not one.
 fn python_dict(text: &str) -> Option<BTreeMap<String, String>> {
 	let mut rest = text.trim().strip_prefix('{')?.trim_start();
 	let mut dict = BTreeMap::new();
@@ -428,6 +440,25 @@ fn python_dict(text: &str) -> Option<BTreeMap<String, String>> {
 		};
 	}
 	(rest == "}").then_some(dict)
+}
+
+/// The same as `BarChobby.pm` joins it: `cheating: "1", profile: "easy"`. No
+/// value holds a quote, so nothing in one is escaped.
+fn perl_pairs(text: &str) -> Option<BTreeMap<String, String>> {
+	let mut pairs = BTreeMap::new();
+	let mut rest = text;
+	loop {
+		let (key, after) = rest.split_once(": \"")?;
+		let (value, after) = after.split_once('"')?;
+		if !key.chars().all(|c| c.is_alphanumeric() || c == '_') {
+			return None;
+		}
+		pairs.insert(key.to_owned(), value.to_owned());
+		if after.is_empty() {
+			return Some(pairs);
+		}
+		rest = after.strip_prefix(", ")?;
+	}
 }
 
 /// The quoted string `text` begins with, and whatever follows it. Python picks
@@ -787,6 +818,14 @@ mod tests {
 			])
 		);
 		assert_eq!(told("{}"), pairs(&[]));
+		assert_eq!(
+			told(r#"{"profile": "easy"}"#),
+			pairs(&[("profile", "easy")])
+		);
+		assert_eq!(
+			told(r#"cheating: "1", profile: "a, b: {c}\""#),
+			pairs(&[("cheating", "1"), ("profile", r"a, b: {c}\")])
+		);
 		for broken in [
 			"{'profile': {'a': 1}}",
 			"{'profile': 'ea",
@@ -794,6 +833,10 @@ mod tests {
 			"{'profile': 'easy'} and more",
 			"{'profile': }",
 			"easy",
+			r#"cheating: "1", profile: "ea"#,
+			r#"cheating: "1","#,
+			r#"profile: {a: "1""#,
+			r#"profile: "easy" and more"#,
 		] {
 			assert_eq!(told(broken), None, "{broken}");
 		}

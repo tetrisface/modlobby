@@ -112,14 +112,17 @@ export function loadOutcome(plan: Plan, spads: boolean): string {
 	const counted = (count: number, done: string) =>
 		count === 0 ? '' : `, ${count} ${count === 1 ? 'AI' : 'AIs'} ${done}`
 	const ais = counted(plan.bots, 'added') + counted(plan.botsRemoved, 'removed')
-	if (!spads) return `loaded${already}${ais}`
+	const note = plan.botOptionsUnsent
+		? ". The AIs' own options, difficulty included, stay behind: a lobby hosted by a player keeps none, so each AI plays at its defaults."
+		: ''
+	if (!spads) return `loaded${already}${ais}${note}`
 	if (plan.lines.length === 0) {
-		if (!ais) return 'the room already matches'
-		return `the settings already match${ais}`
+		if (!ais && !note) return 'the room already matches'
+		return `the settings already match${ais}${note}`
 	}
 	return (
 		`sending ${plan.lines.length} commands${already}${ais}. ` +
-		`About ${Math.ceil(plan.lines.length * 1.1)}s — the host only accepts so many at once.`
+		`About ${Math.ceil(plan.lines.length * 1.1)}s — the host only accepts so many at once${note || '.'}`
 	)
 }
 

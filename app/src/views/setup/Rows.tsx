@@ -1,4 +1,4 @@
-import { For, Match, Show, Switch, createMemo } from 'solid-js'
+import { For, Match, Show, Switch, createMemo, onMount } from 'solid-js'
 import { ActionCell, CellButton } from '../../components/ActionCell'
 import { openExternal } from '../../components/Linkify'
 import { OptionName } from '../../components/OptionName'
@@ -322,6 +322,22 @@ function closedBox(): HTMLButtonElement | null {
 }
 
 /**
+ * The value a list holds that its table does not have, by its key. Picked once
+ * it is in the list: the list may have been given its value before it had this.
+ */
+function UnlistedChoice(props: { value: string }) {
+	let choice!: HTMLOptionElement
+	onMount(() => {
+		choice.selected = true
+	})
+	return (
+		<option ref={choice} value={props.value}>
+			{props.value}
+		</option>
+	)
+}
+
+/**
  * One editable setting. The value is sent when it is committed, never on
  * every keystroke: each send is a chat command the whole lobby sees.
  */
@@ -331,6 +347,7 @@ function Control(props: { row: Row; set?: Put }) {
 	const option = () => props.row.option
 	const value = () => props.row.current ?? defaultText(option())
 	const set = (next: string) => void commit(props.row, next)
+	const listed = () => option().items?.some((item) => item.key === value())
 
 	return (
 		<Switch fallback={<span class='v'>{displayText(props.row)}</span>}>
@@ -388,6 +405,9 @@ function Control(props: { row: Row; set?: Put }) {
 							</option>
 						)}
 					</For>
+					<Show when={!listed() && value()} keyed>
+						{(key) => <UnlistedChoice value={key} />}
+					</Show>
 				</Select>
 			</Match>
 			<Match when={option().type === 'string'}>

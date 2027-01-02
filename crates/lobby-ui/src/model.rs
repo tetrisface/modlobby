@@ -796,6 +796,10 @@ pub struct ServerSnapshot {
 	/// `None` on a server that has no parties, which is how the window
 	/// knows to offer none there.
 	pub parties: Option<PartiesView>,
+	/// [`LobbyState::tells_ais`], for whoever plans a load into our room.
+	#[serde(skip)]
+	#[ts(skip)]
+	pub tells_ais: bool,
 }
 
 /// One party: ours, or one that asked us in.
@@ -897,6 +901,7 @@ impl ServerSnapshot {
 				.collect(),
 			friends: FriendsView::from(state),
 			parties: state.parties.as_ref().map(PartiesView::from),
+			tells_ais: state.tells_ais(),
 		}
 	}
 }

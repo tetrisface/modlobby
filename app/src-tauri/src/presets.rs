@@ -246,8 +246,8 @@ pub async fn apply_preset(
 
 /// What [`apply_preset`] sends, for any preset, planned by `plan`: loading a
 /// setting from the game history is the same paste. The AIs are not SPADS's
-/// to add, so they go out as the seat bar adds one: `ADDBOT`, then the bonus;
-/// any to remove go first.
+/// to add, so they go out as the seat bar adds one: `ADDBOT`, then the bonus,
+/// and its options once the room has it; any to remove go first.
 pub(crate) async fn send_to_room(
 	app: &App,
 	preset: &Preset,
@@ -342,6 +342,7 @@ pub(crate) async fn put_in_skirmish(
 		already_set: done.already_set,
 		bots: done.bots,
 		bots_removed: 0,
+		bot_options_unsent: false,
 		seats: Vec::new(),
 		removals: Vec::new(),
 	})
@@ -721,6 +722,7 @@ async fn current_room(app: &App) -> Result<presets::Room> {
 		teams: players
 			.chain(bots.iter().map(|bot| bot.status.team))
 			.collect(),
+		tells_ais: session.tells_ais,
 		modoptions: my
 			.script_tags
 			.iter()

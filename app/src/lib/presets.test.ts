@@ -156,6 +156,7 @@ describe('what a load says it did', () => {
 		alreadySet,
 		bots,
 		botsRemoved,
+		botOptionsUnsent: false,
 	})
 
 	test('the AIs a load adds are counted', () => {
@@ -174,6 +175,24 @@ describe('what a load says it did', () => {
 		)
 		expect(loadOutcome(plan(0, 0, 0, 1), true)).toBe(
 			'the settings already match, 1 AI removed',
+		)
+	})
+
+	test("the AIs' own options are said to stay behind, AIs added or not", () => {
+		const unsent = (...counts: Parameters<typeof plan>): Plan => ({
+			...plan(...counts),
+			botOptionsUnsent: true,
+		})
+		const note =
+			"The AIs' own options, difficulty included, stay behind: a lobby hosted by a player keeps none, so each AI plays at its defaults."
+		expect(loadOutcome(unsent(0, 0, 1), false)).toBe(
+			`loaded, 1 AI added. ${note}`,
+		)
+		expect(loadOutcome(unsent(0), true)).toBe(
+			`the settings already match. ${note}`,
+		)
+		expect(loadOutcome(unsent(10), true)).toBe(
+			`sending 10 commands. About 11s — the host only accepts so many at once. ${note}`,
 		)
 	})
 

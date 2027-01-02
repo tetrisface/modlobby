@@ -281,6 +281,28 @@ describe('a list being edited', () => {
 		expect(options[0]!.textContent).toBe('Kill all Commanders')
 		expect(row('deathmode').querySelector('select > button')).toBeNull()
 	})
+
+	test('shows a value that is not among its choices, for as long as it holds it', () => {
+		const [held, setHeld] = createSignal<string | null>(null)
+		const { container } = render(() => (
+			<RoomProvider value={fakeRoom()}>
+				<Rows rows={[rowOf(MODE, held())]} editable />
+			</RoomProvider>
+		))
+		const shown = () => {
+			const { selectedIndex, options } = container.querySelector('select')!
+			return [options[selectedIndex]?.textContent, options.length]
+		}
+		// Twice, since the list and its choices take turns at which updates first.
+		for (const _ of ['a first time', 'and again']) {
+			setHeld('assassination')
+			expect(shown()).toEqual(['assassination', 3])
+			setHeld('own_com')
+			expect(shown()).toEqual(['own_com', 3])
+			setHeld('killall')
+			expect(shown()).toEqual(['Kill everything', 2])
+		}
+	})
 })
 
 describe("an option's link", () => {

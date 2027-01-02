@@ -486,7 +486,7 @@ fn alert_if_named(line: &ChatLine, out: &mut Vec<Delta>) {
 	}
 }
 
-/// A channel as it now stands, or its removal if we are no longer in it.
+/// An AI as it now stands, or its removal if the room no longer has it.
 fn bot_delta(state: &LobbyState, id: u32, name: &str) -> Delta {
 	Delta::Bot {
 		id,
@@ -499,6 +499,7 @@ fn bot_delta(state: &LobbyState, id: u32, name: &str) -> Delta {
 	}
 }
 
+/// A channel as it now stands, or its removal if we are no longer in it.
 fn channel_delta(state: &LobbyState, room: &str) -> Delta {
 	Delta::Channel {
 		name: room.to_owned(),
@@ -606,6 +607,24 @@ mod tests {
 			ServerSnapshot::from_state("b", &teiserver.state, None).parties,
 			Some(PartiesView::default())
 		);
+	}
+
+	#[test]
+	fn a_snapshot_says_whether_our_room_tells_its_ais() {
+		let (mut s, mut p) = live();
+		for line in [
+			"ADDUSER host EU 1 SPADS",
+			"BATTLEOPENED 5 0 0 host 1.2.3.4 8452 16 0 0 h R\tv\tm\tt\tg",
+			"JOINBATTLE 5 hash",
+		] {
+			step(&mut s, &mut p, line);
+		}
+		let mut hosted_by = |status: &str| {
+			step(&mut s, &mut p, status);
+			crate::ServerSnapshot::from_state("a", &s.state, None).tells_ais
+		};
+		assert!(hosted_by("CLIENTSTATUS host 64"), "an autohost");
+		assert!(!hosted_by("CLIENTSTATUS host 0"), "a person");
 	}
 
 	#[test]

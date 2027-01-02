@@ -67,6 +67,7 @@ const NO_PLAN: Plan = {
 	startBoxesUnsent: false,
 	bots: 0,
 	botsRemoved: 0,
+	botOptionsUnsent: false,
 }
 
 /** Answers the pane's commands; `values` is the room's side, read once per change. */

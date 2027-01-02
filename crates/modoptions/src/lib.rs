@@ -12,8 +12,10 @@
 //! the two drift apart.
 //!
 //! The game's other lobby-facing Lua table, the AI list in `luaai.lua`, is read
-//! the same way by [`luaai`], and the units' sizes by [`unitdefs`].
+//! the same way by [`luaai`], the units' sizes by [`unitdefs`], and what an
+//! engine AI can be told by [`ai`].
 
+pub mod ai;
 pub mod luaai;
 pub mod unitdefs;
 

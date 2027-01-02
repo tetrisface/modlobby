@@ -1090,7 +1090,7 @@ impl Session {
 		options: BTreeMap<String, String>,
 	) -> Result<Vec<Effect>, battle::TooLong> {
 		battle::say_battle(&spads::ai_options_request(name, &options))?;
-		let tells = !options.is_empty() && self.a_program_hosts();
+		let tells = !options.is_empty() && self.state.tells_ais();
 		if let Some(my) = self.state.my_battle.as_mut() {
 			my.told.remove(name);
 			if tells {
@@ -1137,19 +1137,6 @@ impl Session {
 		let request = battle::say_battle(&spads::ai_options_request(name, &options))?;
 		my.told.insert(name.to_owned(), Told { options, sent });
 		Ok(sent.then_some(Effect::Send(request)).into_iter().collect())
-	}
-
-	/// Whether the room we are in is run by an autohost, rather than by a
-	/// person as on a LAN.
-	fn a_program_hosts(&self) -> bool {
-		let Some(my) = self.state.my_battle.as_ref() else {
-			return false;
-		};
-		self.state
-			.battles
-			.get(&my.id)
-			.and_then(|battle| self.state.users.get(&battle.founder))
-			.is_some_and(|host| host.status.bot)
 	}
 
 	/// Moves an AI, or changes its bonus, colour or faction.
@@ -2192,6 +2179,11 @@ impl Session {
 					.retain(|name, told| *name != bot || told.options != options);
 				held.options = Some(options);
 				vec![Effect::BotChanged { id, name: bot }]
+			}
+			// Not every host says which AI, so its last word counts for them all.
+			Announcement::AiOptionsRefused => {
+				my.told.retain(|_, told| !told.sent);
+				vec![]
 			}
 			Announcement::SettingChanged { by, key, value } => {
 				if my.setting_changed(key.clone(), value, by) {
@@ -4061,6 +4053,24 @@ mod tests {
 		// Too long for a line, and nothing was told.
 		assert!(s.set_bot_option("BARb", "x", &"y".repeat(300)).is_err());
 		assert_eq!(set(&mut s, "cheating", ""), r#"{"profile":"medium"}"#);
+	}
+
+	#[test]
+	fn what_a_host_refused_an_ai_is_not_sent_again() {
+		for refusal in [
+			r#"Failed to configure AI bot "BARb": invalid JSON data"#,
+			r#""disabledunits" is not an option an AI can be given here."#,
+		] {
+			let (mut s, _) = in_a_hosted_room();
+			let easy = "SAIDBATTLEEX host * AI BARb options are set to {'profile': 'easy'}";
+			feed(&mut s, &[ADDED, easy]);
+			s.set_bot_option("BARb", "disabledunits", "armcom;")
+				.unwrap();
+			feed(&mut s, &[&format!("SAIDBATTLEEX host * {refusal}")]);
+			let next = s.set_bot_option("BARb", "cheating", "1").unwrap();
+			let kept = r#"SAYBATTLE !aiProfile BARb {"cheating":"1","profile":"easy"}"#;
+			assert_eq!(sent_lines(&next), [kept], "{refusal}");
+		}
 	}
 
 	#[test]

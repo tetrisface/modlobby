@@ -58,6 +58,7 @@ const PLAN: Plan = {
 	startBoxesUnsent: false,
 	bots: 0,
 	botsRemoved: 0,
+	botOptionsUnsent: false,
 }
 
 const NO_PLAN = {

@@ -169,7 +169,7 @@ pub struct MyBattle {
 	/// room describing itself, not somebody changing it.
 	pub settled: bool,
 	/// What we told each AI of ours about itself (`!aiProfile`), until the
-	/// host has said the same back.
+	/// host has said the same back or refused it.
 	pub told: BTreeMap<String, Told>,
 	/// What the player has asked for here. Never remembered past this room.
 	pub intent: Intent,
@@ -645,6 +645,18 @@ pub struct ChannelSummary {
 }
 
 impl LobbyState {
+	/// Whether the room we are in can tell an AI its options. An autohost
+	/// takes the command for it; a person hosting, as on a LAN, does not.
+	pub fn tells_ais(&self) -> bool {
+		let Some(my) = self.my_battle.as_ref() else {
+			return false;
+		};
+		self.battles
+			.get(&my.id)
+			.and_then(|battle| self.users.get(&battle.founder))
+			.is_some_and(|host| host.status.bot)
+	}
+
 	/// Who our room has on its seats and AIs right now.
 	pub fn my_roster(&self) -> Option<GameRoster> {
 		let my = self.my_battle.as_ref()?;
