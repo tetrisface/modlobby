@@ -1837,6 +1837,13 @@ body.resizing-y {
 	grid-template-columns: 1.125rem minmax(0, 1fr);
 }
 
+/* An AI's difficulty, in a column of its own beside its name. */
+.bot-profile {
+	font-size: 0.75rem;
+	color: var(--muted);
+	white-space: nowrap;
+}
+
 /* After the marks in a player's name cell, and its own column in an AI's
    row; in both the name gives way first. */
 .bonus {

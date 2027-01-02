@@ -147,7 +147,6 @@ const LOADED: Plan = {
 	alreadySet: 0,
 	bots: 1,
 	botsRemoved: 0,
-	botOptionsUnsent: false,
 }
 
 function answering(lists: Lists | null | Error, skirmish?: Lists) {

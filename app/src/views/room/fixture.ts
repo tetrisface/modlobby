@@ -135,8 +135,8 @@ export function recordingIo(calls: Calls): RoomIo {
 		releaseSeat: async () => note('releaseSeat'),
 		setReady: async (ready) => note('setReady', ready),
 		setSide: async (side) => note('setSide', side),
-		addBot: async (name, ai, team, allyTeam, colour) =>
-			note('addBot', name, ai, team, allyTeam, colour),
+		addBot: async (name, ai, team, allyTeam, colour, options = {}) =>
+			note('addBot', name, ai, team, allyTeam, colour, options),
 		updateBot: async (name, team, allyTeam, handicap, colour) =>
 			note('updateBot', name, team, allyTeam, handicap, colour),
 		removeBot: async (name) => note('removeBot', name),
@@ -176,6 +176,7 @@ export const ALONE: RoomCaps = {
 	chat: false,
 	ready: false,
 	startsGame: true,
+	tellsBots: 'all',
 	leave: false,
 	picksContent: true,
 	plays: true,
@@ -189,6 +190,7 @@ export const SERVED: RoomCaps = {
 	chat: true,
 	ready: true,
 	startsGame: false,
+	tellsBots: 'own',
 	leave: true,
 	opensToLan: false,
 	picksContent: false,

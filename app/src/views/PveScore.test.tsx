@@ -822,6 +822,37 @@ describe('PveScore', () => {
 		expect(chip?.getAttribute('title')).toContain('20 players')
 	})
 
+	test('a difficulty the host names is asked about, and an assumed one is said', async () => {
+		asked.mockResolvedValue({
+			...scored,
+			aiType: 'Barbarian',
+			completeness: {
+				providedHashColumns: 9,
+				defaultedHashColumns: 0,
+				missingHashColumns: 0,
+				totalHashColumns: 9,
+				unknownSettingCount: 0,
+				derivedHashColumnNames: [],
+				assumedAiProfile: 'hard',
+			},
+		})
+		enter([bot('BARb')])
+		const { container } = render(panel)
+		vi.advanceTimersByTime(0)
+		await settle()
+		const chips = () =>
+			[...container.querySelectorAll('.chip')].map((held) => held.textContent)
+		expect(chips()).toContain('hard assumed')
+		expect(asked).toHaveBeenCalledTimes(1)
+
+		asked.mockResolvedValue({ ...scored, aiType: 'Barbarian' })
+		enter([{ ...bot('BARb'), options: { profile: 'easy' } }])
+		vi.advanceTimersByTime(ANY_ASK)
+		await settle()
+		expect(asked).toHaveBeenCalledTimes(2)
+		expect(chips()).not.toContain('hard assumed')
+	})
+
 	/** Lets `wait` pass, the ask it leads to go out, and its answer arrive. */
 	async function later(wait: number) {
 		vi.advanceTimersByTime(wait)

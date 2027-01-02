@@ -853,6 +853,15 @@ export function confidenceHelp(score: Score, ai: string): string {
 	return `The win chance is good to about ±${Math.round(held.plusMinusPoints)} points: the service measured how far chances like this one missed on its newest games.${reasons}${total}`
 }
 
+/**
+ * What was assumed about how hard the BARbs play, where nobody said: a host
+ * tells a room an AI's difficulty once, as it is set, so whoever joins later
+ * never hears it. Empty when nothing was.
+ */
+export function assumedProfile(score: Score): string {
+	return score.completeness?.assumedAiProfile ?? ''
+}
+
 /** The family a mode means when the service names no other. */
 const USUAL_FAMILY: Record<string, string> = {
 	Barbarian: 'BARb',

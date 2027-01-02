@@ -38,6 +38,13 @@ pub enum Announcement {
 		key: String,
 		value: String,
 	},
+	/// `* AI <bot> options are set to {'profile': 'easy'}`: the BAR plugin
+	/// answering `!aiProfile` (`barmanager.py` `hAiProfile`). Said once, when
+	/// it happens: who joins later is never told.
+	AiOptions {
+		bot: String,
+		options: BTreeMap<String, String>,
+	},
 	/// `* BarManager|{…}`: the structured side-channel the BAR plugin adds.
 	BarManager { json: String },
 	/// `* A game is in progress since 28 minutes and 4 seconds.`
@@ -333,6 +340,14 @@ pub fn parse(text: &str) -> Option<Announcement> {
 	if let Some(rest) = body.strip_prefix("Vote in progress: ") {
 		return parse_progress(rest);
 	}
+	if let Some(rest) = body.strip_prefix("AI ")
+		&& let Some((bot, options)) = rest.split_once(" options are set to ")
+	{
+		return Some(Announcement::AiOptions {
+			bot: bot.into(),
+			options: python_dict(options)?,
+		});
+	}
 	if let Some(rest) = body.strip_prefix("Adding player ")
 		&& let Some((name, rest)) = rest.split_once(" in ID ")
 		&& let Some(id) = rest.split(' ').next().and_then(|id| id.parse().ok())
@@ -369,6 +384,67 @@ pub fn parse(text: &str) -> Option<Announcement> {
 			by: by.into(),
 			command,
 		});
+	}
+	None
+}
+
+/// Tells the host's BAR plugin an AI's options, its difficulty above all. It
+/// takes the whole set and keeps nothing of the one before, only from whoever
+/// added the AI, and says back what it kept ([`Announcement::AiOptions`]).
+pub fn ai_options_request(bot: &str, options: &BTreeMap<String, String>) -> String {
+	format!("!aiProfile {bot} {}", serde_json::json!(options))
+}
+
+/// A flat Python dict as `str()` writes one: `{'profile': 'easy', 'cheating':
+/// True}`. Values come back as the start script spells them, so `True` is
+/// `true`. `None` for anything nested or cut short: half an answer about an AI
+/// is not one.
+fn python_dict(text: &str) -> Option<BTreeMap<String, String>> {
+	let mut rest = text.trim().strip_prefix('{')?.trim_start();
+	let mut dict = BTreeMap::new();
+	while !rest.starts_with('}') {
+		let (key, after) = python_string(rest)?;
+		let after = after.trim_start().strip_prefix(':')?.trim_start();
+		let (value, after) = python_string(after).or_else(|| {
+			let end = after.find([',', '}'])?;
+			let bare = after[..end].trim();
+			let plain = !bare.is_empty()
+				&& bare
+					.chars()
+					.all(|c| c.is_ascii_alphanumeric() || "+-._".contains(c));
+			let value = match bare {
+				"True" => "true".to_owned(),
+				"False" => "false".to_owned(),
+				other => other.to_owned(),
+			};
+			plain.then_some((value, &after[end..]))
+		})?;
+		dict.insert(key, value);
+		rest = after.trim_start();
+		rest = match rest.strip_prefix(',') {
+			Some(more) => more.trim_start(),
+			None if rest.starts_with('}') => rest,
+			None => return None,
+		};
+	}
+	(rest == "}").then_some(dict)
+}
+
+/// The quoted string `text` begins with, and whatever follows it. Python picks
+/// double quotes when the string holds a single one.
+fn python_string(text: &str) -> Option<(String, &str)> {
+	let quote = text.chars().next().filter(|c| matches!(c, '\'' | '"'))?;
+	let mut value = String::new();
+	let mut chars = text.char_indices().skip(1);
+	while let Some((at, c)) = chars.next() {
+		match c {
+			'\\' => match chars.next()?.1 {
+				escaped @ ('\\' | '\'' | '"') => value.push(escaped),
+				_ => return None,
+			},
+			c if c == quote => return Some((value, &text[at + c.len_utf8()..])),
+			c => value.push(c),
+		}
 	}
 	None
 }
@@ -680,6 +756,47 @@ mod tests {
 		));
 		assert!(!acted_by("* Sky, you are not allowed to do that", "Sky"));
 		assert!(!acted_by("* Battle setting changed by Sky (a=1)", ""));
+	}
+
+	#[test]
+	fn what_an_ai_was_told_is_read_off_the_hosts_line() {
+		let told = |options: &str| match parse(&format!(
+			"* AI BARbarianAI(1) options are set to {options}"
+		)) {
+			Some(Announcement::AiOptions { bot, options }) => {
+				assert_eq!(bot, "BARbarianAI(1)");
+				Some(options.into_iter().collect::<Vec<_>>())
+			}
+			_ => None,
+		};
+		let pairs = |pairs: &[(&str, &str)]| {
+			Some(
+				pairs
+					.iter()
+					.map(|(key, value)| (key.to_string(), value.to_string()))
+					.collect::<Vec<_>>(),
+			)
+		};
+		assert_eq!(told("{'profile': 'easy'}"), pairs(&[("profile", "easy")]));
+		assert_eq!(
+			told(r#"{'profile': "it's, {mine}", 'cheating': True, 'n': -1.5}"#),
+			pairs(&[
+				("cheating", "true"),
+				("n", "-1.5"),
+				("profile", "it's, {mine}")
+			])
+		);
+		assert_eq!(told("{}"), pairs(&[]));
+		for broken in [
+			"{'profile': {'a': 1}}",
+			"{'profile': 'ea",
+			"{'profile' 'easy'}",
+			"{'profile': 'easy'} and more",
+			"{'profile': }",
+			"easy",
+		] {
+			assert_eq!(told(broken), None, "{broken}");
+		}
 	}
 
 	#[test]

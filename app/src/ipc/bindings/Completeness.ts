@@ -10,4 +10,9 @@ export type Completeness = {
 	totalHashColumns: number
 	unknownSettingCount: number
 	derivedHashColumnNames: Array<string>
+	/**
+	 * The BARb difficulty assumed for the bots nobody said one of: they were
+	 * set up before we joined, or never told and play the engine's own.
+	 */
+	assumedAiProfile: string | null
 }

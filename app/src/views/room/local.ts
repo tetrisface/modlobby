@@ -21,8 +21,11 @@ export const skirmishIo = {
 	// happened rather than about what it means.
 	setReady: () => Promise.resolve(),
 	setSide: (side) => act({ type: 'setSide', side }),
-	addBot: (name, ai, team, allyTeam, colour) =>
-		act({ type: 'addBot', name, ai, team, allyTeam, colour }),
+	addBot: async (name, ai, team, allyTeam, colour, options = {}) => {
+		await act({ type: 'addBot', name, ai, team, allyTeam, colour })
+		for (const [key, value] of Object.entries(options))
+			await act({ type: 'setBotOption', name, key, value })
+	},
 	updateBot: (name, team, allyTeam, handicap, colour) =>
 		act({ type: 'updateBot', name, team, allyTeam, handicap, colour }),
 	removeBot: (name) => act({ type: 'removeBot', name }),
@@ -52,6 +55,7 @@ const ALONE: RoomCaps = {
 	chat: false,
 	ready: false,
 	startsGame: true,
+	tellsBots: 'all',
 	leave: false,
 	picksContent: true,
 	// A skirmish is this machine's own game; nothing about it reaches a server.

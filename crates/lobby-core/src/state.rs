@@ -128,6 +128,15 @@ pub struct OptionChange {
 	pub at: u64,
 }
 
+/// An AI's whole option set as we gave it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Told {
+	pub options: BTreeMap<String, String>,
+	/// Off while the AI is still to appear: a host takes the command only for
+	/// one it has, and `ADDBOT` may take longer to get there than chat does.
+	pub sent: bool,
+}
+
 /// The room we are in.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MyBattle {
@@ -159,6 +168,9 @@ pub struct MyBattle {
 	/// (`spring_out.ex` `do_join_battle`). Until then a tag arriving is the
 	/// room describing itself, not somebody changing it.
 	pub settled: bool,
+	/// What we told each AI of ours about itself (`!aiProfile`), until the
+	/// host has said the same back.
+	pub told: BTreeMap<String, Told>,
 	/// What the player has asked for here. Never remembered past this room.
 	pub intent: Intent,
 	/// The ready our newest request asks for, while the server still shows
@@ -255,6 +267,7 @@ impl MyBattle {
 			vote: None,
 			history: Vec::new(),
 			settled: false,
+			told: BTreeMap::new(),
 			intent: Intent::Spectate,
 			ready_on_its_way: None,
 			seat_on_its_way: None,
@@ -436,6 +449,10 @@ pub struct Bot {
 	pub status: BattleStatus,
 	pub team_colour: u32,
 	pub ai: String,
+	/// What the host said it was told (`!aiProfile`), its difficulty above
+	/// all. `None` until the host says: `ADDBOT` carries none of it, and who
+	/// joins later is not told.
+	pub options: Option<BTreeMap<String, String>>,
 }
 
 impl Bot {
@@ -448,6 +465,7 @@ impl Bot {
 			status: BattleStatus::default(),
 			team_colour: 0,
 			ai: ai.to_owned(),
+			options: None,
 		}
 	}
 }

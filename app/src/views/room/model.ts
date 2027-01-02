@@ -31,6 +31,7 @@ export type RoomIo = Pick<
 	| 'setSide'
 	| 'addBot'
 	| 'updateBot'
+	| 'setBotOption'
 	| 'removeBot'
 	| 'launch'
 	| 'leaveBattle'
@@ -48,8 +49,6 @@ export type RoomIo = Pick<
 	setMap(name: string): Promise<void>
 	/** 0 the map's own, 1 random, 2 chosen in the start boxes. */
 	setStartPos(startPos: number): Promise<void>
-	/** One of an AI's own options. An empty value restores its default. */
-	setBotOption(name: string, key: string, value: string): Promise<void>
 }
 
 /**
@@ -95,12 +94,18 @@ export type RoomCaps = {
 	ready: boolean
 	/** The game is started from here rather than by a host. */
 	startsGame: boolean
+	/**
+	 * Whose AIs can be told things about themselves, their difficulty above
+	 * all: everybody's in a room of our own, only those we added on a SPADS
+	 * host's, and nobody's where the host takes no such command.
+	 */
+	tellsBots: 'all' | 'own' | 'none'
 	/** There is a room to leave, as opposed to one that is simply yours. */
 	leave: boolean
 	/**
-	 * The game and engine are chosen here, from what this machine has, and so
-	 * are an AI's own options. Off, they are shown as what they are: the host's,
-	 * changed by asking, or what the room was opened with.
+	 * The game and engine are chosen here, from what this machine has. Off,
+	 * they are shown as what they are: the host's, changed by asking, or what
+	 * the room was opened with.
 	 */
 	picksContent: boolean
 	/**

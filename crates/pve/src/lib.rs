@@ -259,6 +259,12 @@ pub struct Encounter {
 	/// these; without them it assumes the mode's usual family and says so.
 	#[serde(skip_serializing_if = "Vec::is_empty")]
 	pub enemy_ai_names: Vec<String>,
+	/// Each of those slots' BARb profile (`easy`, `medium`, `hard`,
+	/// `hard_aggressive`), same order, `null` where the host has not said one:
+	/// [`enemy_ai_profiles`]. A room of easy bots is another opponent, and
+	/// without these the service scores it as `hard`.
+	#[serde(skip_serializing_if = "Vec::is_empty")]
+	pub enemy_ai_profiles: Vec<Option<String>>,
 	/// One income multiplier per seated human, `1.0` being no handicap.
 	///
 	/// Not optional in practice. The service derives its `Player Handicap`
@@ -363,6 +369,26 @@ pub fn human_team_capacity(team_size: Option<u32>, max_players: u32, seated: u32
 /// of `1.0`, which is not the same thing as no list at all.
 pub fn income_multiplier(handicap_percent: u8) -> f64 {
 	1.0 + f64::from(handicap_percent) / 100.0
+}
+
+/// What a room's opponents were told to play, from each one's options: nothing
+/// at all when no profile is known, which is every room without a BARb in it.
+pub fn enemy_ai_profiles<'a>(
+	options: impl IntoIterator<Item = &'a BTreeMap<String, String>>,
+) -> Vec<Option<String>> {
+	let profiles: Vec<Option<String>> = options
+		.into_iter()
+		.map(|options| {
+			options
+				.get("profile")
+				.filter(|said| !said.is_empty())
+				.cloned()
+		})
+		.collect();
+	if profiles.iter().all(Option::is_none) {
+		return Vec::new();
+	}
+	profiles
 }
 
 /// How far the win chance can be trusted, as the service measured it on its
@@ -608,6 +634,9 @@ pub struct Completeness {
 	pub total_hash_columns: u32,
 	pub unknown_setting_count: u32,
 	pub derived_hash_column_names: Vec<String>,
+	/// The BARb difficulty assumed for the bots nobody said one of: they were
+	/// set up before we joined, or never told and play the engine's own.
+	pub assumed_ai_profile: Option<String>,
 }
 
 /// One person's PvE record, as the service keeps it.
@@ -1474,7 +1503,7 @@ mod tests {
 					{"column": "gone", "incoming": null, "expected": true}
 				]
 			}],
-			"request_completeness": {"provided_hash_columns": 7, "total_hash_columns": 9, "derived_hash_column_names": ["a"]},
+			"request_completeness": {"provided_hash_columns": 7, "total_hash_columns": 9, "derived_hash_column_names": ["a"], "assumed_ai_profile": "hard"},
 			"setup_experience_context": {"source": "raw_fallback", "setting_hash": "def", "encounter_count": 20},
 			"players": [{
 				"player_id": 1, "player_name": "me",
@@ -1558,6 +1587,15 @@ mod tests {
 		assert_eq!(
 			score.completeness.as_ref().unwrap().provided_hash_columns,
 			7
+		);
+		assert_eq!(
+			score
+				.completeness
+				.as_ref()
+				.unwrap()
+				.assumed_ai_profile
+				.as_deref(),
+			Some("hard")
 		);
 		assert_eq!(score.setup.as_ref().unwrap().encounter_count, 20);
 		let me = &score.players[0];
@@ -1662,12 +1700,24 @@ mod tests {
 				human_team_capacity: None,
 				enemy_ai_count: None,
 				enemy_ai_names: Vec::new(),
+				enemy_ai_profiles: Vec::new(),
 				human_player_income_multipliers: vec![1.0; 8],
 				enemy_ai_income_multipliers: vec![],
 				ally_teams: Vec::new(),
 			},
 		};
 		assert!(serde_json::to_vec(&ask).unwrap().len() > BODY_LIMIT);
+	}
+
+	#[test]
+	fn profiles_are_sent_slot_by_slot_or_not_at_all() {
+		let told = |profile: &str| BTreeMap::from([("profile".to_owned(), profile.to_owned())]);
+		let silent = BTreeMap::new();
+		assert_eq!(
+			enemy_ai_profiles([&told("easy"), &silent, &told("")]),
+			[Some("easy".to_owned()), None, None]
+		);
+		assert!(enemy_ai_profiles([&silent, &silent]).is_empty());
 	}
 
 	#[test]
@@ -1693,6 +1743,7 @@ mod tests {
 				human_team_capacity: None,
 				enemy_ai_count: None,
 				enemy_ai_names: Vec::new(),
+				enemy_ai_profiles: Vec::new(),
 				human_player_income_multipliers: vec![1.0, 1.0, 1.0],
 				enemy_ai_income_multipliers: vec![],
 				ally_teams: Vec::new(),
@@ -1717,6 +1768,7 @@ mod tests {
 				human_team_capacity: None,
 				enemy_ai_count: None,
 				enemy_ai_names: Vec::new(),
+				enemy_ai_profiles: Vec::new(),
 				human_player_income_multipliers: vec![1.0],
 				enemy_ai_income_multipliers: vec![],
 				ally_teams: Vec::new(),
@@ -1750,6 +1802,7 @@ mod tests {
 				human_team_capacity: Some(8),
 				enemy_ai_count: None,
 				enemy_ai_names: Vec::new(),
+				enemy_ai_profiles: Vec::new(),
 				human_player_income_multipliers: vec![1.0, 1.0, 1.0],
 				enemy_ai_income_multipliers: vec![],
 				ally_teams: Vec::new(),
@@ -1793,6 +1846,7 @@ mod tests {
 				human_team_capacity: None,
 				enemy_ai_count: Some(2),
 				enemy_ai_names: Vec::new(),
+				enemy_ai_profiles: Vec::new(),
 				human_player_income_multipliers: vec![1.0, 1.0],
 				enemy_ai_income_multipliers: vec![income_multiplier(0), income_multiplier(50)],
 				ally_teams: Vec::new(),
@@ -1843,6 +1897,7 @@ mod tests {
 			human_team_capacity: None,
 			enemy_ai_count: None,
 			enemy_ai_names: Vec::new(),
+			enemy_ai_profiles: Vec::new(),
 			human_player_income_multipliers: vec![1.0],
 			enemy_ai_income_multipliers: Vec::new(),
 			ally_teams,
@@ -1957,6 +2012,7 @@ mod tests {
 				human_team_capacity: None,
 				enemy_ai_count: None,
 				enemy_ai_names: Vec::new(),
+				enemy_ai_profiles: Vec::new(),
 				human_player_income_multipliers: vec![1.0, 1.0],
 				enemy_ai_income_multipliers: vec![],
 				ally_teams: Vec::new(),

@@ -112,19 +112,15 @@ export function loadOutcome(plan: Plan, spads: boolean): string {
 	const counted = (count: number, done: string) =>
 		count === 0 ? '' : `, ${count} ${count === 1 ? 'AI' : 'AIs'} ${done}`
 	const ais = counted(plan.bots, 'added') + counted(plan.botsRemoved, 'removed')
-	const note = plan.botOptionsUnsent
-		? "The AIs' own options stay behind: a room on the server keeps none."
-		: null
 	if (!spads) return `loaded${already}${ais}`
 	if (plan.lines.length === 0) {
 		if (!ais) return 'the room already matches'
-		const matched = `the settings already match${ais}`
-		return note ? `${matched}. ${note}` : matched
+		return `the settings already match${ais}`
 	}
-	const sending =
+	return (
 		`sending ${plan.lines.length} commands${already}${ais}. ` +
 		`About ${Math.ceil(plan.lines.length * 1.1)}s — the host only accepts so many at once.`
-	return note ? `${sending} ${note}` : sending
+	)
 }
 
 /** Why a load's start boxes were not sent, for a plan with `startBoxesUnsent`. */

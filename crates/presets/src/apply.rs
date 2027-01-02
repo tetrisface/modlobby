@@ -11,6 +11,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
 use ts_rs::TS;
 
 use crate::bots;
@@ -69,9 +70,6 @@ pub struct Plan {
 	/// AIs of ours the load removes: a played game's room keeps none the game
 	/// did not have.
 	pub bots_removed: usize,
-	/// Set when an AI added has options of its own, which a room on the
-	/// server keeps nowhere.
-	pub bot_options_unsent: bool,
 	/// The AIs to add, for whoever carries the plan out.
 	#[serde(skip)]
 	#[ts(skip)]
@@ -91,6 +89,8 @@ pub struct Seating {
 	pub ally_team: u8,
 	pub colour: u32,
 	pub handicap: u8,
+	/// What it is told about itself, its difficulty above all.
+	pub options: BTreeMap<String, String>,
 }
 
 /// An AI already in the room.
@@ -103,6 +103,20 @@ pub struct RoomBot {
 	/// Added by us. Only an AI's owner may remove it or change its bonus; the
 	/// host drops anybody else's attempt without a word.
 	pub mine: bool,
+	/// What it was told about itself, as far as this lobby heard.
+	pub options: BTreeMap<String, String>,
+}
+
+/// What a preset's AI is told, every value spelled as the room spells it.
+fn told(wanted: &Map<String, Value>) -> BTreeMap<String, String> {
+	let spelled = |value: &Value| match value {
+		Value::String(text) => text.clone(),
+		other => other.to_string(),
+	};
+	wanted
+		.iter()
+		.map(|(key, value)| (key.clone(), spelled(value)))
+		.collect()
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -139,11 +153,11 @@ fn claim(present: &mut Vec<&RoomBot>, fits: impl Fn(&RoomBot) -> bool) -> bool {
 /// it has options of its own, and the room's to remove.
 ///
 /// One of the same kind on the same side counts as there, so loading twice is
-/// the same game twice. When `replacing`, it must have the preset's bonus too,
-/// unless it is somebody else's, which stays as it is; ours that match nothing
-/// go. Each added one takes a team nobody holds and a name the room does not,
+/// the same game twice. When `replacing`, it must have the preset's bonus and
+/// options too, unless it is somebody else's, which stays as it is; ours that
+/// match nothing go. Each added one takes a team nobody holds and a name the room does not,
 /// once ours that go have freed theirs.
-fn seatings(preset: &Preset, room: &Room, replacing: bool) -> (Vec<(Seating, bool)>, Vec<String>) {
+fn seatings(preset: &Preset, room: &Room, replacing: bool) -> (Vec<Seating>, Vec<String>) {
 	let alike = |held: &RoomBot, bot: &bots::Bot| {
 		held.ally_team == bot.ally_number && held.ai.eq_ignore_ascii_case(&bot.ai_lib)
 	};
@@ -153,7 +167,9 @@ fn seatings(preset: &Preset, room: &Room, replacing: bool) -> (Vec<(Seating, boo
 		.iter()
 		.filter(|bot| {
 			!claim(&mut present, |held| {
-				alike(held, bot) && (!replacing || held.handicap == bot.handicap)
+				alike(held, bot)
+					&& (!replacing
+						|| (held.handicap == bot.handicap && held.options == told(&bot.ai_options)))
 			})
 		})
 		.collect();
@@ -187,15 +203,15 @@ fn seatings(preset: &Preset, room: &Room, replacing: bool) -> (Vec<(Seating, boo
 			.unwrap_or(u8::MAX);
 		teams.insert(team);
 		let fallback = bots::COLOURS[usize::from(bot.ally_number) % bots::COLOURS.len()];
-		let seat = Seating {
+		seats.push(Seating {
 			name,
 			ai: bot.ai_lib.clone(),
 			team,
 			ally_team: bot.ally_number,
 			colour: bot.colour().unwrap_or(fallback),
 			handicap: bot.handicap,
-		};
-		seats.push((seat, !bot.ai_options.is_empty()));
+			options: told(&bot.ai_options),
+		});
 	}
 	(seats, removals)
 }
@@ -410,8 +426,7 @@ fn planned(preset: &Preset, room: &Room, sections: Sections, whole: bool) -> Pla
 		already_set,
 		bots: seated.len(),
 		bots_removed: removals.len(),
-		bot_options_unsent: seated.iter().any(|(_, options)| *options),
-		seats: seated.into_iter().map(|(seat, _)| seat).collect(),
+		seats: seated,
 		removals,
 	}
 }
@@ -540,6 +555,7 @@ mod tests {
 					ally_team: 1,
 					colour: 0x0000FF,
 					handicap: 60,
+					options: BTreeMap::new(),
 				},
 				Seating {
 					name: "RaptorsAI".into(),
@@ -548,6 +564,7 @@ mod tests {
 					ally_team: 1,
 					colour: crate::bots::COLOURS[1],
 					handicap: 0,
+					options: BTreeMap::new(),
 				},
 			]
 		);
@@ -569,12 +586,46 @@ mod tests {
 	}
 
 	#[test]
-	fn an_added_ais_own_options_are_said_to_stay_behind() {
+	fn an_added_ai_is_told_its_own_options() {
 		let mut barb = crate::Bot::new("BARb", "BARb", 1);
-		barb.ai_options.insert("profile".into(), "hard".into());
-		assert!(plan(&with_bots(&[barb]), &Room::default(), bots_on()).bot_options_unsent);
-		let plain = crate::Bot::new("BARb", "BARb", 1);
-		assert!(!plan(&with_bots(&[plain]), &Room::default(), bots_on()).bot_options_unsent);
+		barb.ai_options.insert("profile".into(), "easy".into());
+		barb.ai_options.insert("cheating".into(), true.into());
+		let plain = crate::Bot::new("BARb(2)", "BARb", 1);
+		let plan = plan(&with_bots(&[barb, plain]), &Room::default(), bots_on());
+		let options: Vec<&BTreeMap<String, String>> =
+			plan.seats.iter().map(|seat| &seat.options).collect();
+		let spelled = |(key, value): (&str, &str)| (key.to_owned(), value.to_owned());
+		let easy = BTreeMap::from([("cheating", "true"), ("profile", "easy")].map(spelled));
+		assert_eq!(options, [&easy, &BTreeMap::new()]);
+	}
+
+	#[test]
+	fn a_played_game_replaces_our_ai_of_another_difficulty() {
+		let mut easy = crate::Bot::new("BARb", "BARb", 1);
+		easy.ai_options.insert("profile".into(), "easy".into());
+		let held = |profile: &str, mine: bool| {
+			let mut held = bot("BARb", "BARb", 1, 0, mine);
+			held.options.insert("profile".into(), profile.into());
+			Room {
+				bots: vec![held],
+				..Room::default()
+			}
+		};
+		let whole = Sections {
+			bots: true,
+			..Sections::default()
+		};
+		let load = |room: &Room| {
+			let plan = plan_whole(&with_bots(std::slice::from_ref(&easy)), room, whole);
+			(plan.bots, plan.bots_removed)
+		};
+		assert_eq!(load(&held("easy", true)), (0, 0), "the same AI");
+		assert_eq!(
+			load(&held("hard", true)),
+			(1, 1),
+			"ours, at another difficulty"
+		);
+		assert_eq!(load(&held("hard", false)), (0, 0), "somebody else's stays");
 	}
 
 	#[test]
@@ -729,6 +780,7 @@ mod tests {
 			ally_team,
 			handicap,
 			mine,
+			options: BTreeMap::new(),
 		}
 	}
 

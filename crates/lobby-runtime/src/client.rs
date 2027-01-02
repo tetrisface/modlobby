@@ -710,6 +710,13 @@ enum Command {
 		team: u8,
 		ally_team: u8,
 		colour: u32,
+		options: BTreeMap<String, String>,
+		reply: Reply<()>,
+	},
+	SetBotOption {
+		name: String,
+		key: String,
+		value: String,
 		reply: Reply<()>,
 	},
 	UpdateBot {
@@ -1238,6 +1245,7 @@ impl Client {
 	}
 
 	/// Adds an AI to the room; it runs on this machine when the game starts.
+	/// Its own options, difficulty included, follow once the room has it.
 	pub async fn add_bot(
 		&self,
 		name: String,
@@ -1245,6 +1253,7 @@ impl Client {
 		team: u8,
 		ally_team: u8,
 		colour: u32,
+		options: BTreeMap<String, String>,
 	) -> Result<(), ClientError> {
 		self.ask(|reply| Command::AddBot {
 			name,
@@ -1252,6 +1261,23 @@ impl Client {
 			team,
 			ally_team,
 			colour,
+			options,
+			reply,
+		})
+		.await
+	}
+
+	/// Changes one of our AIs' own options; an empty value restores its default.
+	pub async fn set_bot_option(
+		&self,
+		name: String,
+		key: String,
+		value: String,
+	) -> Result<(), ClientError> {
+		self.ask(|reply| Command::SetBotOption {
+			name,
+			key,
+			value,
 			reply,
 		})
 		.await
@@ -4211,14 +4237,22 @@ impl Runtime {
 				team,
 				ally_team,
 				colour,
+				options,
 				reply,
 			} => {
 				self.run_room(reply, |session| {
-					Ok::<_, std::convert::Infallible>(
-						session.add_bot(&name, &ai, team, ally_team, colour),
-					)
+					session.add_bot(&name, &ai, team, ally_team, colour, options)
 				})
 				.await;
+			}
+			Command::SetBotOption {
+				name,
+				key,
+				value,
+				reply,
+			} => {
+				self.run_room(reply, |session| session.set_bot_option(&name, &key, &value))
+					.await;
 			}
 			Command::UpdateBot {
 				name,
@@ -4873,6 +4907,7 @@ impl Runtime {
 				| Effect::PartyRefused { .. }
 				| Effect::BossChanged
 				| Effect::RoomChanged
+				| Effect::BotChanged { .. }
 				| Effect::ServerSaid { .. }
 				| Effect::Motd { .. }
 				| Effect::Rung { .. }

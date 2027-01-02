@@ -1,6 +1,7 @@
 //! The commands the webview may invoke. Each one is a thin translation to the
 //! runtime client or the settings store; errors cross as `{ code, message }`.
 
+use std::collections::BTreeMap;
 use std::future::Future;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -1278,7 +1279,8 @@ pub async fn activity(app: State<'_, App>) -> Result<()> {
 	Ok(())
 }
 
-/// Adds an AI to the room. It runs on this machine when the game starts.
+/// Adds an AI to the room, with what it is told about itself. It runs on this
+/// machine when the game starts.
 #[tauri::command]
 pub async fn add_bot(
 	app: State<'_, App>,
@@ -1287,10 +1289,23 @@ pub async fn add_bot(
 	team: u8,
 	ally_team: u8,
 	colour: u32,
+	options: BTreeMap<String, String>,
 ) -> Result<()> {
 	app.client
-		.add_bot(name, ai, team, ally_team, colour)
+		.add_bot(name, ai, team, ally_team, colour, options)
 		.await?;
+	Ok(())
+}
+
+/// Changes one of our AIs' own options; an empty value restores its default.
+#[tauri::command]
+pub async fn set_bot_option(
+	app: State<'_, App>,
+	name: String,
+	key: String,
+	value: String,
+) -> Result<()> {
+	app.client.set_bot_option(name, key, value).await?;
 	Ok(())
 }
 
